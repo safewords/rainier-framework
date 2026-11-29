@@ -131,6 +131,53 @@ pub struct KubernetesJobSpec {
     /// don't need it; a CSAM uploader does.
     #[serde(default)]
     pub tmpfs_scratch: bool,
+
+    /// A whole pod template (`PodTemplateSpec`, as JSON) to build the
+    /// Job's pod on: volumes (image volumes, Secrets, ConfigMaps, PVCs),
+    /// tolerations, affinity, security contexts, `envFrom`, extra resource
+    /// names, init containers, sidecars — anything a pod can say.
+    ///
+    /// The dispatcher overlays only what it owns: on the container named
+    /// `job` (else the first; one is added if there is none) the args, the
+    /// image when the template has none, the job's env, and the four
+    /// resource quantities when they are non-empty; on the pod
+    /// `restartPolicy: Never` and its labels. Everything else in the
+    /// template is kept as written.
+    ///
+    /// `None` → the dispatcher's own template
+    /// ([`KubernetesDispatcher::with_pod_template`], or the file named by
+    /// `RAINIER_K8S_POD_TEMPLATE`), else a bare pod. Read with the
+    /// Kubernetes 1.37 schema; a field newer than that is dropped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pod_template: Option<serde_json::Value>,
+
+    /// Extra environment on the job's container. Wins over the template's
+    /// variable of the same name; the dispatcher's own (`RAINIER_JOB_*`)
+    /// win over both.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub env: BTreeMap<String, String>,
+
+    /// Extra labels on the Job and its pod. The dispatcher's own
+    /// (`rainier.job/*`, `app.kubernetes.io/managed-by`) win.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub labels: BTreeMap<String, String>,
+
+    /// Annotations on the pod (an autoscaler's `safe-to-evict`, a
+    /// scrape config), added to the template's.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub annotations: BTreeMap<String, String>,
+
+    /// `spec.template.spec.priorityClassName`: which of several Pending
+    /// pods the scheduler places first when the cluster is full, and
+    /// which it may preempt. Wins over the template's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority_class_name: Option<String>,
+
+    /// `spec.activeDeadlineSeconds` on the Job: Kubernetes ends it after
+    /// this long *running or pending*. The worker's own timeout is the
+    /// usual limit; this one also holds when no worker is watching.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_deadline_seconds: Option<i64>,
 }
 
 const fn default_ttl_seconds_after_finished() -> i32 {
@@ -161,7 +208,56 @@ impl KubernetesJobSpec {
             ttl_seconds_after_finished: default_ttl_seconds_after_finished(),
             backoff_limit: default_backoff_limit(),
             tmpfs_scratch: false,
+            pod_template: None,
+            env: BTreeMap::new(),
+            labels: BTreeMap::new(),
+            annotations: BTreeMap::new(),
+            priority_class_name: None,
+            active_deadline_seconds: None,
         }
+    }
+
+    /// A spec that takes its resources from the pod template: the four
+    /// quantities are left empty, so the template's (or none) apply.
+    pub fn from_template(template: serde_json::Value) -> Self {
+        Self::new("", "", "", "").with_pod_template(template)
+    }
+
+    /// Builder: build the pod on this `PodTemplateSpec` (JSON) — see
+    /// [`pod_template`](Self::pod_template).
+    pub fn with_pod_template(mut self, template: serde_json::Value) -> Self {
+        self.pod_template = Some(template);
+        self
+    }
+
+    /// Builder: one more environment variable on the job's container.
+    pub fn with_env(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
+        self.env.insert(name.into(), value.into());
+        self
+    }
+
+    /// Builder: one more label on the Job and its pod.
+    pub fn with_label(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
+        self.labels.insert(key.into(), value.into());
+        self
+    }
+
+    /// Builder: one more annotation on the pod.
+    pub fn with_annotation(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
+        self.annotations.insert(key.into(), value.into());
+        self
+    }
+
+    /// Builder: the pod's `priorityClassName`.
+    pub fn with_priority_class(mut self, name: impl Into<String>) -> Self {
+        self.priority_class_name = Some(name.into());
+        self
+    }
+
+    /// Builder: the Job's `activeDeadlineSeconds`.
+    pub fn with_active_deadline_seconds(mut self, seconds: i64) -> Self {
+        self.active_deadline_seconds = Some(seconds);
+        self
     }
 
     /// Builder: pin the pod to a specific image rather than inheriting.
@@ -242,6 +338,14 @@ pub const QUEUED_ID_ENV: &str = "RAINIER_QUEUED_JOB_ID";
 /// worker releases and re-reserves this row.
 pub const ATTEMPT_ENV: &str = "RAINIER_JOB_ATTEMPT";
 
+/// Env var naming a file holding the dispatcher's default pod template, a
+/// `PodTemplateSpec` as JSON (a chart renders it with `toJson` into a
+/// ConfigMap and mounts it). Read once by
+/// [`KubernetesDispatcher::try_in_cluster`]; a file that is named but cannot
+/// be read or parsed fails it, rather than launching pods without their
+/// volumes.
+pub const POD_TEMPLATE_ENV: &str = "RAINIER_K8S_POD_TEMPLATE";
+
 #[cfg(feature = "kubernetes")]
 mod dispatcher {
     //! The `kube-rs` + `k8s-openapi` half of the module. Only compiled
@@ -256,8 +360,7 @@ mod dispatcher {
     };
     use k8s_openapi::api::batch::v1::{Job as K8sJob, JobSpec};
     use k8s_openapi::api::core::v1::{
-        Container, EmptyDirVolumeSource, EnvVar, Pod, PodSpec, PodTemplateSpec,
-        ResourceRequirements, Volume, VolumeMount,
+        Container, EmptyDirVolumeSource, EnvVar, Pod, PodTemplateSpec, Volume, VolumeMount,
     };
     use k8s_openapi::apimachinery::pkg::api::resource::Quantity;
     use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -269,7 +372,7 @@ mod dispatcher {
     use rainier_support::{Error, ErrorKind, Result};
 
     use super::{
-        KubernetesJobSpec, ATTEMPT_ENV, JOB_NAME_ENV, PAYLOAD_ENV, QUEUED_ID_ENV,
+        KubernetesJobSpec, ATTEMPT_ENV, JOB_NAME_ENV, PAYLOAD_ENV, POD_TEMPLATE_ENV, QUEUED_ID_ENV,
         SINGLE_JOB_SUBCOMMAND,
     };
 
@@ -310,6 +413,9 @@ mod dispatcher {
         default_image: Option<String>,
         /// Default service account.
         default_service_account: Option<String>,
+        /// The pod every Job is built on when its spec brings no template
+        /// of its own.
+        default_pod_template: Option<PodTemplateSpec>,
     }
 
     impl KubernetesDispatcher {
@@ -324,8 +430,28 @@ mod dispatcher {
                     default_namespace: default_namespace.into(),
                     default_image: None,
                     default_service_account: None,
+                    default_pod_template: None,
                 }),
             }
+        }
+
+        /// Builder: build every Job's pod on `template` unless its spec
+        /// brings its own — see [`KubernetesJobSpec::pod_template`].
+        pub fn with_pod_template(self, template: PodTemplateSpec) -> Self {
+            Self {
+                inner: Arc::new(Inner {
+                    client: self.inner.client.clone(),
+                    default_namespace: self.inner.default_namespace.clone(),
+                    default_image: self.inner.default_image.clone(),
+                    default_service_account: self.inner.default_service_account.clone(),
+                    default_pod_template: Some(template),
+                }),
+            }
+        }
+
+        /// The pod template every Job is built on by default, if any.
+        pub fn default_pod_template(&self) -> Option<&PodTemplateSpec> {
+            self.inner.default_pod_template.as_ref()
         }
 
         /// Build a dispatcher using the current pod's service-account
@@ -366,12 +492,17 @@ mod dispatcher {
             };
             let default_image = std::env::var("RAINIER_K8S_DEFAULT_IMAGE").ok();
             let default_sa = std::env::var("RAINIER_K8S_DEFAULT_SA").ok();
+            let default_pod_template = match std::env::var(POD_TEMPLATE_ENV) {
+                Ok(path) if !path.trim().is_empty() => Some(read_pod_template(&path)?),
+                _ => None,
+            };
             Ok(Some(Self {
                 inner: Arc::new(Inner {
                     client,
                     default_namespace: namespace,
                     default_image,
                     default_service_account: default_sa,
+                    default_pod_template,
                 }),
             }))
         }
@@ -469,15 +600,6 @@ mod dispatcher {
             let result: Result<()> = async {
                 let namespace =
                     spec.namespace.clone().unwrap_or_else(|| self.inner.default_namespace.clone());
-                let image =
-                    spec.image.clone().or_else(|| self.inner.default_image.clone()).ok_or_else(
-                        || {
-                            Error::internal(
-                                "no image to run the Kubernetes job in — set it on the spec or \
-                             configure RAINIER_K8S_DEFAULT_IMAGE on the dispatcher's pod",
-                            )
-                        },
-                    )?;
 
                 let payload_str = serde_json::to_string(payload).map_err(|e| {
                     Error::internal(format!(
@@ -500,10 +622,13 @@ mod dispatcher {
                     queued_id,
                     attempt,
                     spec,
-                    &image,
                     &payload_str,
-                    self.inner.default_service_account.as_deref(),
-                );
+                    &Defaults {
+                        image: self.inner.default_image.as_deref(),
+                        service_account: self.inner.default_service_account.as_deref(),
+                        pod_template: self.inner.default_pod_template.as_ref(),
+                    },
+                )?;
 
                 let jobs_api: Api<K8sJob> = Api::namespaced(self.inner.client.clone(), &namespace);
                 match jobs_api.create(&PostParams::default(), &k8s_job).await {
@@ -972,104 +1097,175 @@ mod dispatcher {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn render_job(
+    /// What the dispatcher fills in when a spec leaves it out.
+    pub(crate) struct Defaults<'a> {
+        pub image: Option<&'a str>,
+        pub service_account: Option<&'a str>,
+        pub pod_template: Option<&'a PodTemplateSpec>,
+    }
+
+    /// Read the dispatcher's default pod template: JSON, a `PodTemplateSpec`.
+    pub(crate) fn read_pod_template(path: &str) -> Result<PodTemplateSpec> {
+        let raw = std::fs::read_to_string(path).map_err(|e| {
+            Error::internal(format!("reading the pod template {POD_TEMPLATE_ENV}={path}: {e}"))
+        })?;
+        serde_json::from_str(&raw).map_err(|e| {
+            Error::internal(format!(
+                "the pod template {POD_TEMPLATE_ENV}={path} is not a PodTemplateSpec in JSON: {e}"
+            ))
+        })
+    }
+
+    /// The `batch/v1 Job` for one attempt: the spec's pod template (else the
+    /// dispatcher's, else a bare pod) with the dispatcher's overlay — see
+    /// [`KubernetesJobSpec::pod_template`] for exactly what it owns.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn render_job(
         job_name: &str,
         k8s_name: &str,
         queued_id: &str,
         attempt: u32,
         spec: &KubernetesJobSpec,
-        image: &str,
         payload: &str,
-        default_service_account: Option<&str>,
-    ) -> K8sJob {
-        let service_account =
-            spec.service_account.clone().or_else(|| default_service_account.map(|s| s.to_string()));
+        defaults: &Defaults<'_>,
+    ) -> Result<K8sJob> {
+        let template: PodTemplateSpec = match &spec.pod_template {
+            Some(raw) => serde_json::from_value(raw.clone()).map_err(|e| {
+                Error::internal(format!(
+                    "job `{job_name}`'s pod template is not a PodTemplateSpec: {e}"
+                ))
+            })?,
+            None => defaults.pod_template.cloned().unwrap_or_default(),
+        };
+        let mut meta = template.metadata.unwrap_or_default();
+        let mut pod = template.spec.unwrap_or_default();
 
-        let env = vec![
-            EnvVar { name: JOB_NAME_ENV.into(), value: Some(job_name.into()), value_from: None },
-            EnvVar { name: PAYLOAD_ENV.into(), value: Some(payload.into()), value_from: None },
-            EnvVar { name: QUEUED_ID_ENV.into(), value: Some(queued_id.into()), value_from: None },
-            EnvVar { name: ATTEMPT_ENV.into(), value: Some(attempt.to_string()), value_from: None },
-            EnvVar {
-                name: "RAINIER_K8S_JOB_NAME".into(),
-                value: Some(k8s_name.into()),
-                value_from: None,
-            },
+        // The job's container: `job` by name, else the first, else a new one.
+        let index = match pod.containers.iter().position(|c| c.name == "job") {
+            Some(i) => i,
+            None if !pod.containers.is_empty() => 0,
+            None => {
+                pod.containers.push(Container { name: "job".into(), ..Container::default() });
+                0
+            }
+        };
+        let container = &mut pod.containers[index];
+
+        let image = spec
+            .image
+            .clone()
+            .or_else(|| container.image.clone())
+            .or_else(|| defaults.image.map(str::to_string))
+            .ok_or_else(|| {
+                Error::internal(
+                    "no image to run the Kubernetes job in — set it on the spec or its pod \
+                     template, or configure RAINIER_K8S_DEFAULT_IMAGE on the dispatcher's pod",
+                )
+            })?;
+        container.image = Some(image);
+        container.args = Some(vec![SINGLE_JOB_SUBCOMMAND.into()]);
+
+        // Env: the template's, then the spec's, then the dispatcher's —
+        // each replacing a variable of the same name.
+        let ours = [
+            (JOB_NAME_ENV, job_name.to_string()),
+            (PAYLOAD_ENV, payload.to_string()),
+            (QUEUED_ID_ENV, queued_id.to_string()),
+            (ATTEMPT_ENV, attempt.to_string()),
+            ("RAINIER_K8S_JOB_NAME", k8s_name.to_string()),
         ];
+        let mut env = container.env.take().unwrap_or_default();
+        let mut set = |name: &str, value: String| {
+            env.retain(|e| e.name != name);
+            env.push(EnvVar { name: name.into(), value: Some(value), value_from: None });
+        };
+        for (name, value) in &spec.env {
+            set(name, value.clone());
+        }
+        for (name, value) in ours {
+            set(name, value);
+        }
+        container.env = Some(env);
 
-        let mut requests = BTreeMap::new();
-        requests.insert("memory".to_string(), Quantity(spec.memory_request.clone()));
-        requests.insert("cpu".to_string(), Quantity(spec.cpu_request.clone()));
-        let mut limits = BTreeMap::new();
-        limits.insert("memory".to_string(), Quantity(spec.memory_limit.clone()));
-        limits.insert("cpu".to_string(), Quantity(spec.cpu_limit.clone()));
+        // Resources: the spec's quantities where it gives them.
+        let mut resources = container.resources.take().unwrap_or_default();
+        let mut requests = resources.requests.take().unwrap_or_default();
+        let mut limits = resources.limits.take().unwrap_or_default();
+        let put = |map: &mut BTreeMap<String, Quantity>, key: &str, value: &str| {
+            if !value.trim().is_empty() {
+                map.insert(key.to_string(), Quantity(value.to_string()));
+            }
+        };
+        put(&mut requests, "memory", &spec.memory_request);
+        put(&mut requests, "cpu", &spec.cpu_request);
+        put(&mut limits, "memory", &spec.memory_limit);
+        put(&mut limits, "cpu", &spec.cpu_limit);
+        resources.requests = (!requests.is_empty()).then_some(requests);
+        resources.limits = (!limits.is_empty()).then_some(limits);
+        container.resources = Some(resources);
 
-        let (volumes, volume_mounts) = if spec.tmpfs_scratch {
-            (
-                Some(vec![Volume {
-                    name: "scratch".into(),
-                    empty_dir: Some(EmptyDirVolumeSource {
-                        medium: Some("Memory".into()),
-                        size_limit: None,
-                        ..EmptyDirVolumeSource::default()
-                    }),
-                    ..Volume::default()
-                }]),
-                Some(vec![VolumeMount {
+        if spec.tmpfs_scratch {
+            let mounts = container.volume_mounts.get_or_insert_with(Vec::new);
+            if !mounts.iter().any(|m| m.name == "scratch") {
+                mounts.push(VolumeMount {
                     name: "scratch".into(),
                     mount_path: "/scratch".into(),
                     ..VolumeMount::default()
-                }]),
-            )
-        } else {
-            (None, None)
-        };
+                });
+            }
+            let volumes = pod.volumes.get_or_insert_with(Vec::new);
+            if !volumes.iter().any(|v| v.name == "scratch") {
+                volumes.push(Volume {
+                    name: "scratch".into(),
+                    empty_dir: Some(EmptyDirVolumeSource {
+                        medium: Some("Memory".into()),
+                        ..EmptyDirVolumeSource::default()
+                    }),
+                    ..Volume::default()
+                });
+            }
+        }
 
-        let container = Container {
-            name: "job".into(),
-            image: Some(image.to_string()),
-            args: Some(vec![SINGLE_JOB_SUBCOMMAND.into()]),
-            env: Some(env),
-            resources: Some(ResourceRequirements {
-                requests: Some(requests),
-                limits: Some(limits),
-                ..ResourceRequirements::default()
-            }),
-            volume_mounts,
-            ..Container::default()
-        };
+        pod.restart_policy = Some("Never".into());
+        if let Some(account) = spec.service_account.clone() {
+            pod.service_account_name = Some(account);
+        } else if pod.service_account_name.is_none() {
+            pod.service_account_name = defaults.service_account.map(str::to_string);
+        }
+        if !spec.node_selector.is_empty() {
+            pod.node_selector.get_or_insert_with(BTreeMap::new).extend(spec.node_selector.clone());
+        }
+        if let Some(class) = spec.priority_class_name.clone() {
+            pod.priority_class_name = Some(class);
+        }
 
-        let node_selector =
-            if spec.node_selector.is_empty() { None } else { Some(spec.node_selector.clone()) };
+        let mut labels = spec.labels.clone();
+        labels.extend(labels_for(job_name, k8s_name, queued_id));
+        let mut pod_labels = meta.labels.take().unwrap_or_default();
+        pod_labels.extend(labels.clone());
+        meta.labels = Some(pod_labels);
+        if !spec.annotations.is_empty() {
+            meta.annotations.get_or_insert_with(BTreeMap::new).extend(spec.annotations.clone());
+        }
+        // The pod is named by its Job.
+        meta.name = None;
+        meta.generate_name = None;
 
-        let pod_spec = PodSpec {
-            containers: vec![container],
-            restart_policy: Some("Never".into()),
-            service_account_name: service_account,
-            node_selector,
-            volumes,
-            ..PodSpec::default()
-        };
-
-        let labels = labels_for(job_name, k8s_name, queued_id);
-
-        K8sJob {
+        Ok(K8sJob {
             metadata: ObjectMeta {
                 name: Some(k8s_name.into()),
-                labels: Some(labels.clone()),
+                labels: Some(labels),
                 ..ObjectMeta::default()
             },
             spec: Some(JobSpec {
-                template: PodTemplateSpec {
-                    metadata: Some(ObjectMeta { labels: Some(labels), ..ObjectMeta::default() }),
-                    spec: Some(pod_spec),
-                },
+                template: PodTemplateSpec { metadata: Some(meta), spec: Some(pod) },
                 ttl_seconds_after_finished: Some(spec.ttl_seconds_after_finished),
                 backoff_limit: Some(spec.backoff_limit),
+                active_deadline_seconds: spec.active_deadline_seconds,
                 ..JobSpec::default()
             }),
             ..K8sJob::default()
-        }
+        })
     }
 
     fn labels_for(job_name: &str, k8s_name: &str, queued_id: &str) -> BTreeMap<String, String> {
@@ -1188,6 +1384,223 @@ mod dispatcher {
             let a = kubernetes_name_for("mail.welcome", "17f1234", 1);
             let b = kubernetes_name_for("mail.welcome", "17f1235", 1);
             assert_ne!(a, b);
+        }
+
+        use k8s_openapi::api::core::v1::PodSpec;
+
+        fn none() -> Defaults<'static> {
+            Defaults {
+                image: Some("registry.example/app:1"),
+                service_account: None,
+                pod_template: None,
+            }
+        }
+
+        fn pod(job: &K8sJob) -> &PodSpec {
+            job.spec.as_ref().unwrap().template.spec.as_ref().unwrap()
+        }
+
+        fn env_of(job: &K8sJob, name: &str) -> Option<String> {
+            pod(job).containers[0]
+                .env
+                .as_ref()
+                .unwrap()
+                .iter()
+                .find(|e| e.name == name)
+                .and_then(|e| e.value.clone())
+        }
+
+        /// What a speech-to-text worker needs and the old spec could not say:
+        /// the model as an image volume, credentials from a Secret, a
+        /// toleration, a hardened container, a read-only root with /tmp.
+        fn worker_template() -> serde_json::Value {
+            serde_json::json!({
+                "metadata": { "labels": { "app": "transcription-worker" } },
+                "spec": {
+                    "tolerations": [{ "key": "power-hungry", "operator": "Exists", "effect": "PreferNoSchedule" }],
+                    "securityContext": { "runAsNonRoot": true, "runAsUser": 65532 },
+                    "volumes": [
+                        { "name": "model", "image": { "reference": "registry.example/model:abc", "pullPolicy": "IfNotPresent" } },
+                        { "name": "tmp", "emptyDir": {} }
+                    ],
+                    "containers": [{
+                        "name": "job",
+                        "image": "registry.example/transcription:9",
+                        "envFrom": [{ "secretRef": { "name": "storage" } }],
+                        "env": [
+                            { "name": "MODEL_DIR", "value": "/opt/model" },
+                            { "name": "LOG", "value": "info" },
+                            { "name": "RAINIER_JOB_PAYLOAD", "value": "from the template, must lose" }
+                        ],
+                        "resources": { "requests": { "cpu": "2", "memory": "6Gi" }, "limits": { "cpu": "8" } },
+                        "securityContext": { "readOnlyRootFilesystem": true },
+                        "volumeMounts": [
+                            { "name": "model", "mountPath": "/opt/model", "readOnly": true },
+                            { "name": "tmp", "mountPath": "/tmp" }
+                        ]
+                    }]
+                }
+            })
+        }
+
+        #[test]
+        fn a_pod_template_keeps_its_volumes_secrets_tolerations_and_security() {
+            let spec = KubernetesJobSpec::from_template(worker_template());
+            let job = render_job(
+                "speech.transcribe",
+                "rainier-x-1",
+                "q1",
+                1,
+                &spec,
+                "{\"id\":1}",
+                &none(),
+            )
+            .unwrap();
+            let pod = pod(&job);
+            let volumes = pod.volumes.as_ref().unwrap();
+            let model = volumes.iter().find(|v| v.name == "model").unwrap();
+            assert_eq!(
+                model.image.as_ref().unwrap().reference.as_deref(),
+                Some("registry.example/model:abc")
+            );
+            assert_eq!(pod.tolerations.as_ref().unwrap()[0].key.as_deref(), Some("power-hungry"));
+            assert_eq!(pod.security_context.as_ref().unwrap().run_as_user, Some(65532));
+            let c = &pod.containers[0];
+            assert_eq!(
+                c.image.as_deref(),
+                Some("registry.example/transcription:9"),
+                "the template's image beats the default"
+            );
+            assert_eq!(
+                c.env_from.as_ref().unwrap()[0].secret_ref.as_ref().unwrap().name,
+                "storage"
+            );
+            assert_eq!(c.volume_mounts.as_ref().unwrap().len(), 2);
+            assert_eq!(c.security_context.as_ref().unwrap().read_only_root_filesystem, Some(true));
+            // Resources: the spec gave none, so the template's stand.
+            let r = c.resources.as_ref().unwrap();
+            assert_eq!(r.requests.as_ref().unwrap()["memory"].0, "6Gi");
+            assert_eq!(r.limits.as_ref().unwrap()["cpu"].0, "8");
+            assert_eq!(pod.restart_policy.as_deref(), Some("Never"));
+            assert_eq!(c.args.as_ref().unwrap(), &vec![SINGLE_JOB_SUBCOMMAND.to_string()]);
+        }
+
+        #[test]
+        fn the_dispatcher_owns_the_job_env_and_labels_and_the_spec_beats_the_template() {
+            let spec = KubernetesJobSpec::from_template(worker_template())
+                .with_env("LOG", "debug")
+                .with_label("lane", "interactive")
+                .with_label("rainier.job/name", "spoofed")
+                .with_annotation("hardware-autoscaler.safewords.com/safe-to-evict", "false")
+                .with_priority_class("interactive")
+                .with_active_deadline_seconds(3600);
+            let job = render_job(
+                "speech.transcribe",
+                "rainier-x-1",
+                "q1",
+                2,
+                &spec,
+                "{\"id\":1}",
+                &none(),
+            )
+            .unwrap();
+            assert_eq!(env_of(&job, "RAINIER_JOB_PAYLOAD").as_deref(), Some("{\"id\":1}"));
+            assert_eq!(env_of(&job, "RAINIER_JOB_ATTEMPT").as_deref(), Some("2"));
+            assert_eq!(env_of(&job, "LOG").as_deref(), Some("debug"));
+            assert_eq!(env_of(&job, "MODEL_DIR").as_deref(), Some("/opt/model"));
+            let names: Vec<_> = pod(&job).containers[0]
+                .env
+                .as_ref()
+                .unwrap()
+                .iter()
+                .map(|e| e.name.clone())
+                .collect();
+            assert_eq!(names.iter().filter(|n| *n == "RAINIER_JOB_PAYLOAD").count(), 1);
+
+            let template = &job.spec.as_ref().unwrap().template;
+            let labels = template.metadata.as_ref().unwrap().labels.as_ref().unwrap();
+            assert_eq!(labels["app"], "transcription-worker", "the template's label stays");
+            assert_eq!(labels["lane"], "interactive");
+            assert_eq!(labels["rainier.job/name"], "speech-transcribe", "ours win");
+            assert_eq!(job.metadata.labels.as_ref().unwrap()["lane"], "interactive");
+            assert_eq!(
+                template.metadata.as_ref().unwrap().annotations.as_ref().unwrap()
+                    ["hardware-autoscaler.safewords.com/safe-to-evict"],
+                "false"
+            );
+            assert_eq!(pod(&job).priority_class_name.as_deref(), Some("interactive"));
+            assert_eq!(job.spec.as_ref().unwrap().active_deadline_seconds, Some(3600));
+        }
+
+        #[test]
+        fn the_spec_quantities_and_image_override_the_templates() {
+            let spec = KubernetesJobSpec::new("8Gi", "10Gi", "4", "")
+                .with_pod_template(worker_template())
+                .with_image("registry.example/transcription:10")
+                .with_tmpfs_scratch();
+            let job = render_job("t", "rainier-t-1", "q", 1, &spec, "{}", &none()).unwrap();
+            let c = &pod(&job).containers[0];
+            let r = c.resources.as_ref().unwrap();
+            assert_eq!(r.requests.as_ref().unwrap()["memory"].0, "8Gi");
+            assert_eq!(r.requests.as_ref().unwrap()["cpu"].0, "4");
+            assert_eq!(r.limits.as_ref().unwrap()["memory"].0, "10Gi");
+            assert_eq!(
+                r.limits.as_ref().unwrap()["cpu"].0,
+                "8",
+                "an empty quantity leaves the template's"
+            );
+            assert_eq!(c.image.as_deref(), Some("registry.example/transcription:10"));
+            assert!(pod(&job).volumes.as_ref().unwrap().iter().any(|v| v.name == "scratch"));
+            assert!(c.volume_mounts.as_ref().unwrap().iter().any(|m| m.mount_path == "/scratch"));
+        }
+
+        #[test]
+        fn the_dispatchers_template_is_used_when_the_spec_has_none() {
+            let template: PodTemplateSpec = serde_json::from_value(worker_template()).unwrap();
+            let defaults = Defaults {
+                image: None,
+                service_account: Some("worker"),
+                pod_template: Some(&template),
+            };
+            let spec = KubernetesJobSpec::new("", "", "", "");
+            let job = render_job("t", "rainier-t-1", "q", 1, &spec, "{}", &defaults).unwrap();
+            assert!(pod(&job).volumes.as_ref().unwrap().iter().any(|v| v.name == "model"));
+            assert_eq!(pod(&job).service_account_name.as_deref(), Some("worker"));
+        }
+
+        #[test]
+        fn a_bare_spec_still_renders_the_old_pod_and_needs_an_image() {
+            let spec = KubernetesJobSpec::new("1Gi", "2Gi", "100m", "500m")
+                .with_node_selector("role", "x");
+            let job =
+                render_job("mail.welcome", "rainier-m-1", "q", 1, &spec, "{}", &none()).unwrap();
+            let p = pod(&job);
+            assert_eq!(p.containers.len(), 1);
+            assert_eq!(p.containers[0].name, "job");
+            assert_eq!(p.node_selector.as_ref().unwrap()["role"], "x");
+            assert!(p.volumes.is_none());
+            let no_image = Defaults { image: None, service_account: None, pod_template: None };
+            let err = render_job("m", "rainier-m-1", "q", 1, &spec, "{}", &no_image).unwrap_err();
+            assert!(err.message().contains("no image"), "{}", err.message());
+        }
+
+        #[test]
+        fn a_template_that_is_not_a_pod_template_is_refused_not_ignored() {
+            let spec = KubernetesJobSpec::from_template(
+                serde_json::json!({ "spec": { "containers": "nope" } }),
+            );
+            assert!(render_job("t", "rainier-t-1", "q", 1, &spec, "{}", &none()).is_err());
+            let dir = std::env::temp_dir().join(format!("rainier-template-{}", std::process::id()));
+            std::fs::write(&dir, "not json").unwrap();
+            assert!(read_pod_template(dir.to_str().unwrap()).is_err());
+            std::fs::write(&dir, serde_json::to_string(&worker_template()).unwrap()).unwrap();
+            assert!(read_pod_template(dir.to_str().unwrap())
+                .unwrap()
+                .spec
+                .unwrap()
+                .volumes
+                .is_some());
+            let _ = std::fs::remove_file(&dir);
         }
     }
 
@@ -1376,7 +1789,13 @@ mod tests {
             .with_namespace("app-production")
             .with_node_selector("role", "sensitive-content")
             .with_ttl_seconds_after_finished(0)
-            .with_tmpfs_scratch();
+            .with_tmpfs_scratch()
+            .with_pod_template(serde_json::json!({"spec": {"containers": [{"name": "job"}]}}))
+            .with_env("A", "1")
+            .with_label("lane", "batch")
+            .with_annotation("note", "x")
+            .with_priority_class("batch")
+            .with_active_deadline_seconds(60);
         let s = serde_json::to_string(&spec).unwrap();
         let round: KubernetesJobSpec = serde_json::from_str(&s).unwrap();
         assert_eq!(spec, round);

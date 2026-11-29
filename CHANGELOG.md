@@ -12,6 +12,24 @@ the release as a whole and names the crate it landed in.
 
 ### Added
 
+- **Pod templates for Kubernetes jobs** (`rainier-queue`): a job's pod can
+  now be anything a pod can be. `KubernetesJobSpec::with_pod_template` (or
+  `from_template`) takes a whole `PodTemplateSpec` as JSON, and the
+  dispatcher builds every Job's pod on it — volumes (image volumes, Secrets,
+  ConfigMaps, PVCs), tolerations, affinity, security contexts, `envFrom`,
+  extra resources, sidecars — overlaying only what it owns: the `job`
+  container's args, its image when the template has none, the job's env,
+  the resource quantities the spec gives, `restartPolicy: Never` and its
+  labels. A dispatcher-wide default comes from
+  `KubernetesDispatcher::with_pod_template` or the JSON file named by
+  `RAINIER_K8S_POD_TEMPLATE` (read by `try_in_cluster`, which fails on a
+  file it cannot parse rather than launching pods without their volumes).
+  Typed builders for the per-job rest: `with_env`, `with_label`,
+  `with_annotation`, `with_priority_class`, `with_active_deadline_seconds`.
+  Empty resource quantities now mean "the template's". Before this a job
+  could not mount anything but `/scratch`, so a pod that needed a model,
+  credentials or a toleration could not run as a Kubernetes job at all.
+
 - **Database connections in Lookout** (`rainier-orm`, `rainier-drivers`,
   `rainier-database`, `rainier-lookout`, `rainier-longmire`,
   `rainier-framework`): `GET {lookout}/api/database` answers each
@@ -410,6 +428,14 @@ the release as a whole and names the crate it landed in.
   replays the session reports are tagged too. A browser cannot label itself.
 
 ### Fixed
+
+- **A job longer than its reservation ran twice** (`rainier-queue`): the
+  Redis driver has implemented `Queue::renew` since August, but the worker
+  never called it, so `XAUTOCLAIM` handed any job running past the
+  reservation (90 s) to the next worker while it was still running — and a
+  Kubernetes job got a second pod, the redelivery being a new attempt with a
+  new pod name. The worker now renews a running job's reservation every
+  `WorkerOptions::renew_every` (default 30 s; `None` turns it off).
 
 - **Longmire's service map read nothing**: Lookout's aggregates endpoint
   refused the rollup types (`call_facet`, `request_facet`, …) and relative

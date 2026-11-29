@@ -130,6 +130,58 @@ specifics on top:
 | `.with_ttl_seconds_after_finished(n)` | How long the finished Job + its logs linger before GC. Default `60`; pods handling sensitive content should set `0`. |
 | `.with_tmpfs_scratch()` | Mounts `/scratch` as `emptyDir { medium: Memory }`. For pods whose tempfiles must never touch disk. |
 | `.with_backoff_limit(n)` | Kubernetes-side retries. **Default `0`.** Retries live in the queue worker — raising this gives Kubernetes a second attempt at the pod before `Job::TRIES` is consulted, which is almost never what you want. |
+| `.with_pod_template(json)` | Build the pod on a whole `PodTemplateSpec` — see [Pod templates](#pod-templates). `KubernetesJobSpec::from_template(json)` is the same with the four quantities left to the template. |
+| `.with_env(k, v)` | One more variable on the job's container; beats the template's of the same name. |
+| `.with_label(k, v)` | One more label on the Job and its pod. |
+| `.with_annotation(k, v)` | One more annotation on the pod. |
+| `.with_priority_class(name)` | `priorityClassName`: which Pending pod the scheduler places first when the cluster is full. |
+| `.with_active_deadline_seconds(n)` | The Job's `activeDeadlineSeconds`, which Kubernetes enforces even with no worker watching. |
+
+An empty quantity (`""`) leaves the template's — or none.
+
+### Pod templates
+
+The builders above cover what most jobs need. A pod that needs more — a
+model mounted as an image volume, credentials from a Secret, a toleration
+for a tainted pool, a hardened security context, a read-only root with a
+writable `/tmp`, a sidecar — gets a whole pod template:
+
+```rust
+fn kubernetes(&self) -> Option<KubernetesJobSpec> {
+    Some(
+        KubernetesJobSpec::from_template(serde_json::json!({
+            "spec": {
+                "volumes": [{ "name": "model", "image": { "reference": "registry.example/model:abc" } }],
+                "containers": [{
+                    "name": "job",
+                    "envFrom": [{ "secretRef": { "name": "storage" } }],
+                    "resources": { "requests": { "cpu": "2", "memory": "6Gi" } },
+                    "volumeMounts": [{ "name": "model", "mountPath": "/opt/model", "readOnly": true }]
+                }]
+            }
+        }))
+        .with_label("lane", "batch"),
+    )
+}
+```
+
+Usually the template belongs to the deployment rather than the code: the
+chart renders it with `toJson` into a ConfigMap, mounts it on the worker,
+and names it in `RAINIER_K8S_POD_TEMPLATE`. `try_in_cluster` reads it once,
+and every job whose spec brings no template of its own is built on it. A
+file that is named but will not parse fails `try_in_cluster` — better than
+pods launched without their volumes.
+
+What the dispatcher overlays, and nothing else:
+
+| On | It sets |
+|---|---|
+| the container named `job` (else the first; one is added if there is none) | `args: ["--rainier-run-single-job"]`; the image, when the spec names one or the template has none; the `RAINIER_JOB_*` env (winning over the template's and the spec's); the spec's `env`; the spec's non-empty resource quantities; the `/scratch` mount with `.with_tmpfs_scratch()` |
+| the pod | `restartPolicy: Never`; the service account, node selector entries and priority class the spec names; its labels (`rainier.job/*` win) and the spec's annotations |
+| the Job | its name, labels, `ttlSecondsAfterFinished`, `backoffLimit`, `activeDeadlineSeconds` |
+
+The template is read with the Kubernetes 1.37 schema (`k8s-openapi`'s
+`latest`): a field newer than that is dropped.
 
 ### Resource sizing
 
@@ -220,7 +272,7 @@ own image with:
 - `env.RAINIER_JOB_PAYLOAD = <serialized JSON>`
 - `env.RAINIER_QUEUED_JOB_ID = <queue row id>`
 - `env.RAINIER_JOB_ATTEMPT = <attempt number>`
-- resources, nodeSelector, serviceAccount, tmpfs, labels from the spec
+- resources, nodeSelector, serviceAccount, tmpfs, labels from the spec, on the spec's (or the dispatcher's) pod template
 
 The payload rides in an env var, which has a per-pod 1 MiB cap on
 Kubernetes. The dispatcher rejects payloads over ~900 KiB. The intended
