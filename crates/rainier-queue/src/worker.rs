@@ -473,8 +473,8 @@ pub struct WorkerOptions {
     /// so a `Debug` of the options reads the same way twice.
     pub queue_limits: BTreeMap<String, usize>,
 
-    /// How often a running job's reservation is renewed ([`Queue::renew`](
-    /// crate::Queue::renew)), so a job that runs longer than its connection's
+    /// How often a running job's reservation is renewed ([`Queue::renew`]),
+    /// so a job that runs longer than its connection's
     /// reservation keeps its claim — while a job whose worker really died is
     /// still reclaimed one reservation after its last renewal.
     ///
