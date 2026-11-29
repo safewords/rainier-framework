@@ -181,6 +181,26 @@ pub trait Job: Serialize + DeserializeOwned + Send + Sync + 'static {
         let _ = (context, error);
     }
 
+    /// Whether this job no longer needs to run: `true` acknowledges it
+    /// without running it — no attempt spent, no failure recorded.
+    ///
+    /// The worker asks right before it runs the job or launches its
+    /// [Kubernetes](Self::kubernetes) pod, and asks again when a launched
+    /// pod's Job ends without completing. That second ask is how an
+    /// application cancels a job whose pod is already launched: it records
+    /// the cancel where `skip` will read it, then deletes the Kubernetes Job.
+    /// The worker sees the Job vanish, `skip` says yes, and the queue entry
+    /// is acknowledged rather than retried — so no second pod is launched for
+    /// work nobody wants. A Job that vanished while `skip` says no is still a
+    /// failure, retried as ever.
+    ///
+    /// For a cheap check: the record that says "cancelled" or "already done".
+    /// Default `false`, which runs every job as before.
+    async fn skip(&self, context: &JobContext) -> bool {
+        let _ = context;
+        false
+    }
+
     /// What makes two of these job "the same one", or `None` for jobs that are
     /// never duplicates.
     ///
@@ -433,6 +453,10 @@ type Runner =
 type SpecExtractor =
     Arc<dyn Fn(&serde_json::Value) -> Option<crate::kubernetes::KubernetesJobSpec> + Send + Sync>;
 
+/// Asks a job whose type has been erased whether it may be skipped — the
+/// type-erased mirror of [`Job::skip`].
+type Skipper = Arc<dyn Fn(serde_json::Value, Arc<JobContext>) -> BoxedFuture<bool> + Send + Sync>;
+
 /// Maps a job's wire name back to code that can run it.
 ///
 /// A worker reads `{"name": "mail.welcome", …}` and has no idea what type that
@@ -460,6 +484,8 @@ pub struct JobRegistry {
     /// entirely, so the lookup for the common queue path is a single
     /// hashmap miss.
     spec_extractors: HashMap<String, SpecExtractor>,
+    /// Each job's [`Job::skip`], by name.
+    skippers: HashMap<String, Skipper>,
     /// The queues the registered jobs declare, in registration order.
     ///
     /// Kept because a worker draining a queue no registered job uses is doing
@@ -561,6 +587,18 @@ impl JobRegistry {
         });
         self.spec_extractors.insert(J::NAME.to_string(), extractor);
 
+        let skipper: Skipper = Arc::new(|payload, context| {
+            Box::pin(async move {
+                match serde_json::from_value::<J>(payload) {
+                    Ok(job) => job.skip(&context).await,
+                    // A payload that will not decode is the run's problem to
+                    // report, with its own error; never a reason to skip.
+                    Err(_) => false,
+                }
+            })
+        });
+        self.skippers.insert(J::NAME.to_string(), skipper);
+
         // `J::QUEUE` is a compile-time constant, so this cannot disagree with
         // where the job is actually dispatched. Two jobs sharing a queue
         // record it once.
@@ -613,6 +651,20 @@ impl JobRegistry {
         payload: &serde_json::Value,
     ) -> Option<crate::kubernetes::KubernetesJobSpec> {
         self.spec_extractors.get(name).and_then(|extract| extract(payload))
+    }
+
+    /// Whether the job `name` with `payload` says it may be skipped — its
+    /// [`Job::skip`]. `false` for a name nothing registered.
+    pub async fn skip_for(
+        &self,
+        name: &str,
+        payload: &serde_json::Value,
+        context: Arc<JobContext>,
+    ) -> bool {
+        match self.skippers.get(name) {
+            Some(skip) => skip(payload.clone(), context).await,
+            None => false,
+        }
     }
 
     /// Whether `name` is registered.

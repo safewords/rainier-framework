@@ -641,6 +641,20 @@ A job that overruns is cancelled and treated as a failure — released or failed
 according to its attempts. Without one, a job that hangs takes the worker with
 it.
 
+### Skipping a job that no longer needs to run
+
+```rust
+async fn skip(&self, _: &JobContext) -> bool {
+    Order::find(self.order_id).await.map_or(true, |o| o.cancelled)
+}
+```
+
+The worker asks right before it runs a job (or launches its
+[Kubernetes](kubernetes-jobs.md#cancelling-a-job-whose-pod-is-launched) pod);
+`true` acknowledges it without running it — no attempt spent, nothing in
+`failed_jobs`. Keep it cheap: it runs for every job of the type. Default
+`false`.
+
 ### Renewing a long job's reservation
 
 ```rust

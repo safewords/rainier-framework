@@ -1452,6 +1452,30 @@ impl Worker {
     /// both. Every way an in-process job can fail — an error, a panic, a
     /// timeout, an unknown name, a payload that will not deserialise — comes
     /// out of here as a [`JobFailure`].
+    /// A Kubernetes job's pod that ended without completing — deleted, failed,
+    /// timed out — is a failure unless the job now says it may be skipped
+    /// ([`Job::skip`](crate::Job::skip)): how an application cancels a job
+    /// whose pod it has deleted, without the queue launching another.
+    #[cfg(feature = "kubernetes")]
+    async fn unless_skipped(
+        &self,
+        job: &QueuedJob,
+        context: &Arc<JobContext>,
+        result: Result<()>,
+    ) -> Result<()> {
+        if result.is_err()
+            && self.registry.skip_for(&job.name, &job.payload, Arc::clone(context)).await
+        {
+            tracing::info!(
+                job = %job.name,
+                id = %job.id,
+                "its kubernetes job ended early and the job no longer needs to run; acknowledged"
+            );
+            return Ok(());
+        }
+        result
+    }
+
     /// [`run_handler`](Self::run_handler), renewing the job's reservation
     /// every [`WorkerOptions::renew_every`] until it returns. A renewal that
     /// fails is logged and the job carries on: the worst it costs is the
@@ -1494,6 +1518,13 @@ impl Worker {
         timeout: Option<Duration>,
         ran: &mut Ran,
     ) -> std::result::Result<(), Box<JobFailure>> {
+        // A job that no longer needs to run is acknowledged unrun — see
+        // `Job::skip`.
+        if self.registry.skip_for(&job.name, &job.payload, Arc::clone(context)).await {
+            tracing::info!(job = %job.name, id = %job.id, "skipped: the job no longer needs to run");
+            return Ok(());
+        }
+
         #[cfg(feature = "kubernetes")]
         {
             if let (Some(runner), Some(spec)) = (
@@ -1542,15 +1573,21 @@ impl Worker {
                     ran.timed_out = pod.timed_out;
                     ran.pod_start = pod.start;
                     ran.pod_run = pod.run;
+                    let result = self.unless_skipped(job, context, result).await;
                     return rainier_support::telemetry::record_result(&traced, result)
                         .map_err(JobFailure::boxed);
                 }
 
                 #[cfg(not(feature = "telemetry"))]
-                return runner
-                    .run_and_watch(&job.name, &job.payload, &spec, &job.id, attempt, timeout)
-                    .await
-                    .map_err(JobFailure::boxed);
+                {
+                    let result = runner
+                        .run_and_watch(&job.name, &job.payload, &spec, &job.id, attempt, timeout)
+                        .await;
+                    return self
+                        .unless_skipped(job, context, result)
+                        .await
+                        .map_err(JobFailure::boxed);
+                }
             }
         }
 
@@ -2861,6 +2898,52 @@ mod tests {
             attempts(&capture.reports()).into_iter().filter(|a| a.id == id).collect();
         assert_eq!(ours.len(), 1, "on the process-wide reporter instead");
         assert!(ours[0].exception.panic);
+    }
+
+    // --- skipping a job that no longer needs to run ---------------------
+
+    static SKIPPED_RAN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    /// A job cancelled before its turn: it says so, and must never run.
+    #[derive(Serialize, Deserialize)]
+    struct Cancelled {
+        cancelled: bool,
+    }
+
+    #[async_trait::async_trait]
+    impl Job for Cancelled {
+        const NAME: &'static str = "test.cancelled";
+        const TRIES: u32 = 1;
+
+        async fn handle(&self, _: &JobContext) -> Result<()> {
+            SKIPPED_RAN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+
+        async fn skip(&self, _: &JobContext) -> bool {
+            self.cancelled
+        }
+    }
+
+    #[tokio::test]
+    async fn a_job_that_says_skip_is_acknowledged_without_running() {
+        use std::sync::atomic::Ordering;
+        SKIPPED_RAN.store(0, Ordering::SeqCst);
+        let queue = Arc::new(MemoryQueue::new());
+        queue.push(QueuedJob::from_job(&Cancelled { cancelled: true }).unwrap()).await.unwrap();
+        queue.push(QueuedJob::from_job(&Cancelled { cancelled: false }).unwrap()).await.unwrap();
+        let worker = Worker::new(
+            Arc::clone(&queue) as Arc<dyn Queue>,
+            Arc::new(JobRegistry::new().with::<Cancelled>()),
+            Arc::new(Container::new()),
+        )
+        .with_options(WorkerOptions::default().stop_when_empty());
+
+        let stats = worker.run().await.expect("drains");
+        assert_eq!(stats.processed, 2, "both leave the queue");
+        assert_eq!(stats.failed, 0, "a skip is not a failure");
+        assert_eq!(SKIPPED_RAN.load(Ordering::SeqCst), 1, "only the wanted one ran");
+        assert_eq!(queue.size("default").await.unwrap(), 0);
     }
 
     // --- renewing a long job's reservation -------------------------------

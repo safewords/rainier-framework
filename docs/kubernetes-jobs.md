@@ -235,6 +235,24 @@ compute-bound).
    failed Kubernetes Job is indistinguishable from a failing in-process
    handler.
 
+### Cancelling a job whose pod is launched
+
+Deleting the Kubernetes Job alone looks like a failed attempt: the worker
+releases the job and launches a fresh pod for the retry. To cancel one, record
+the cancel where the job's [`Job::skip`](queues.md#skipping-a-job-that-no-longer-needs-to-run)
+reads it, then delete the Job:
+
+```rust
+async fn skip(&self, _: &JobContext) -> bool {
+    Upload::find(self.upload_id).await.map_or(true, |u| u.cancelled)
+}
+```
+
+The worker sees the Job vanish, asks `skip`, and acknowledges the queue entry
+instead of retrying — no second pod. A Job that vanishes while `skip` says no
+is still a failure, retried as ever. The worker asks `skip` before launching
+too, so a job cancelled while it waited is never launched at all.
+
 ### Reattach on worker restart
 
 The Kubernetes Job's `metadata.name` is derived deterministically from

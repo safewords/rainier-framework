@@ -12,6 +12,13 @@ the release as a whole and names the crate it landed in.
 
 ### Added
 
+- **`Job::skip`** (`rainier-queue`): a job can say it no longer needs to
+  run, and the worker acknowledges it without running it — asked before it
+  runs or launches its Kubernetes pod, and again when a launched pod's Job
+  ends without completing. That makes cancelling a launched Kubernetes job
+  possible: record the cancel where `skip` reads it and delete the Job, and
+  the queue acknowledges the entry instead of retrying it with a fresh pod.
+
 - **Pod templates for Kubernetes jobs** (`rainier-queue`): a job's pod can
   now be anything a pod can be. `KubernetesJobSpec::with_pod_template` (or
   `from_template`) takes a whole `PodTemplateSpec` as JSON, and the
