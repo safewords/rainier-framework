@@ -436,6 +436,13 @@ the release as a whole and names the crate it landed in.
 
 ### Fixed
 
+- **A deleted Kubernetes Job was watched until the worker's timeout**
+  (`rainier-queue`): the terminal condition answered "not yet" for a Job
+  that no longer exists, so a Job removed by a cancel or by hand held its
+  worker slot, and kept renewing its reservation, for as long as the job's
+  timeout allowed. A deleted Job now ends the watch at once — a failure,
+  unless `Job::skip` says the job no longer needs to run.
+
 - **A job longer than its reservation ran twice** (`rainier-queue`): the
   Redis driver has implemented `Queue::renew` since August, but the worker
   never called it, so `XAUTOCLAIM` handed any job running past the

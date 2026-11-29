@@ -854,9 +854,19 @@ mod dispatcher {
     /// Both conditions are terminal, so `await_condition` returns on
     /// either. The caller then inspects the delivered Job to tell
     /// Complete from Failed.
+    ///
+    /// A Job that no longer exists is terminal too. `await_condition` hands
+    /// the condition `None` for a deleted object and returns only when it
+    /// says yes; answering no left a deleted Job — a cancel, an operator's
+    /// `kubectl delete` — watched until the worker's timeout, its slot held
+    /// and its reservation renewed the whole time. `watch_to_terminal` reads
+    /// the `None` as deleted-before-it-ended, which the worker treats as a
+    /// failure unless `Job::skip` says otherwise.
     fn job_terminal() -> impl Condition<K8sJob> {
         |obj: Option<&K8sJob>| -> bool {
-            obj.and_then(|j| j.status.as_ref())
+            let Some(job) = obj else { return true };
+            job.status
+                .as_ref()
                 .and_then(|s| s.conditions.as_ref())
                 .map(|cs| {
                     cs.iter().any(|c| {
@@ -864,6 +874,37 @@ mod dispatcher {
                     })
                 })
                 .unwrap_or(false)
+        }
+    }
+
+    #[cfg(test)]
+    mod terminal_tests {
+        use super::*;
+        use k8s_openapi::api::batch::v1::{JobCondition, JobStatus};
+
+        fn with(condition: &str, status: &str) -> K8sJob {
+            K8sJob {
+                status: Some(JobStatus {
+                    conditions: Some(vec![JobCondition {
+                        type_: condition.into(),
+                        status: status.into(),
+                        ..Default::default()
+                    }]),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }
+        }
+
+        #[test]
+        fn a_job_ends_complete_failed_or_deleted_and_not_before() {
+            let ended = job_terminal();
+            assert!(ended.matches_object(Some(&with("Complete", "True"))));
+            assert!(ended.matches_object(Some(&with("Failed", "True"))));
+            assert!(ended.matches_object(None), "a deleted Job has ended");
+            assert!(!ended.matches_object(Some(&with("Complete", "False"))));
+            assert!(!ended.matches_object(Some(&with("Suspended", "True"))));
+            assert!(!ended.matches_object(Some(&K8sJob::default())), "running");
         }
     }
 
