@@ -64,3 +64,7 @@ telemetry = ["rainier-support/telemetry", "dep:rainier-otel", "dep:rainier-reque
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+# Paused time, for the reservation-renewal tests.
+tokio = { workspace = true, features = ["test-util"] }

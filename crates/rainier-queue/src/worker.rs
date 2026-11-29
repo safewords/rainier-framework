@@ -472,6 +472,23 @@ pub struct WorkerOptions {
     /// Queues not named here are bounded only by `concurrency`. A `BTreeMap`
     /// so a `Debug` of the options reads the same way twice.
     pub queue_limits: BTreeMap<String, usize>,
+
+    /// How often a running job's reservation is renewed ([`Queue::renew`](
+    /// crate::Queue::renew)), so a job that runs longer than its connection's
+    /// reservation keeps its claim — while a job whose worker really died is
+    /// still reclaimed one reservation after its last renewal.
+    ///
+    /// Without it the Redis driver's `XAUTOCLAIM` hands any job idle past the
+    /// reservation (90 s by default) to the next worker that asks, still
+    /// running: the job runs twice at once, and a Kubernetes job launches a
+    /// second pod, because the redelivery counts as a new attempt and the
+    /// attempt is part of the pod's name.
+    ///
+    /// Default 30 s, a third of the shortest default reservation. Keep it
+    /// well under the connection's reservation. `None` never renews, which
+    /// is what every worker did before this existed. A driver that does not
+    /// reclaim on an idle timer ignores renewals.
+    pub renew_every: Option<Duration>,
 }
 
 impl Default for WorkerOptions {
@@ -499,11 +516,19 @@ impl Default for WorkerOptions {
             // existing deployment on upgrade, silently.
             concurrency: 1,
             queue_limits: BTreeMap::new(),
+            renew_every: Some(Duration::from_secs(30)),
         }
     }
 }
 
 impl WorkerOptions {
+    /// Renew a running job's reservation this often — see
+    /// [`renew_every`](Self::renew_every). `None` never renews.
+    pub fn renew_every(mut self, every: Option<Duration>) -> Self {
+        self.renew_every = every.filter(|d| !d.is_zero());
+        self
+    }
+
     /// Serve these queues, in priority order.
     pub fn queues(mut self, queues: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.queues = queues.into_iter().map(Into::into).collect();
@@ -1395,7 +1420,7 @@ impl Worker {
                 .or(self.options.timeout),
         };
 
-        let outcome = self.run_handler(&job, &context, timeout, ran).await;
+        let outcome = self.run_renewing(&job, &context, timeout, ran).await;
         ran.handle = started.elapsed();
 
         match outcome {
@@ -1427,6 +1452,41 @@ impl Worker {
     /// both. Every way an in-process job can fail — an error, a panic, a
     /// timeout, an unknown name, a payload that will not deserialise — comes
     /// out of here as a [`JobFailure`].
+    /// [`run_handler`](Self::run_handler), renewing the job's reservation
+    /// every [`WorkerOptions::renew_every`] until it returns. A renewal that
+    /// fails is logged and the job carries on: the worst it costs is the
+    /// duplicate run renewing exists to prevent, never this run.
+    async fn run_renewing(
+        &self,
+        job: &QueuedJob,
+        context: &Arc<JobContext>,
+        timeout: Option<Duration>,
+        ran: &mut Ran,
+    ) -> std::result::Result<(), Box<JobFailure>> {
+        let handler = self.run_handler(job, context, timeout, ran);
+        let Some(every) = self.options.renew_every else {
+            return handler.await;
+        };
+        tokio::pin!(handler);
+        let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tokio::select! {
+                outcome = &mut handler => return outcome,
+                _ = tick.tick() => {
+                    if let Err(error) = self.queue.renew(job).await {
+                        tracing::warn!(
+                            job = %job.name,
+                            id = %job.id,
+                            error = %error.message(),
+                            "could not renew the job's reservation; it may be reclaimed while still running"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     async fn run_handler(
         &self,
         job: &QueuedJob,
@@ -2801,6 +2861,97 @@ mod tests {
             attempts(&capture.reports()).into_iter().filter(|a| a.id == id).collect();
         assert_eq!(ours.len(), 1, "on the process-wide reporter instead");
         assert!(ours[0].exception.panic);
+    }
+
+    // --- renewing a long job's reservation -------------------------------
+
+    /// A memory queue that counts renewals, and when each came.
+    #[derive(Default)]
+    struct Renewing {
+        inner: MemoryQueue,
+        renewals: std::sync::Mutex<Vec<(String, tokio::time::Instant)>>,
+    }
+
+    impl Queue for Renewing {
+        fn name(&self) -> &str {
+            "renewing"
+        }
+        fn push<'q>(&'q self, job: QueuedJob) -> BoxFuture<'q, Result<String>> {
+            self.inner.push(job)
+        }
+        fn reserve<'q>(&'q self, queue: &'q str) -> BoxFuture<'q, Result<Option<QueuedJob>>> {
+            self.inner.reserve(queue)
+        }
+        fn acknowledge<'q>(&'q self, job: &'q QueuedJob) -> BoxFuture<'q, Result<()>> {
+            self.inner.acknowledge(job)
+        }
+        fn release<'q>(&'q self, job: &'q QueuedJob, delay: Duration) -> BoxFuture<'q, Result<()>> {
+            self.inner.release(job, delay)
+        }
+        fn renew<'q>(&'q self, job: &'q QueuedJob) -> BoxFuture<'q, Result<()>> {
+            self.renewals.lock().unwrap().push((job.id.clone(), tokio::time::Instant::now()));
+            Box::pin(async { Ok(()) })
+        }
+        fn fail<'q>(&'q self, job: &'q QueuedJob, error: &'q str) -> BoxFuture<'q, Result<()>> {
+            self.inner.fail(job, error)
+        }
+        fn size<'q>(&'q self, queue: &'q str) -> BoxFuture<'q, Result<u64>> {
+            self.inner.size(queue)
+        }
+        fn clear<'q>(&'q self, queue: &'q str) -> BoxFuture<'q, Result<u64>> {
+            self.inner.clear(queue)
+        }
+    }
+
+    /// A job that runs for 100 seconds — longer than a 90 s reservation.
+    #[derive(Serialize, Deserialize)]
+    struct Long;
+
+    #[async_trait::async_trait]
+    impl Job for Long {
+        const NAME: &'static str = "test.long";
+        const TRIES: u32 = 1;
+        const TIMEOUT: Option<Duration> = Some(Duration::from_secs(600));
+
+        async fn handle(&self, _: &JobContext) -> Result<()> {
+            tokio::time::sleep(Duration::from_secs(100)).await;
+            Ok(())
+        }
+    }
+
+    fn renewing_worker(queue: &Arc<Renewing>, options: WorkerOptions) -> Worker {
+        Worker::new(
+            Arc::clone(queue) as Arc<dyn Queue>,
+            Arc::new(JobRegistry::new().with::<Long>()),
+            Arc::new(Container::new()),
+        )
+        .with_options(options.stop_when_empty())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_job_longer_than_its_reservation_keeps_renewing_it_while_it_runs() {
+        let queue = Arc::new(Renewing::default());
+        let id = queue.push(QueuedJob::from_job(&Long).unwrap()).await.unwrap();
+        let began = tokio::time::Instant::now();
+
+        let stats = renewing_worker(&queue, WorkerOptions::default()).run().await.expect("drains");
+        assert_eq!(stats.processed, 1);
+
+        let renewals = queue.renewals.lock().unwrap().clone();
+        // Every 30 s of a 100 s run: at 30, 60 and 90, and none after it ended.
+        assert_eq!(renewals.len(), 3, "{renewals:?}");
+        assert!(renewals.iter().all(|(job, _)| *job == id));
+        let at: Vec<u64> = renewals.iter().map(|(_, when)| (*when - began).as_secs()).collect();
+        assert_eq!(at, vec![30, 60, 90]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn renewing_can_be_turned_off() {
+        let queue = Arc::new(Renewing::default());
+        queue.push(QueuedJob::from_job(&Long).unwrap()).await.unwrap();
+        renewing_worker(&queue, WorkerOptions::default().renew_every(None)).run().await.unwrap();
+        assert!(queue.renewals.lock().unwrap().is_empty());
+        assert_eq!(WorkerOptions::default().renew_every(Some(Duration::ZERO)).renew_every, None);
     }
 
     // --- a broker that will not settle -----------------------------------

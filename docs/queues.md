@@ -641,6 +641,25 @@ A job that overruns is cancelled and treated as a failure — released or failed
 according to its attempts. Without one, a job that hangs takes the worker with
 it.
 
+### Renewing a long job's reservation
+
+```rust
+WorkerOptions::default().renew_every(Some(Duration::from_secs(30))) // the default
+```
+
+While a job runs — in the worker or as a [Kubernetes job](kubernetes-jobs.md)
+— the worker renews its reservation this often (`Queue::renew`). On the Redis
+driver that resets the entry's idle time, so `XAUTOCLAIM` leaves a job alone
+while its worker is alive, however long it takes, and still reclaims it one
+reservation after a worker that died stopped renewing. Without renewals a job
+that ran past the reservation was handed to a second worker while still
+running; a Kubernetes job got a second pod, because the redelivery counts as a
+new attempt and the attempt is in the pod's name.
+
+Keep it well under the connection's reservation. `renew_every(None)` turns it
+off. Drivers that hand a job to one consumer until it is acknowledged ignore
+renewals.
+
 ## Worker events
 
 Dispatched through the [event bus](events.md), so monitoring is a listener
