@@ -767,7 +767,9 @@ Its kind is the span name — `cache.get`, `cache.put`, `cache.forget`,
 `cache.flush`, `cache.has`, `cache.increment`, `cache.touch`, `cache.add`,
 `cache.forget_if` — and it carries the span's fields under the same names:
 `otel.name` (`cache get`), `cache.operation`, `cache.store` (the driver),
-`cache.hit` where the call has one, and `otel.status_code`/`error.type` on a
+`cache.name` (the store's declared name — `default` for a manager built
+without `Stores`), `cache.keyspace` (the key's group, below), `cache.hit`
+where the call has one, and `otel.status_code`/`error.type` on a
 failure; plus its duration.
 
 Unlike the span it also carries `cache.key`, for a subscriber in the process
@@ -780,6 +782,55 @@ The manager applies one wrapper to every store, and that wrapper is both the
 span and the event. Without the `telemetry` feature and with nothing
 subscribed, a call asks the bus once and runs the store's own future — no
 clock read, no allocation.
+
+## Every cache, by name: the inventory
+
+An application usually has more than one cache, each for a purpose of its
+own — the shared store, a store for sessions, in-process caches of computed
+results or hot rows. `rainier_cache::inventory` lists every one that is alive
+in the process, by name, so a dashboard ([Lookout](lookout.md#caches)) can
+show them apart:
+
+- every store a `CacheManager` holds registers itself under its declared
+  name (`Stores::build` names the default after its declaration;
+  `CacheManager::named(name, store)` does it by hand);
+- a `QueryCache` registers as `query_cache` until named —
+  `QueryCache::new(&db, shared).named("results", "Lists every viewer shares")`;
+- a `ModelCache` registers as `model:{table}`;
+- a cache of the application's own registers a `CacheGauge` — any
+  `Fn() -> CacheSnapshot` will do:
+
+```rust
+use std::sync::Arc;
+use rainier_cache::inventory::{self, CacheGauge, CacheSnapshot};
+
+let gauge: Arc<dyn CacheGauge> = Arc::new(move || {
+    CacheSnapshot::new("thumbnails", "lru")
+        .driver("in-process")
+        .purpose(Some("Decoded thumbnails, newest first"))
+        .size(Some(lru.len() as u64), Some(lru.cap() as u64))
+        .counter("hits", lru.hits())
+        .counter("misses", lru.misses())
+        .counter("evictions", lru.evictions())
+});
+inventory::register("thumbnails", &gauge); // held weakly: keep `gauge` alive
+```
+
+A snapshot says what the cache knows: its kind and driver, whether it is
+shared between processes, a sentence on its purpose, its entries against its
+capacity (`Cache::entry_count` — the memory store answers it, a server does
+not), and **cumulative** counters a reader takes differences of. It is asked
+every few seconds, from a reader's task: keep it to a few atomic loads.
+
+### Key groups
+
+What one store holds for different purposes is told apart by the key's
+group: `inventory::keyspace` is the part before the key's first `:` (or `/`),
+when that part is a name — `session` in `session:Zx81`, `post` in `post:42` —
+and `None` when it looks like an identifier (it starts with a digit, holds
+more than three, or anything but letters, digits, `_`, `-`, `.`), so a group
+can be shipped where a key may not. Namespace keys by purpose
+(`{purpose}:{id}`) and the groups follow.
 
 ## Testing
 

@@ -24,6 +24,7 @@
 //! | `GET` | `/api/health` | `lookout.api.health` | One service's health over a window: requests, error rate, percentiles, Apdex, jobs, exceptions, cases, a status and the routes behind it |
 //! | `GET` | `/api/requests` | `lookout.api.requests` | Every request, grouped by any of route, method and status class, and filtered |
 //! | `GET` | `/api/database` | `lookout.api.database` | Every database connection: each process's pool added up, the user's connections against its cap, the server's against `max_connections`, and a status |
+//! | `GET` | `/api/caches` | `lookout.api.caches` | Every cache by name: operations, hit rate, errors and latency, by operation and key group, and its size |
 //! | `GET` | `/api/queues` | `lookout.api.queues` | Every queue: depth, concurrency against slots, throughput by outcome, waits, run times and a status |
 //! | `GET` | `/api/rum/vitals` | `lookout.api.rum.vitals` | Real users' page views and their p75 vitals, grouped by one dimension |
 //! | `GET` | `/api/rum/errors` | `lookout.api.rum.errors` | Real users' script errors, by message, file and line |
@@ -247,6 +248,7 @@ pub const READER_ROUTES: &[&str] = &[
     "/api/requests",
     "/api/queues",
     "/api/database",
+    "/api/caches",
     "/api/rum/vitals",
     "/api/rum/errors",
     "/api/aggregates/{type}",
@@ -376,6 +378,7 @@ pub fn routes(
         router.get("/api/requests", readable(&state, health::requests)).name("api.requests");
         router.get("/api/queues", readable(&state, health::queues)).name("api.queues");
         router.get("/api/database", readable(&state, health::database)).name("api.database");
+        router.get("/api/caches", readable(&state, health::caches)).name("api.caches");
         router.get("/api/rum/vitals", readable(&state, health::rum_vitals)).name("api.rum.vitals");
         router.get("/api/rum/errors", readable(&state, health::rum_errors)).name("api.rum.errors");
         router.get("/api/stream", guarded(&state, stream::stream)).name("api.stream");

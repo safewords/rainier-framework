@@ -246,6 +246,41 @@ pub(crate) async fn database_value(state: &Shared, query: &Value) -> Result<Valu
     }}))
 }
 
+/// `GET /api/caches`.
+pub(crate) async fn caches(state: Arc<Shared>, request: Req) -> Result<Response> {
+    Ok(Response::json(&caches_value(&state, request.query()).await?))
+}
+
+/// Every cache over the window, by name: operations, hits and misses, hit
+/// rate, errors and latency, by operation and by key group, and how many
+/// entries it held. See `docs/lookout.md`, "Caches".
+pub(crate) async fn caches_value(state: &Shared, query: &Value) -> Result<Value> {
+    let mut params = Params::new(query);
+    let window = params::window(&mut params, Utc::now());
+    let only = params.text("cache");
+    let with_series = params.boolean("series").unwrap_or(false);
+    params.finish()?;
+    let (facets, gauges) = futures_util::future::try_join(
+        state.store.aggregate_rows(EntryType::CacheFacet, window.period_s, window.since),
+        state.store.aggregate_rows(EntryType::CacheGauge, window.period_s, window.since),
+    )
+    .await?;
+    let caches = crate::caches::summarize(
+        &facets,
+        &gauges,
+        window.period_s,
+        window.since,
+        window.until,
+        &rainier_cache::inventory::snapshot(),
+        only.as_deref(),
+        with_series,
+    );
+    Ok(json!({ "data": {
+        "window": window.json(),
+        "caches": caches,
+    }}))
+}
+
 /// The RUM filters, shared by vitals and errors.
 fn rum_filter(params: &mut Params<'_>) -> RumFilter {
     let mut filter = RumFilter::default();

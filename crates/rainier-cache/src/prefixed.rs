@@ -71,6 +71,11 @@ impl Cache for PrefixedCache {
         self.inner.name()
     }
 
+    fn entry_count(&self) -> Option<u64> {
+        // The store underneath's: a prefix does not partition a count.
+        self.inner.entry_count()
+    }
+
     fn is_shared(&self) -> bool {
         self.inner.is_shared()
     }

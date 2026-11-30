@@ -384,6 +384,10 @@ pub(crate) fn build_store(app: &Application, kind: &config::StoreKind) -> Result
                     ))
                 })?),
             };
+            // Lookout's own writes, unobserved: what it records is not the
+            // application's cache traffic, and counting it would grow the
+            // count it is writing.
+            let cache = cache.unobserved().unwrap_or(cache);
             Arc::new(CacheStore::new(cache, *capacity))
         }
     })

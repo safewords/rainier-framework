@@ -250,7 +250,7 @@ impl Stores {
             .map(|(_, store)| Arc::clone(store))
             .expect("the default was checked against the same map");
 
-        let mut manager = CacheManager::new(default);
+        let mut manager = CacheManager::named(&self.default, default);
         for (name, store) in built {
             manager = manager.with_store(name, store);
         }

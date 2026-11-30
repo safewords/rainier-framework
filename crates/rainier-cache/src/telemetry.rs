@@ -29,17 +29,52 @@ use rainier_support::{BoxFuture, Result};
 use crate::cache::Cache;
 
 /// A store, observed: an event per call, and a span with `telemetry`.
+///
+/// Each carries the store's **name** — what it was declared as (`sessions`,
+/// `memory`), `default` for a manager's unnamed default — as `cache.name`, so
+/// two stores on the same driver stay apart; and the key's group
+/// ([`keyspace`](crate::inventory::keyspace)) as `cache.keyspace`, so what
+/// one store holds for different purposes does too. The store is listed in
+/// the [`inventory`](crate::inventory) under its name while it lives.
 pub struct TracedCache {
     inner: Arc<dyn Cache>,
+    label: String,
 }
 
+/// The name a store has when nobody named it.
+pub const DEFAULT_NAME: &str = "default";
+
 impl TracedCache {
-    /// Observe `inner` — unless it already is, so wrapping twice is harmless.
+    /// Observe `inner` as the store `default` — unless it already is
+    /// observed, so wrapping twice is harmless.
     pub fn wrap(inner: Arc<dyn Cache>) -> Arc<dyn Cache> {
+        Self::wrap_named(inner, DEFAULT_NAME)
+    }
+
+    /// Observe `inner` as the store `name` — unless it already is observed,
+    /// in which case it keeps the name it was first given.
+    pub fn wrap_named(inner: Arc<dyn Cache>, name: &str) -> Arc<dyn Cache> {
         if inner.is_traced() {
             return inner;
         }
-        Arc::new(Self { inner })
+        let traced = Arc::new(Self { inner, label: name.to_string() });
+        let gauge: Arc<dyn crate::inventory::CacheGauge> = Arc::clone(&traced) as _;
+        crate::inventory::register(name, &gauge);
+        traced
+    }
+
+    /// The name it reports as.
+    pub fn label(&self) -> &str {
+        &self.label
+    }
+}
+
+impl crate::inventory::CacheGauge for TracedCache {
+    fn snapshot(&self) -> crate::inventory::CacheSnapshot {
+        crate::inventory::CacheSnapshot::new(&self.label, "store")
+            .driver(self.inner.name())
+            .shared(self.inner.is_shared())
+            .size(self.inner.entry_count(), None)
     }
 }
 
@@ -62,6 +97,7 @@ macro_rules! traced {
             otel.name = concat!("cache ", $operation),
             cache.operation = $operation,
             cache.store = $self.inner.name(),
+            cache.name = $self.label.as_str(),
             cache.hit = tracing::field::Empty,
         );
         #[cfg(feature = "telemetry")]
@@ -92,6 +128,8 @@ macro_rules! traced {
                     operation: $operation,
                     otel_name: concat!("cache ", $operation),
                     store: $self.inner.name().to_string(),
+                    name: $self.label.clone(),
+                    keyspace: key.and_then(crate::inventory::keyspace).map(str::to_string),
                     key: key.map(str::to_string),
                     hit,
                     duration,
@@ -204,11 +242,22 @@ impl Cache for TracedCache {
     fn is_traced(&self) -> bool {
         true
     }
+
+    fn entry_count(&self) -> Option<u64> {
+        self.inner.entry_count()
+    }
+
+    fn unobserved(&self) -> Option<Arc<dyn Cache>> {
+        Some(Arc::clone(&self.inner))
+    }
 }
 
 impl std::fmt::Debug for TracedCache {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("TracedCache").field("store", &self.inner.name()).finish()
+        f.debug_struct("TracedCache")
+            .field("name", &self.label)
+            .field("store", &self.inner.name())
+            .finish()
     }
 }
 

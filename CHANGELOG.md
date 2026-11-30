@@ -12,6 +12,21 @@ the release as a whole and names the crate it landed in.
 
 ### Added
 
+- **Caches, by name, in Lookout and Longmire** (`rainier-cache`,
+  `rainier-lookout`, `rainier-longmire`, `rainier-framework`): every cache a
+  service has is now measured apart. A store's operations carry its declared
+  name (`cache.name`) and the key's group (`cache.keyspace`, `session` in
+  `session:abc`, never an identifier); `rainier_cache::inventory` lists every
+  live cache — stores, `QueryCache` (`QueryCache::named`), `ModelCache`,
+  and an application's own through `CacheGauge` — with its size, capacity
+  and counters. Lookout counts **every** cache operation, in a unit of work
+  or not, kept or not, and samples the inventory every 10 s, into the
+  `cache_facet` and `cache_gauge` rollups; `GET /api/caches` (a reader route,
+  and `lookout_caches` over MCP) answers each cache's hit rate, latency,
+  errors, operations, key groups and entries. Longmire's
+  `longmire.caches(query)` and `GET /caches` group every service's caches by
+  service. `CacheOperation` gained the `name` and `keyspace` fields.
+
 - **`Job::skip`** (`rainier-queue`): a job can say it no longer needs to
   run, and the worker acknowledges it without running it — asked before it
   runs or launches its Kubernetes pod, and again when a launched pod's Job

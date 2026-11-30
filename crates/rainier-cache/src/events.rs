@@ -33,6 +33,14 @@ pub struct CacheOperation {
     pub otel_name: &'static str,
     /// `cache.store`: the store's driver name — `memory`, `redis`, …
     pub store: String,
+    /// `cache.name`: the store's own name — what it was declared as
+    /// (`sessions`, `memory`), or `default` for a manager's unnamed default.
+    pub name: String,
+    /// `cache.keyspace`: the key's group — `session` in `session:abc` — when
+    /// it has one that is a name, not an identifier. See
+    /// [`keyspace`](crate::inventory::keyspace). Unlike the key, safe to
+    /// ship anywhere.
+    pub keyspace: Option<String>,
     /// `cache.key`, for an operation on one key; `None` for `flush`.
     pub key: Option<String>,
     /// `cache.hit`: for `get` and `has` whether the key was there, for
@@ -55,6 +63,8 @@ impl Activity for CacheOperation {
             .set("otel.name", self.otel_name)
             .set("cache.operation", self.operation)
             .set("cache.store", self.store.clone())
+            .set("cache.name", self.name.clone())
+            .maybe("cache.keyspace", self.keyspace.clone())
             .maybe("cache.key", self.key.clone())
             .maybe("cache.hit", self.hit);
         if let Some(kind) = self.error {
@@ -149,6 +159,10 @@ mod tests {
         assert_eq!(hit.text("cache.store"), Some("memory"));
         assert_eq!(hit.text("cache.key"), Some("posts:1"));
         assert_eq!(hit.get("cache.hit"), Some(&Value::Bool(true)));
+        assert_eq!(hit.text("cache.name"), Some("default"), "the manager's unnamed default");
+        assert_eq!(hit.text("cache.keyspace"), Some("posts"));
+        assert_eq!(heard[2].1.get("cache.keyspace"), None, "no separator, no group");
+        assert_eq!(heard[8].1.text("cache.name"), Some("local"), "a named store, by name");
         assert_eq!(heard[2].1.get("cache.hit"), Some(&Value::Bool(false)));
         assert_eq!(heard[6].1.get("cache.hit"), Some(&Value::Bool(false)), "the add won");
         assert_eq!(heard[0].1.get("cache.hit"), None, "a put has no hit");

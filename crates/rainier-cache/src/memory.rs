@@ -121,6 +121,10 @@ impl Cache for MemoryCache {
     }
 
     /// One process. Two instances of the application share nothing here.
+    fn entry_count(&self) -> Option<u64> {
+        Some(self.len() as u64)
+    }
+
     fn is_shared(&self) -> bool {
         false
     }

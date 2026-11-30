@@ -63,6 +63,8 @@ fn request(events: &Arc<Dispatcher>, status: u16) {
                 operation: "get",
                 otel_name: "cache get",
                 store: "redis".to_string(),
+                name: "default".to_string(),
+                keyspace: Some("posts".to_string()),
                 key: Some("posts:42".to_string()),
                 hit: Some(true),
                 duration: ran.elapsed(),

@@ -1266,6 +1266,58 @@ Each row, busiest first:
 
 `totals` is `{connections, status}`, the worst row's status.
 
+### Caches
+
+`GET {lookout}/api/caches` answers, for every cache the service has, by the
+name it was declared with: how much it was used, how often a read found what
+it asked for, how fast and how often it failed, broken down by operation and
+by key group, and how full it is. Readers may call it (it is in
+`READER_ROUTES`), so a sibling reads it through Longmire as
+`Endpoint::Caches`, and every service's caches together as
+`longmire.caches(query)`; over MCP it is `lookout_caches`.
+
+A service rarely has one cache, and an average over several describes none of
+them, so nothing here adds caches together. Each is one of:
+
+- **A store** the `CacheManager` holds, under its declared name (`memory`,
+  `redis`, `sessions`; `default` for a manager built without `Stores`). Its
+  operations are heard on the bus (`CacheOperation`, which now carries
+  `cache.name` and `cache.keyspace`) and counted **every one** — in a request
+  or job, sampled out or kept, or in a background task outside every unit of
+  work. Lookout's own writes to a cache store are not counted.
+- **Any cache in the [inventory](cache.md#every-cache-by-name-the-inventory)**:
+  the framework's `QueryCache` (`query_cache`, or the name given with
+  `QueryCache::named`) and `ModelCache` (`model:{table}`), and an
+  application's own. Every 10 seconds (`caches::SAMPLE_EVERY`) each process
+  samples them: the growth of each counter (`hits` and `misses` count as a
+  `get` that hit or missed; `evictions`, `invalidations` and the rest as
+  operations of their name, untimed), how many entries each holds against its
+  capacity, and what it is.
+
+Both are written as the `cache_facet` and `cache_gauge` rollups (keys in the
+[`caches`](https://docs.rs/rainier-lookout/latest/rainier_lookout/caches/)
+module), so every store keeps them and prunes them with the rest.
+
+Query: `since`, `until`, `period` as everywhere; `cache` for one cache;
+`series=true` for each cache's points, bucket by bucket. Each cache, busiest
+first:
+
+| Field | |
+|---|---|
+| `name`, `kind`, `driver`, `shared`, `purpose` | what it is: `store`, `query_cache`, `model_cache` or the application's word; `memory`, `redis`, `in-process`; whether every process sees the same entries; a sentence on what it holds |
+| `totals` | `count`, `per_minute`, `hits`, `misses`, `hit_rate` (of reads — `get` and `has` — only; `null` without reads), `errors`, `p50_us`, `p95_us`, `p99_us`, `max_us` (durations only for timed operations) |
+| `operations` | the same, per operation (`get`, `put`, `forget`, `add`, `evictions`, …), busiest first |
+| `keyspaces` | the same, per key group — the key's prefix before its first `:`, when that is a name rather than an identifier (`session`, `post`); at most 64 per cache, then `(other)` |
+| `entries` | `now` (in the process that answered), `average` and `max` over the window's samples — per process: with several replicas, the mean of theirs and the fullest one — and `capacity` |
+| `counters` | the answering process's cumulative counters, as the cache reports them |
+| `in_this_process` | whether the process that answered holds it |
+| `series` | with `series=true`: `{at, count, hits, misses, errors, p95_us}` per bucket |
+
+A key group never carries the key: `keyspace` refuses a prefix that starts
+with a digit, holds more than three digits, or anything but letters, digits,
+`_`, `-` and `.`. Keys themselves stay opt-in, as for the batch entries
+(`capture.cache_keys`).
+
 ### Over MCP
 
 With the framework's `mcp` feature and `MCP_ENABLED=true`, an AI assistant

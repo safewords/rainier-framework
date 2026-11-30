@@ -26,6 +26,7 @@
 #![deny(rustdoc::broken_intra_doc_links)]
 
 pub mod aggregate;
+pub mod caches;
 pub mod cases;
 pub mod client;
 pub mod commands;

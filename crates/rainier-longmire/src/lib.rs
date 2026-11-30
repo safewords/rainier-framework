@@ -591,6 +591,54 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn caches_are_grouped_by_service_each_with_its_own() {
+        let mut answers = BTreeMap::new();
+        answers.insert(
+            "http://orders.test/_lookout/api/caches?since=1h".to_string(),
+            (
+                200,
+                json!({ "data": { "caches": [
+                    { "name": "redis", "kind": "store", "totals": { "count": 90, "hits": 60, "misses": 20, "errors": 1 } },
+                    { "name": "results", "kind": "query_cache", "totals": { "count": 10, "hits": 9, "misses": 1, "errors": 0 } }
+                ] } }),
+            ),
+        );
+        // A Lookout from before caches: it answers, without them.
+        answers.insert(
+            "http://billing.test/_lookout/api/caches?since=1h".to_string(),
+            (200, json!({ "data": {} })),
+        );
+        let transport = Arc::new(Lookouts { answers, ..Lookouts::default() });
+        let longmire = Longmire::new([
+            Source::new("orders", "http://orders.test"),
+            Source::new("billing", "http://billing.test"),
+            Source::new("mail", "http://mail.test"),
+        ])
+        .through(Arc::clone(&transport) as Arc<dyn Transport>);
+
+        let caches = longmire.caches("since=1h&q=dropped").await;
+
+        let orders = &caches["services"][0];
+        assert_eq!(orders["status"], "ok");
+        let names: Vec<&str> = orders["caches"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["redis", "results"], "two caches, two purposes, kept apart");
+        assert_eq!(caches["services"][1]["status"], "unknown");
+        assert!(caches["services"][1]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("does not report caches"));
+        assert_eq!(caches["services"][2]["status"], "unknown", "mail did not answer");
+        assert_eq!(caches["totals"]["caches"], 2);
+        assert_eq!(caches["totals"]["count"], 100);
+        assert_eq!(caches["totals"]["hit_rate"], 0.7667, "69 hits of 90 reads");
+    }
+
+    #[tokio::test]
     async fn the_fleets_lists_merge_newest_first_and_its_series_adds_up() {
         let mut answers = BTreeMap::new();
         answers.insert(

@@ -167,6 +167,7 @@ impl Lookout {
                 identify: RwLock::new(None),
                 last_store_error: Mutex::new(None),
                 counts: Mutex::new(Vec::new()),
+                cache_meter: crate::caches::CacheMeter::new(),
                 counts_written: Mutex::new(Instant::now()),
                 events: OnceLock::new(),
             }),
@@ -755,6 +756,8 @@ pub(crate) struct Inner {
     last_store_error: Mutex<Option<Instant>>,
     /// Aggregates of batches counted but not kept, waiting to be written.
     counts: Mutex<Vec<crate::entry::Aggregate>>,
+    /// Every cache operation and cache, counted: see [`crate::caches`].
+    pub(crate) cache_meter: crate::caches::CacheMeter,
     /// When `counts` was last written.
     counts_written: Mutex<Instant>,
     /// The bus [`Lookout::subscribe`] subscribed to: where the middleware
@@ -1318,6 +1321,8 @@ impl Inner {
         // `flush` is called from inside a request or a command.
         let span = tracing::info_span!("lookout.write", rainier.lookout.internal = true);
         let mut kept_any = false;
+        // The caches counted and sampled since the last run (`caches`).
+        self.count(self.cache_meter.take(chrono::Utc::now(), force));
         while !waiting.is_empty() {
             let rest = waiting.split_off(waiting.len().min(size));
             let chunk = std::mem::replace(&mut waiting, rest);
@@ -3157,6 +3162,53 @@ mod tests {
         assert_eq!(created.content["batch"]["kind"], "request");
         assert_eq!(created.content["batch"]["summary"], batch.summary);
         assert_eq!(models(batch)[1].content["keys"], serde_json::Value::Null);
+    }
+
+    #[tokio::test]
+    async fn every_cache_operation_is_counted_in_a_batch_or_not() {
+        let rig = rig(production());
+        let manager = rainier_cache::CacheManager::named(
+            "recorder-test-memory",
+            Arc::new(rainier_cache::MemoryCache::new()),
+        )
+        .with_store("recorder-test-sessions", Arc::new(rainier_cache::MemoryCache::new()));
+        {
+            let _bus = rainier_events::set_default(Arc::clone(&rig.events));
+            // Outside every unit of work: a background task's reads.
+            manager.put("post:1", b"x", None).await.unwrap();
+            manager.get("post:1").await.unwrap();
+            manager.get("post:2").await.unwrap();
+            let sessions = manager.store_named("recorder-test-sessions").unwrap();
+            sessions.get("session:Zx81kQ").await.unwrap();
+        }
+        rig.events.settled().await;
+        rig.flush().await;
+        assert!(rig.store.all().is_empty(), "no unit, no batch");
+        let rows = rig
+            .store
+            .aggregate_rows(EntryType::CacheFacet, 60, Utc::now() - chrono::Duration::minutes(2))
+            .await
+            .expect("rows");
+        let count = |key: &str| rows.iter().find(|r| r.key == key).map(|r| r.count);
+        assert_eq!(count("recorder-test-memory put ok post"), Some(1));
+        assert_eq!(count("recorder-test-memory get hit post"), Some(1));
+        assert_eq!(count("recorder-test-memory get miss post"), Some(1));
+        assert_eq!(
+            count("recorder-test-sessions get miss session"),
+            Some(1),
+            "each store by its name"
+        );
+        assert!(rows.iter().all(|r| !r.key.contains("Zx81kQ")), "never the key");
+        let gauges = rig
+            .store
+            .aggregate_rows(EntryType::CacheGauge, 60, Utc::now() - chrono::Duration::minutes(2))
+            .await
+            .expect("gauges");
+        assert!(
+            gauges.iter().any(|r| r.key == "entries recorder-test-memory" && r.max_us == 1),
+            "{gauges:?}"
+        );
+        drop(manager);
     }
 
     #[tokio::test]

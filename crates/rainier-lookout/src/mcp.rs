@@ -47,7 +47,7 @@ a job class), named by a 16-hex-digit `family` id. A *case* is one \
 exception's fingerprint with its count, users and status. Start with \
 `lookout_health` for whether the service is healthy (status, error rate, \
 latency, Apdex, the failing routes), `lookout_requests` to slice every \
-request by route, method and status, `lookout_queues` for each job queue's \
+request by route, method and status, `lookout_caches` for each cache's hit rate and size, `lookout_queues` for each job queue's \
 depth, concurrency, throughput and waits, `lookout_rum_vitals` and \
 `lookout_rum_errors` for what real visitors' browsers saw, \
 `lookout_status` to see what is recorded, `lookout_insights` for what \
@@ -94,6 +94,7 @@ pub fn tool_names() -> Vec<&'static str> {
         "lookout_health",
         "lookout_requests",
         "lookout_queues",
+        "lookout_caches",
         "lookout_rum_vitals",
         "lookout_rum_errors",
         "lookout_batches",
@@ -297,6 +298,29 @@ fn tools(state: &Arc<Shared>) -> Vec<Tool> {
                 },
             }),
             |state, call| async move { answer(health::queues_value(&state, &query(&call, &[])).await) },
+        ),
+        reader(
+            state,
+            "lookout_caches",
+            "Caches",
+            "Every cache in the service over a window, by the name it was declared with — the \
+             shared store, a sessions store, in-process caches of results or hot rows each \
+             apart: operations and per minute, hits, misses and the hit rate of reads (get, \
+             has), errors, latency p50/p95/p99 (microseconds); the same by operation and by key \
+             group (the key's prefix before `:`); entries held (now in the answering process, \
+             average and max over the window) against capacity; and its kind, driver, whether \
+             it is shared, and what it is for. Every operation is counted, kept or not.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "since": time_schema("Window start (default 1h ago)"),
+                    "until": time_schema("Window end (default now)"),
+                    "period": period_schema(),
+                    "cache": { "type": "string", "description": "Only this cache, by name." },
+                    "series": { "type": "boolean", "description": "Each cache's points, bucket by bucket." },
+                },
+            }),
+            |state, call| async move { answer(health::caches_value(&state, &query(&call, &[])).await) },
         ),
         reader(
             state,

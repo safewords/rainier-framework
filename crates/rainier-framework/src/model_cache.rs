@@ -154,6 +154,22 @@ struct Inner {
     stats: Stats,
 }
 
+impl rainier_cache::inventory::CacheGauge for Inner {
+    fn snapshot(&self) -> rainier_cache::inventory::CacheSnapshot {
+        let s = &self.stats;
+        rainier_cache::inventory::CacheSnapshot::new(self.table, "model_cache")
+            .driver(self.cache.name())
+            .shared(self.cache.is_shared())
+            .purpose(Some(format!("Hot rows of `{}`, invalidated by every write.", self.table)))
+            .counter("hits", s.hits.load(Ordering::Relaxed))
+            .counter("misses", s.misses.load(Ordering::Relaxed))
+            .counter("cold", s.cold.load(Ordering::Relaxed))
+            .counter("tombstoned", s.tombstoned.load(Ordering::Relaxed))
+            .counter("invalidations", s.invalidated.load(Ordering::Relaxed))
+            .counter("generations", s.generations.load(Ordering::Relaxed))
+    }
+}
+
 #[derive(Default)]
 struct Stats {
     cold: AtomicU64,
@@ -207,6 +223,10 @@ where
             generation: Mutex::new(Generation { value: 0, fetched: None }),
             stats: Stats::default(),
         });
+        // Listed in the inventory as `model:{table}`: every replica's rows of
+        // one model are one cache.
+        let gauge: Arc<dyn rainier_cache::inventory::CacheGauge> = Arc::clone(&inner) as _;
+        rainier_cache::inventory::register_unique(&format!("model:{}", inner.table), &gauge);
         let subscriber = Arc::clone(&inner);
         db.on_change(move |change: RowChange| {
             let inner = Arc::clone(&subscriber);

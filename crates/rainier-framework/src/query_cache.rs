@@ -128,6 +128,31 @@ struct Inner {
     loading: Mutex<HashMap<String, Weak<tokio::sync::Mutex<()>>>>,
     refresher_running: AtomicBool,
     stats: Stats,
+    /// The name it is listed under in the cache inventory, and a sentence on
+    /// what it holds.
+    label: Mutex<(String, Option<String>)>,
+}
+
+/// What a [`QueryCache`] is listed as in the
+/// [`inventory`](rainier_cache::inventory) until it is
+/// [`named`](QueryCache::named).
+pub const DEFAULT_NAME: &str = "query_cache";
+
+impl rainier_cache::inventory::CacheGauge for Inner {
+    fn snapshot(&self) -> rainier_cache::inventory::CacheSnapshot {
+        let (name, purpose) =
+            self.label.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+        let stats = &self.stats;
+        rainier_cache::inventory::CacheSnapshot::new(name, "query_cache")
+            .driver("in-process")
+            .shared(false)
+            .purpose(purpose)
+            .size(Some(self.lock_entries().map.len() as u64), Some(self.config.capacity as u64))
+            .counter("hits", stats.hits.load(Ordering::Relaxed))
+            .counter("misses", stats.misses.load(Ordering::Relaxed))
+            .counter("evictions", stats.evictions.load(Ordering::Relaxed))
+            .counter("invalidations", stats.invalidations.load(Ordering::Relaxed))
+    }
 }
 
 #[derive(Default)]
@@ -200,7 +225,11 @@ impl QueryCache {
             loading: Mutex::new(HashMap::new()),
             refresher_running: AtomicBool::new(false),
             stats: Stats::default(),
+            label: Mutex::new((DEFAULT_NAME.to_string(), None)),
         });
+        let gauge: Arc<dyn rainier_cache::inventory::CacheGauge> = Arc::clone(&inner) as _;
+        let listed = rainier_cache::inventory::register_unique(DEFAULT_NAME, &gauge);
+        inner.label.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).0 = listed;
         let subscriber = Arc::downgrade(&inner);
         db.on_change(move |change: RowChange| {
             let inner = subscriber.upgrade();
@@ -221,6 +250,20 @@ impl QueryCache {
         for table in tables {
             self.inner.table(table);
         }
+        self
+    }
+
+    /// List this cache in the [`inventory`](rainier_cache::inventory) as
+    /// `name`, with a sentence on what it holds — so a dashboard shows
+    /// "results" and "embeddings" apart rather than two `query_cache`s.
+    pub fn named(self, name: &str, purpose: &str) -> Self {
+        let gauge: Arc<dyn rainier_cache::inventory::CacheGauge> = Arc::clone(&self.inner) as _;
+        let old =
+            self.inner.label.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).0.clone();
+        rainier_cache::inventory::deregister(&old, &gauge);
+        let listed = rainier_cache::inventory::register_unique(name, &gauge);
+        *self.inner.label.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) =
+            (listed, Some(purpose.to_string()));
         self
     }
 
@@ -787,6 +830,30 @@ mod tests {
             assert_eq!(*read.await.unwrap(), 7);
         }
         assert_eq!(loads.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn it_is_listed_in_the_inventory_under_the_name_it_is_given() {
+        let db = db().await;
+        let cache = QueryCache::with_config(
+            &db,
+            None,
+            QueryCacheConfig { capacity: 5, ..QueryCacheConfig::default() },
+        )
+        .named("query-cache-test-results", "Lists every viewer shares.");
+        cache.remember("a", &[], HOUR, || async { Ok(1u32) }).await.unwrap();
+        cache.remember("a", &[], HOUR, || async { Ok(1u32) }).await.unwrap();
+
+        let listed = rainier_cache::inventory::snapshot();
+        let found = listed.iter().find(|s| s.name == "query-cache-test-results").unwrap();
+        assert_eq!(found.kind, "query_cache");
+        assert_eq!(found.purpose.as_deref(), Some("Lists every viewer shares."));
+        assert_eq!((found.entries, found.capacity), (Some(1), Some(5)));
+        assert_eq!((found.counters["hits"], found.counters["misses"]), (1, 1));
+        let renamed = |s: &&rainier_cache::inventory::CacheSnapshot| {
+            s.purpose.as_deref() == Some("Lists every viewer shares.")
+        };
+        assert_eq!(listed.iter().filter(renamed).count(), 1, "named, not listed twice");
     }
 
     #[tokio::test]

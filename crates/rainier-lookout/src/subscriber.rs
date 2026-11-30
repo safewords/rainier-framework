@@ -172,6 +172,11 @@ impl Inner {
             self.on_pool_sample(activity, cx);
             return;
         }
+        // Every cache operation is counted, in a unit of work or not, kept or
+        // not (`caches`); one in a unit is also that batch's entry, below.
+        if activity.kind().starts_with("cache.") && self.active() {
+            self.cache_meter.hear(activity, DateTime::<Utc>::from(cx.at()));
+        }
         let Some(unit) = cx.unit() else { return };
         let kind = activity.kind();
         if kind == "log" {

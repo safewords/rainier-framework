@@ -84,6 +84,13 @@ pub enum EntryType {
     /// pools, and what the server says about the application's connections.
     /// See [`database`](crate::database).
     DatabaseFacet,
+    /// Rolled up, never an entry: every cache operation counted by cache,
+    /// operation, outcome and key group, and the growth of every cache's
+    /// counters. See [`caches`](crate::caches).
+    CacheFacet,
+    /// Rolled up, never an entry: every cache's size and what it is, sampled
+    /// every few seconds. See [`caches`](crate::caches).
+    CacheGauge,
 }
 
 impl EntryType {
@@ -116,6 +123,8 @@ impl EntryType {
         EntryType::CallFacet,
         EntryType::QueueFacet,
         EntryType::DatabaseFacet,
+        EntryType::CacheFacet,
+        EntryType::CacheGauge,
     ];
 
     /// The types that exist only as aggregate rows — no watcher records an
@@ -130,6 +139,8 @@ impl EntryType {
         EntryType::CallFacet,
         EntryType::QueueFacet,
         EntryType::DatabaseFacet,
+        EntryType::CacheFacet,
+        EntryType::CacheGauge,
     ];
 
     /// Whether this type exists only as aggregate rows. See
@@ -168,6 +179,8 @@ impl EntryType {
             EntryType::CallFacet => "call_facet",
             EntryType::QueueFacet => "queue_facet",
             EntryType::DatabaseFacet => "database_facet",
+            EntryType::CacheFacet => "cache_facet",
+            EntryType::CacheGauge => "cache_gauge",
         }
     }
 

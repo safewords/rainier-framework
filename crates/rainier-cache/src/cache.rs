@@ -178,6 +178,22 @@ pub trait Cache: Send + Sync + 'static {
     fn is_traced(&self) -> bool {
         false
     }
+
+    /// How many entries the store holds now, when it can say without a round
+    /// trip — an in-process map can, a server cannot. For the
+    /// [`inventory`](crate::inventory); `None` by default.
+    fn entry_count(&self) -> Option<u64> {
+        None
+    }
+
+    /// The store underneath the observing wrapper, when this is one: for
+    /// work that must not be counted as the application's own — a
+    /// diagnostics recorder writing what it recorded. `None` for every other
+    /// store.
+    #[doc(hidden)]
+    fn unobserved(&self) -> Option<std::sync::Arc<dyn Cache>> {
+        None
+    }
 }
 
 /// The typed conveniences every [`Cache`] gets.

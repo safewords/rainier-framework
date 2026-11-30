@@ -105,6 +105,7 @@ kept or not, so the numbers are the real ones:
 | `longmire.health(query)` | every source's `status` (`ok`, `degraded`, `failing`, `idle`, `unknown` with the `reason`) and its `health`, plus how many are in each status |
 | `longmire.requests(query)` | requests by route, method and status class across every source, busiest first, each row naming its `service`; each source's `totals` |
 | `longmire.queues(query)` | every job queue across every source — depth, concurrency against slots, throughput, waits, a status — deepest backlog first, each row naming its `service`; each source's `totals`, and the `fleet`'s added up (backlog, attempts, failures, running, slots, utilisation, statuses). See [Queues](lookout.md#queues) |
+| `longmire.caches(query)` | every source's caches, grouped by service — each service's own, by name, with hit rate, latency, key groups and size, as [Caches](lookout.md#caches) describes; `unknown` with the `reason` for a service that did not answer or whose Lookout does not report caches yet; and the fleet's `totals` (caches, operations, hits, misses, errors, hit rate) |
 | `longmire.rum_vitals(query)` / `rum_errors(query)` | real users' page metrics and script errors across every frontend |
 | `longmire.cases(query)` | exceptions across every source, most frequent first |
 | `longmire.map(query)` | who calls whom — below |
@@ -207,7 +208,7 @@ LOOKOUT_LONGMIRE_REACH=viewer      # reader by default
 
 | Reach | The link may call |
 |---|---|
-| `reader` (default) | the readers' routes: health, requests, queues, RUM, cases, aggregates, series, status, and with request tracing on, traces' shapes. Rollups and timings, never content |
+| `reader` (default) | the readers' routes: health, requests, queues, caches, RUM, cases, aggregates, series, status, and with request tracing on, traces' shapes. Rollups and timings, never content |
 | `viewer` | also everything the dashboard's own viewers read — kept batches whole (every entry with its content, as recorded and redacted), entries by type, families, models and their changes, insights, one case — and the case actions (`POST /api/cases/{id}`). [`LINK_VIEWER_ROUTES`](lookout.md) lists them |
 
 Never clearing (`DELETE /api/batches`), the live stream or the dashboard's
@@ -237,8 +238,8 @@ app_router.group(GroupAttributes::new().prefix("/ops/longmire"), |r| r.merge(rou
 ```
 
 `GET /traces` (`kept`, `before`, `limit`), `GET /traces/{trace}`, `GET
-/health`, `/requests`, `/queues`, `/rum/vitals`, `/rum/errors`, `/cases` and `/map`, each
-answering `{"data": …}`, and `GET /sources/{source}/{health|requests|queues|database|rum/vitals|rum/errors|cases}`
+/health`, `/requests`, `/queues`, `/caches`, `/rum/vitals`, `/rum/errors`, `/cases` and `/map`, each
+answering `{"data": …}`, and `GET /sources/{source}/{health|requests|queues|database|caches|rum/vitals|rum/errors|cases}`
 answering one source's own answer (a `502` with the reason when it has none);
 `GET /batches`, `/entries/{type}`, `/aggregates/{type}`, `/series/{type}`,
 `/models`, `/insights` and `/status` across the fleet;

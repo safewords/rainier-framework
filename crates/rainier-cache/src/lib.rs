@@ -123,6 +123,7 @@
 pub mod cache;
 pub mod driver;
 pub mod events;
+pub mod inventory;
 #[cfg(feature = "cloudflare-kv")]
 pub mod kv;
 pub mod lock;
@@ -189,7 +190,14 @@ impl CacheManager {
     /// bus, and with the `telemetry` feature a `cache.*` span — see
     /// [`telemetry`].
     pub fn new(store: Arc<dyn Cache>) -> Self {
-        let store = crate::telemetry::TracedCache::wrap(store);
+        Self::named(crate::telemetry::DEFAULT_NAME, store)
+    }
+
+    /// Wrap a cache that reports as the store `name` — what
+    /// [`Stores::build`] uses, so the default store and the same store
+    /// reached by its name are one store to a dashboard.
+    pub fn named(name: &str, store: Arc<dyn Cache>) -> Self {
+        let store = crate::telemetry::TracedCache::wrap_named(store, name);
 
         Self { store, stores: std::collections::BTreeMap::new() }
     }
@@ -204,10 +212,14 @@ impl CacheManager {
     /// The default is **not** registered under a name by this — [`Stores::build`]
     /// does both, from one declaration, so the two are the same backend rather
     /// than two built from the same settings.
+    ///
+    /// The store reports as `name` (`cache.name`), and is listed in the
+    /// [`inventory`] under it.
     pub fn with_store(mut self, name: impl Into<String>, store: Arc<dyn Cache>) -> Self {
-        let store = crate::telemetry::TracedCache::wrap(store);
+        let name = name.into();
+        let store = crate::telemetry::TracedCache::wrap_named(store, &name);
 
-        self.stores.insert(name.into(), store);
+        self.stores.insert(name, store);
         self
     }
 

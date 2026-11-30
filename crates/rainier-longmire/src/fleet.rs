@@ -31,6 +31,9 @@ pub enum Endpoint {
     /// `/api/database`: each database connection's pool, the user's
     /// connections against its cap, and the server's.
     Database,
+    /// `/api/caches`: each cache by name — hit rate, latency, key groups
+    /// and size.
+    Caches,
 }
 
 const WINDOW: [&str; 3] = ["since", "until", "period"];
@@ -40,7 +43,7 @@ const MAX_VALUE: usize = 200;
 
 impl Endpoint {
     /// Every endpoint.
-    pub const ALL: [Endpoint; 7] = [
+    pub const ALL: [Endpoint; 8] = [
         Endpoint::Health,
         Endpoint::Requests,
         Endpoint::RumVitals,
@@ -48,6 +51,7 @@ impl Endpoint {
         Endpoint::Cases,
         Endpoint::Queues,
         Endpoint::Database,
+        Endpoint::Caches,
     ];
 
     /// Its path under `{lookout}/api/`.
@@ -60,6 +64,7 @@ impl Endpoint {
             Self::Cases => "cases",
             Self::Queues => "queues",
             Self::Database => "database",
+            Self::Caches => "caches",
         }
     }
 
@@ -86,6 +91,7 @@ impl Endpoint {
             Self::Cases => return vec!["status", "severity", "q", "limit"],
             Self::Queues => params.extend(["queue", "order", "limit", "series"]),
             Self::Database => {}
+            Self::Caches => params.extend(["cache", "series"]),
         }
         params
     }
@@ -233,6 +239,66 @@ impl Longmire {
     /// frequent first.
     pub async fn cases(&self, raw_query: &str) -> Value {
         self.merged(Endpoint::Cases, raw_query, "", "occurrences", "").await
+    }
+
+    /// Every source's caches, grouped by service: one row per service —
+    /// its `status` (`ok`, or `unknown` with the `reason`: no answer, or a
+    /// Lookout too old to report caches) and its `caches` as its Lookout
+    /// gave them, busiest first — and the fleet's totals: operations, reads'
+    /// hits and misses, errors, and how many caches.
+    ///
+    /// A service may have several caches, each for its own purpose (a shared
+    /// store, a sessions store, in-process caches); they stay apart, under
+    /// the names the service declared them with.
+    pub async fn caches(&self, raw_query: &str) -> Value {
+        let parts =
+            self.ask_all(Endpoint::Caches.path(), &Endpoint::Caches.filter(raw_query)).await;
+        let (mut count, mut hits, mut misses, mut errors, mut caches) =
+            (0u64, 0u64, 0u64, 0u64, 0u64);
+        let services: Vec<Value> = parts
+            .iter()
+            .map(|(source, outcome)| {
+                let mut row = source_row(source, outcome);
+                let found = outcome
+                    .as_ref()
+                    .ok()
+                    .and_then(|b| data(b).get("caches"))
+                    .and_then(Value::as_array);
+                match found {
+                    Some(list) => {
+                        for cache in list {
+                            let n = |k: &str| cache["totals"][k].as_u64().unwrap_or(0);
+                            count += n("count");
+                            hits += n("hits");
+                            misses += n("misses");
+                            errors += n("errors");
+                        }
+                        caches += list.len() as u64;
+                        row["caches"] = json!(list);
+                    }
+                    None => {
+                        if outcome.is_ok() {
+                            row["status"] = json!("unknown");
+                            row["reason"] = json!("Its Lookout does not report caches yet.");
+                        }
+                        row["caches"] = json!([]);
+                    }
+                }
+                row
+            })
+            .collect();
+        let reads = hits + misses;
+        json!({
+            "services": services,
+            "totals": {
+                "caches": caches,
+                "count": count,
+                "hits": hits,
+                "misses": misses,
+                "errors": errors,
+                "hit_rate": if reads == 0 { Value::Null } else { json!((hits as f64 / reads as f64 * 10_000.0).round() / 10_000.0) },
+            },
+        })
     }
 
     /// Every job queue across every source: each source's rows, each naming
@@ -563,6 +629,15 @@ mod tests {
             json!({ "since": "2026-11-27T09:00:00+00:00", "until": "2026-11-27T10:30:00+00:00" });
         assert_eq!(window_minutes(&window), Some(90.0));
         assert_eq!(window_minutes(&json!({})), None);
+    }
+
+    #[test]
+    fn the_caches_endpoint_forwards_its_window_cache_and_series() {
+        assert_eq!(
+            Endpoint::Caches.filter("since=1h&cache=sessions&series=true&q=x"),
+            "since=1h&cache=sessions&series=true"
+        );
+        assert_eq!(Endpoint::parse("caches"), Some(Endpoint::Caches));
     }
 
     #[test]
