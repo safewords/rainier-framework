@@ -12,6 +12,18 @@ the release as a whole and names the crate it landed in.
 
 ### Added
 
+- **A Redis client that recovers from a hung cluster node by itself**
+  (`rainier-drivers`): `RedisSettings::command_deadline` bounds a whole call
+  (the open, the client's retries, time queued behind a cluster slot refresh).
+  `RedisClient::connect` now holds a `SharedRedis`: a call that outruns the
+  deadline, fails on the connection, or on a cluster answers `CLUSTERDOWN` or
+  `MASTERDOWN`, drops the connection, and the next call opens a fresh one with
+  a fresh slot map. A connection less than a second old is kept, so a cluster
+  that is really down is not redialled per request. `without_reconnect()`
+  still opts out. Before this, a node that hung without closing its sockets
+  left the cluster client's slot refresh waiting forever, and every command
+  behind it, until the process restarted (identity, 2026-11-30).
+
 - **Caches, by name, in Lookout and Longmire** (`rainier-cache`,
   `rainier-lookout`, `rainier-longmire`, `rainier-framework`): every cache a
   service has is now measured apart. A store's operations carry its declared

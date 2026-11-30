@@ -40,6 +40,8 @@ use rainier_support::{Error, Result};
 use redis::aio::MultiplexedConnection;
 use redis::{Cmd, FromRedisValue};
 
+use crate::SharedRedis;
+
 /// How the connector reaches Redis.
 #[derive(Clone)]
 enum Backend {
@@ -76,6 +78,7 @@ enum Backend {
 pub struct RedisSettings {
     connect_timeout: Option<Duration>,
     response_timeout: Option<Duration>,
+    command_deadline: Option<Duration>,
     reconnect: Option<Reconnect>,
 }
 
@@ -107,6 +110,7 @@ impl Default for RedisSettings {
         Self {
             connect_timeout: None,
             response_timeout: None,
+            command_deadline: None,
             // Capped backoff, because this policy also governs the *first*
             // connection. Uncapped, a Redis that is down at boot backs off
             // exponentially through six attempts and the pod looks hung rather
@@ -156,6 +160,32 @@ impl RedisSettings {
         self
     }
 
+    /// The longest a whole call may take, retries and topology refreshes
+    /// included, before [`RedisClient`] and [`SharedRedis`](crate::SharedRedis)
+    /// give up on it and fail it.
+    ///
+    /// **Not the same thing as [`response_timeout`](Self::response_timeout).**
+    /// That one is the client's, per reply on a socket. This one is ours,
+    /// around everything: opening the connection, the client's own retries,
+    /// and — on a cluster — the time a command spends queued behind a slot
+    /// refresh. The cluster client refreshes its slot map under a lock that
+    /// every command waits on, and it asks a node it already knows: a node
+    /// that hung without closing its sockets answers neither yes nor no, so
+    /// the refresh, and every command behind it, waits as long as the socket
+    /// does. That wedged every identity replica on 2026-11-30 until they were
+    /// restarted by hand.
+    ///
+    /// A call that runs out of time also **drops the connection** it was
+    /// made on, so the next call opens a fresh one — on a cluster, a fresh
+    /// slot map read from the seeds — rather than queueing behind the same
+    /// stuck one.
+    ///
+    /// Unset, nothing bounds a call but the client's own timeouts.
+    pub fn command_deadline(mut self, deadline: Duration) -> Self {
+        self.command_deadline = Some(deadline);
+        self
+    }
+
     /// Re-establish the connection when its socket is lost.
     ///
     /// **The guard that replaces a pool's recycling-by-age.** Without it a
@@ -194,6 +224,11 @@ impl RedisSettings {
         self.response_timeout
     }
 
+    /// The command deadline, if one was declared.
+    pub fn command_deadline_period(&self) -> Option<Duration> {
+        self.command_deadline
+    }
+
     /// The reconnection policy, if one was declared.
     pub fn reconnection(&self) -> Option<Reconnect> {
         self.reconnect
@@ -229,6 +264,13 @@ impl RedisSettings {
             return Err(Error::internal(
                 "a `response_timeout` of zero expires before the reply can arrive, so every \
                  command fails; leave it unset to wait indefinitely",
+            ));
+        }
+
+        if self.command_deadline == Some(Duration::ZERO) {
+            return Err(Error::internal(
+                "a `command_deadline` of zero expires before any command can be sent, so every \
+                 call fails; leave it unset to bound calls by the client's own timeouts only",
             ));
         }
 
@@ -1415,28 +1457,65 @@ mod tests {
 /// sharded cluster, where a multi-key command needs its keys in the same slot.
 #[derive(Clone)]
 pub struct RedisClient {
-    connection: RedisConnection,
+    source: Source,
+}
+
+/// Where a [`RedisClient`]'s connection comes from.
+#[derive(Clone)]
+enum Source {
+    /// One handed in by the caller, used as it is for the client's life.
+    Fixed(RedisConnection),
+    /// Opened through a connector, and replaced after a failure that was the
+    /// connection's — see [`SharedRedis`]. `initial` is only what
+    /// [`RedisClient::connection`] falls back to while no connection is open.
+    Healing { shared: SharedRedis, initial: RedisConnection },
 }
 
 impl RedisClient {
     /// Open a client through `connector`.
     ///
-    /// Connects once. The connection multiplexes, so clone this rather than
-    /// connecting per operation — a caller that connects per call exhausts the
-    /// server's connection limit under any real load.
+    /// Connects once, now, so an unreachable server is an error here rather
+    /// than on first use. The connection multiplexes, so clone this rather
+    /// than connecting per operation — a caller that connects per call
+    /// exhausts the server's connection limit under any real load.
+    ///
+    /// **It heals.** The connection is a [`SharedRedis`]: a call that fails
+    /// because of the connection — a dropped or refused socket, a timeout, a
+    /// call that outran the connector's
+    /// [command deadline](RedisSettings::command_deadline), and on a cluster a
+    /// `CLUSTERDOWN` or `MASTERDOWN` — drops it, and the next call opens a
+    /// fresh one, which on a cluster reads the slot map afresh from the seeds.
+    /// A client that kept its first connection for life was how a hung
+    /// Valkey node left every identity replica waiting on a slot refresh that
+    /// never finished, until they were restarted by hand (2026-11-30).
+    ///
+    /// Except under [`without_reconnect`](RedisSettings::without_reconnect):
+    /// that opts out of re-opening, and gets the one connection, kept.
     pub async fn connect(connector: &RedisConnector) -> Result<Self> {
-        Ok(Self { connection: connector.connect().await? })
+        if connector.settings().reconnection().is_none() {
+            return Ok(Self::new(connector.connect().await?));
+        }
+        let shared = SharedRedis::new(connector.clone());
+        let initial = shared.connection().await?;
+        Ok(Self { source: Source::Healing { shared, initial } })
     }
 
     /// Use a connection you already have — the point of sharing one connector
     /// between the cache and the queue.
+    ///
+    /// Used as it is: nothing here can re-open a connection it was not given
+    /// the connector for. Prefer [`connect`](Self::connect) for anything
+    /// long-lived.
     pub fn new(connection: RedisConnection) -> Self {
-        Self { connection }
+        Self { source: Source::Fixed(connection) }
     }
 
     /// Whether this client is talking to a cluster.
     pub fn is_cluster(&self) -> bool {
-        self.connection.is_cluster()
+        match &self.source {
+            Source::Fixed(connection) => connection.is_cluster(),
+            Source::Healing { shared, .. } => shared.is_cluster(),
+        }
     }
 
     /// Whether this client's connection re-opens itself after losing its
@@ -1445,9 +1524,13 @@ impl RedisClient {
     /// Worth asserting at boot on anything long-lived. `false` means a dropped
     /// socket — a proxy reaping an idle connection is the usual way — takes the
     /// cache, the queue and the broadcaster with it until the process is
-    /// restarted.
+    /// restarted. Always `true` for a client from [`connect`](Self::connect),
+    /// which replaces a connection that failed.
     pub fn reconnects(&self) -> bool {
-        self.connection.reconnects()
+        match &self.source {
+            Source::Fixed(connection) => connection.reconnects(),
+            Source::Healing { .. } => true,
+        }
     }
 
     /// A label for diagnostics.
@@ -1459,14 +1542,38 @@ impl RedisClient {
         }
     }
 
+    /// Send `command` and decode the reply, through whichever connection is
+    /// current.
+    pub(crate) async fn send<T: FromRedisValue>(&self, command: &Cmd) -> Result<T> {
+        match &self.source {
+            Source::Fixed(connection) => connection.clone().query(command).await,
+            Source::Healing { shared, .. } => shared.query(command).await,
+        }
+    }
+
+    /// Send `command`, ignoring its reply.
+    pub(crate) async fn send_unit(&self, command: &Cmd) -> Result<()> {
+        self.send::<redis::Value>(command).await.map(|_| ())
+    }
+
     /// The connection, for a command this does not wrap.
+    ///
+    /// A snapshot: the one open now, or, while none is, the first one this
+    /// client opened. A command sent on it is not bounded by the command
+    /// deadline and does not replace it when it fails, so prefer this client's
+    /// own methods where one exists.
     pub fn connection(&self) -> RedisConnection {
-        self.connection.clone()
+        match &self.source {
+            Source::Fixed(connection) => connection.clone(),
+            Source::Healing { shared, initial } => {
+                shared.current().unwrap_or_else(|| initial.clone())
+            }
+        }
     }
 
     /// `GET`.
     pub async fn get(&self, key: &str) -> Result<Option<Vec<u8>>> {
-        self.connection.clone().query(redis::cmd("GET").arg(key)).await
+        self.send(redis::cmd("GET").arg(key)).await
     }
 
     /// `SET`, with an optional expiry.
@@ -1481,7 +1588,7 @@ impl RedisClient {
             command.arg("PX").arg((ttl.as_millis() as u64).max(1));
         }
 
-        self.connection.clone().run(&command).await
+        self.send_unit(&command).await
     }
 
     /// `SET … NX` — store only if the key is absent. `true` if it was stored.
@@ -1498,7 +1605,7 @@ impl RedisClient {
 
         // `SET NX` replies with `OK` on success and nil on a collision, so an
         // absent reply means somebody else got there first.
-        let reply: Option<String> = self.connection.clone().query(&command).await?;
+        let reply: Option<String> = self.send(&command).await?;
         Ok(reply.is_some())
     }
 
@@ -1523,7 +1630,7 @@ impl RedisClient {
         let mut command = redis::cmd("EVAL");
         command.arg(SCRIPT).arg(1).arg(key).arg(expected);
 
-        let removed: i64 = self.connection.clone().query(&command).await?;
+        let removed: i64 = self.send(&command).await?;
         Ok(removed == 1)
     }
 
@@ -1544,24 +1651,21 @@ impl RedisClient {
         let mut command = redis::cmd("EVAL");
         command.arg(SCRIPT).arg(1).arg(key).arg(expected).arg((ttl.as_millis() as u64).max(1));
 
-        let extended: i64 = self.connection.clone().query(&command).await?;
+        let extended: i64 = self.send(&command).await?;
         Ok(extended == 1)
     }
 
     /// `PEXPIRE` — move `key`'s expiry to `ttl` from now. `true` if the key
     /// exists; an absent key is left absent.
     pub async fn pexpire(&self, key: &str, ttl: Duration) -> Result<bool> {
-        let extended: i64 = self
-            .connection
-            .clone()
-            .query(redis::cmd("PEXPIRE").arg(key).arg((ttl.as_millis() as u64).max(1)))
-            .await?;
+        let extended: i64 =
+            self.send(redis::cmd("PEXPIRE").arg(key).arg((ttl.as_millis() as u64).max(1))).await?;
         Ok(extended == 1)
     }
 
     /// `DEL`. `true` if the key was there.
     pub async fn del(&self, key: &str) -> Result<bool> {
-        let removed: i64 = self.connection.clone().query(redis::cmd("DEL").arg(key)).await?;
+        let removed: i64 = self.send(redis::cmd("DEL").arg(key)).await?;
         Ok(removed > 0)
     }
 
@@ -1572,18 +1676,18 @@ impl RedisClient {
     /// restarting is simply gone. Anything that must survive that belongs in a
     /// queue, not here.
     pub async fn publish(&self, channel: &str, payload: &[u8]) -> Result<u64> {
-        self.connection.clone().query(redis::cmd("PUBLISH").arg(channel).arg(payload)).await
+        self.send(redis::cmd("PUBLISH").arg(channel).arg(payload)).await
     }
 
     /// `EXISTS`.
     pub async fn exists(&self, key: &str) -> Result<bool> {
-        let count: i64 = self.connection.clone().query(redis::cmd("EXISTS").arg(key)).await?;
+        let count: i64 = self.send(redis::cmd("EXISTS").arg(key)).await?;
         Ok(count > 0)
     }
 
     /// `INCRBY`, which creates the key at zero and is atomic server-side.
     pub async fn incr_by(&self, key: &str, delta: i64) -> Result<i64> {
-        self.connection.clone().query(redis::cmd("INCRBY").arg(key).arg(delta)).await
+        self.send(redis::cmd("INCRBY").arg(key).arg(delta)).await
     }
 
     /// `FLUSHDB` — empties the **whole database**.
@@ -1591,12 +1695,12 @@ impl RedisClient {
     /// Including other applications' keys and anybody's sessions, if they share
     /// it. A caller that means "mine" wants a key prefix, not this.
     pub async fn flushdb(&self) -> Result<()> {
-        self.connection.clone().run(&redis::cmd("FLUSHDB")).await
+        self.send_unit(&redis::cmd("FLUSHDB")).await
     }
 
     /// `PING`.
     pub async fn ping(&self) -> Result<bool> {
-        let reply: String = self.connection.clone().query(&redis::cmd("PING")).await?;
+        let reply: String = self.send(&redis::cmd("PING")).await?;
         Ok(reply.eq_ignore_ascii_case("pong"))
     }
 
@@ -1610,7 +1714,7 @@ impl RedisClient {
     /// Routed to whichever node answers, which is the right scope: every node
     /// in a cluster reports the same view of state and slot coverage.
     pub async fn cluster_info(&self) -> Result<String> {
-        self.connection.clone().query(&redis::cmd("CLUSTER").arg("INFO").clone()).await
+        self.send(&redis::cmd("CLUSTER").arg("INFO").clone()).await
     }
 }
 

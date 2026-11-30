@@ -59,7 +59,7 @@ const PROMOTE_DUE: &str = r"
 impl RedisClient {
     /// `XADD stream * body <entry>`. Returns the entry's id.
     pub async fn xadd(&self, stream: &str, body: &[u8]) -> Result<String> {
-        self.connection().query(redis::cmd("XADD").arg(stream).arg("*").arg(BODY).arg(body)).await
+        self.send(redis::cmd("XADD").arg(stream).arg("*").arg(BODY).arg(body)).await
     }
 
     /// `XGROUP CREATE stream group $ MKSTREAM`, tolerating one that exists.
@@ -72,8 +72,9 @@ impl RedisClient {
         // group existed, so every job pushed before the first worker started
         // would sit in the stream forever.
         let outcome: Result<()> = self
-            .connection()
-            .run(redis::cmd("XGROUP").arg("CREATE").arg(stream).arg(group).arg("0").arg("MKSTREAM"))
+            .send_unit(
+                redis::cmd("XGROUP").arg("CREATE").arg(stream).arg(group).arg("0").arg("MKSTREAM"),
+            )
             .await;
 
         match outcome {
@@ -95,8 +96,7 @@ impl RedisClient {
         consumer: &str,
     ) -> Result<Option<StreamEntry>> {
         let reply: Value = self
-            .connection()
-            .query(
+            .send(
                 redis::cmd("XREADGROUP")
                     .arg("GROUP")
                     .arg(group)
@@ -125,8 +125,7 @@ impl RedisClient {
         min_idle: Duration,
     ) -> Result<Option<StreamEntry>> {
         let reply: Value = self
-            .connection()
-            .query(
+            .send(
                 redis::cmd("XAUTOCLAIM")
                     .arg(stream)
                     .arg(group)
@@ -147,8 +146,8 @@ impl RedisClient {
     /// in the stream, and a queue that never deletes grows until it fills the
     /// memory Redis is holding everything else in.
     pub async fn xack_delete(&self, stream: &str, group: &str, id: &str) -> Result<()> {
-        self.connection().run(redis::cmd("XACK").arg(stream).arg(group).arg(id)).await?;
-        self.connection().run(redis::cmd("XDEL").arg(stream).arg(id)).await
+        self.send_unit(redis::cmd("XACK").arg(stream).arg(group).arg(id)).await?;
+        self.send_unit(redis::cmd("XDEL").arg(stream).arg(id)).await
     }
 
     /// `XCLAIM ... IDLE 0 JUSTID` — say the holder is still working.
@@ -168,37 +167,36 @@ impl RedisClient {
         consumer: &str,
         id: &str,
     ) -> Result<()> {
-        self.connection()
-            .run(
-                redis::cmd("XCLAIM")
-                    .arg(stream)
-                    .arg(group)
-                    .arg(consumer)
-                    // Minimum idle time of 0: claim it regardless of how long
-                    // it has been pending, since it is already ours.
-                    .arg(0)
-                    .arg(id)
-                    .arg("IDLE")
-                    .arg(0)
-                    // No payload back; this is a keep-alive, not a delivery.
-                    .arg("JUSTID"),
-            )
-            .await
+        self.send_unit(
+            redis::cmd("XCLAIM")
+                .arg(stream)
+                .arg(group)
+                .arg(consumer)
+                // Minimum idle time of 0: claim it regardless of how long
+                // it has been pending, since it is already ours.
+                .arg(0)
+                .arg(id)
+                .arg("IDLE")
+                .arg(0)
+                // No payload back; this is a keep-alive, not a delivery.
+                .arg("JUSTID"),
+        )
+        .await
     }
 
     /// `XLEN`.
     pub async fn xlen(&self, stream: &str) -> Result<u64> {
-        self.connection().query(redis::cmd("XLEN").arg(stream)).await
+        self.send(redis::cmd("XLEN").arg(stream)).await
     }
 
     /// `ZADD key score member`.
     pub async fn zadd(&self, key: &str, score: i64, member: &[u8]) -> Result<()> {
-        self.connection().run(redis::cmd("ZADD").arg(key).arg(score).arg(member)).await
+        self.send_unit(redis::cmd("ZADD").arg(key).arg(score).arg(member)).await
     }
 
     /// `ZCARD`.
     pub async fn zcard(&self, key: &str) -> Result<u64> {
-        self.connection().query(redis::cmd("ZCARD").arg(key)).await
+        self.send(redis::cmd("ZCARD").arg(key)).await
     }
 
     /// Move everything in `zset` scored at or before `now_ms` into `stream`.
@@ -207,27 +205,20 @@ impl RedisClient {
     /// are one step: two workers promoting at once would otherwise both see the
     /// same member and add it twice.
     pub async fn promote_due(&self, zset: &str, stream: &str, now_ms: i64) -> Result<u64> {
-        self.connection()
-            .query(
-                redis::cmd("EVAL")
-                    .arg(PROMOTE_DUE)
-                    .arg(2)
-                    .arg(zset)
-                    .arg(stream)
-                    .arg(now_ms)
-                    .arg(BODY),
-            )
-            .await
+        self.send(
+            redis::cmd("EVAL").arg(PROMOTE_DUE).arg(2).arg(zset).arg(stream).arg(now_ms).arg(BODY),
+        )
+        .await
     }
 
     /// `LPUSH`. Returns the list's new length.
     pub async fn lpush(&self, key: &str, value: &[u8]) -> Result<u64> {
-        self.connection().query(redis::cmd("LPUSH").arg(key).arg(value)).await
+        self.send(redis::cmd("LPUSH").arg(key).arg(value)).await
     }
 
     /// `LRANGE key 0 -1`.
     pub async fn lrange_all(&self, key: &str) -> Result<Vec<Vec<u8>>> {
-        self.connection().query(redis::cmd("LRANGE").arg(key).arg(0).arg(-1)).await
+        self.send(redis::cmd("LRANGE").arg(key).arg(0).arg(-1)).await
     }
 
     /// `CONFIG GET name`, or `None` when the server will not say.
@@ -236,11 +227,10 @@ impl RedisClient {
     /// outcome and not an error — the caller wanted to check something, not to
     /// depend on it.
     pub async fn config_get(&self, name: &str) -> Result<Option<String>> {
-        let reply: Value =
-            match self.connection().query(redis::cmd("CONFIG").arg("GET").arg(name)).await {
-                Ok(reply) => reply,
-                Err(_) => return Ok(None),
-            };
+        let reply: Value = match self.send(redis::cmd("CONFIG").arg("GET").arg(name)).await {
+            Ok(reply) => reply,
+            Err(_) => return Ok(None),
+        };
 
         Ok(config_value(&reply))
     }
@@ -255,7 +245,7 @@ impl RedisClient {
         for key in keys {
             command.arg(key);
         }
-        self.connection().query(&command).await
+        self.send(&command).await
     }
 }
 

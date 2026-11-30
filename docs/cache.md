@@ -335,9 +335,24 @@ let connector = RedisConnector::open_with(
     "redis://127.0.0.1:6379/0",
     RedisSettings::new()
         .connect_timeout(Duration::from_millis(2000))
-        .response_timeout(Duration::from_millis(250)),
+        .response_timeout(Duration::from_millis(250))
+        .command_deadline(Duration::from_millis(1000)),
 )?;
 ```
+
+**Set a command deadline on a cluster.** `response_timeout` is the client's,
+per reply on one socket. `command_deadline` is Rainier's, around a whole call:
+the open, the client's own retries, and the time a command waits behind the
+cluster client's slot refresh. That refresh holds a lock every command queues
+on, and it asks a node it already knows for the topology. A node that hung
+without closing its sockets never answers, so without a deadline the refresh
+and everything behind it wait as long as the socket does. A call that outruns
+the deadline drops its connection, and so does a connection error or, on a
+cluster, `CLUSTERDOWN` or `MASTERDOWN`. The next call opens a fresh connection,
+with a slot map read fresh from the seeds. That is what a restart used to do,
+and how identity stayed wedged on 2026-11-30 until somebody restarted it.
+`RedisClient::connect`, and so `RedisCache::connect`, do this unless the
+connector opted out with `without_reconnect()`.
 
 ## Cloudflare Workers KV
 

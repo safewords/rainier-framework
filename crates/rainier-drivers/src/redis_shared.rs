@@ -33,6 +33,15 @@ use crate::{RedisConnection, RedisConnector, RedisScript};
 /// How long a failed open is trusted before the next use tries again.
 pub const DEFAULT_BACKOFF: Duration = Duration::from_secs(5);
 
+/// How young a connection has to be for a failure on it *not* to drop it.
+///
+/// While a cluster is genuinely down every command fails, and each failure
+/// would otherwise open a fresh connection — seeds, handshake, `CLUSTER
+/// SLOTS` — at the rate requests arrive. A connection opened less than this
+/// ago already holds the newest topology there is to read, so replacing it
+/// again buys nothing.
+const MIN_CONNECTION_AGE: Duration = Duration::from_secs(1);
+
 /// A lazily opened Redis connection that replaces itself after a connection
 /// failure. Cheap to clone; clones share the connection. See the module docs.
 #[derive(Clone)]
@@ -43,12 +52,14 @@ pub struct SharedRedis {
 struct Inner {
     connector: RedisConnector,
     backoff: Duration,
+    deadline: Option<Duration>,
     state: Mutex<State>,
 }
 
 #[derive(Default)]
 struct State {
     connection: Option<RedisConnection>,
+    opened_at: Option<Instant>,
     failed_at: Option<Instant>,
 }
 
@@ -61,12 +72,25 @@ impl SharedRedis {
     /// As [`new`](Self::new), waiting `backoff` after a failed open before
     /// trying again.
     pub fn with_backoff(connector: RedisConnector, backoff: Duration) -> Self {
-        Self { inner: Arc::new(Inner { connector, backoff, state: Mutex::new(State::default()) }) }
+        let deadline = connector.settings().command_deadline_period();
+        Self {
+            inner: Arc::new(Inner {
+                connector,
+                backoff,
+                deadline,
+                state: Mutex::new(State::default()),
+            }),
+        }
     }
 
     /// Whether this names a cluster.
     pub fn is_cluster(&self) -> bool {
         self.inner.connector.is_cluster()
+    }
+
+    /// The connector this opens connections through.
+    pub fn connector(&self) -> &RedisConnector {
+        &self.inner.connector
     }
 
     /// Whether a connection is open now. `false` before first use and after a
@@ -75,12 +99,19 @@ impl SharedRedis {
         self.state().connection.is_some()
     }
 
+    /// The connection open now, without opening one.
+    pub fn current(&self) -> Option<RedisConnection> {
+        self.state().connection.clone()
+    }
+
     /// The connection, opening one if there is none.
     ///
     /// # Errors
     ///
-    /// [`ErrorKind::ServiceUnavailable`] when opening fails, and without trying
-    /// when the last attempt failed less than the back-off ago.
+    /// [`ErrorKind::ServiceUnavailable`] when opening fails or outruns the
+    /// connector's [command deadline](crate::RedisSettings::command_deadline),
+    /// and without trying when the last attempt failed less than the back-off
+    /// ago.
     pub async fn connection(&self) -> Result<RedisConnection> {
         {
             let state = self.state();
@@ -104,11 +135,17 @@ impl SharedRedis {
         // Opened outside the lock: a slow connect must not block every other
         // caller's check. Two callers can race to open; the second's
         // connection replaces the first's, and both work.
-        let opened = self.inner.connector.connect().await;
+        let opened = match self.inner.deadline {
+            Some(deadline) => tokio::time::timeout(deadline, self.inner.connector.connect())
+                .await
+                .unwrap_or_else(|_| Err(out_of_time("opening a connection", deadline))),
+            None => self.inner.connector.connect().await,
+        };
         let mut state = self.state();
         match opened {
             Ok(connection) => {
                 state.connection = Some(connection.clone());
+                state.opened_at = Some(Instant::now());
                 state.failed_at = None;
                 Ok(connection)
             }
@@ -122,9 +159,12 @@ impl SharedRedis {
     /// Run a command and decode its reply. A connection failure drops the
     /// connection for the next call to replace.
     pub async fn query<T: FromRedisValue>(&self, command: &Cmd) -> Result<T> {
-        let mut connection = self.connection().await?;
-        let outcome = connection.query_raw(command).await;
-        self.settle(outcome)
+        self.bounded(async {
+            let mut connection = self.connection().await?;
+            let outcome = connection.query_raw(command).await;
+            self.settle(outcome)
+        })
+        .await
     }
 
     /// Run a pipeline and decode its replies. A connection failure drops the
@@ -134,9 +174,12 @@ impl SharedRedis {
     /// the whole pipeline goes to the node that owns the first key, and a
     /// second slot is an error rather than a split.
     pub async fn query_pipeline<T: FromRedisValue>(&self, pipeline: &redis::Pipeline) -> Result<T> {
-        let mut connection = self.connection().await?;
-        let outcome = connection.query_pipeline_raw(pipeline).await;
-        self.settle(outcome)
+        self.bounded(async {
+            let mut connection = self.connection().await?;
+            let outcome = connection.query_pipeline_raw(pipeline).await;
+            self.settle(outcome)
+        })
+        .await
     }
 
     /// Run a command, ignoring its reply.
@@ -157,20 +200,52 @@ impl SharedRedis {
         A: redis::ToRedisArgs,
     {
         crate::check_one_slot(keys)?;
-        let mut connection = self.connection().await?;
-        let outcome = connection.eval_raw(script, keys, args).await?;
-        self.settle(outcome)
+        self.bounded(async {
+            let mut connection = self.connection().await?;
+            let outcome = connection.eval_raw(script, keys, args).await?;
+            self.settle(outcome)
+        })
+        .await
     }
 
     /// Drop the connection, so the next call opens a new one. Not a back-off.
     pub fn forget(&self) {
-        self.state().connection = None;
+        let mut state = self.state();
+        state.connection = None;
+        state.opened_at = None;
+    }
+
+    /// Drop the connection after a failure on it, unless it is too new for a
+    /// replacement to know anything it does not — see [`MIN_CONNECTION_AGE`].
+    fn forget_failed(&self) {
+        let mut state = self.state();
+        if state.opened_at.is_some_and(|at| at.elapsed() < MIN_CONNECTION_AGE) {
+            return;
+        }
+        state.connection = None;
+        state.opened_at = None;
+    }
+
+    /// Run `call` under the command deadline, if there is one. Running out of
+    /// time drops the connection: whatever it is waiting on, the next call
+    /// should not queue behind it.
+    async fn bounded<T>(&self, call: impl std::future::Future<Output = Result<T>>) -> Result<T> {
+        let Some(deadline) = self.inner.deadline else {
+            return call.await;
+        };
+        match tokio::time::timeout(deadline, call).await {
+            Ok(outcome) => outcome,
+            Err(_) => {
+                self.forget_failed();
+                Err(out_of_time("the command", deadline))
+            }
+        }
     }
 
     fn settle<T>(&self, outcome: redis::RedisResult<T>) -> Result<T> {
         outcome.map_err(|error| {
-            if is_connection_failure(&error) {
-                self.forget();
+            if is_connection_failure(&error, self.is_cluster()) {
+                self.forget_failed();
             }
             redis_error(error)
         })
@@ -183,15 +258,40 @@ impl SharedRedis {
     }
 }
 
+/// The error for a call that ran out of its command deadline.
+fn out_of_time(what: &str, deadline: Duration) -> Error {
+    Error::new(
+        ErrorKind::ServiceUnavailable,
+        format!("Redis: {what} did not finish within {}ms", deadline.as_millis()),
+    )
+}
+
 /// Whether `error` says the connection is the problem, rather than the
 /// command.
-fn is_connection_failure(error: &redis::RedisError) -> bool {
-    error.is_io_error()
+///
+/// On a cluster that includes the topology errors. The cluster client answers
+/// `CLUSTERDOWN` and `MASTERDOWN` by waiting and retrying against the **same**
+/// slot map, and a node that died by hanging rather than by closing its
+/// sockets by reconnecting to the **same** address. Neither re-reads the
+/// topology, so after a failover it can keep sending a shard's slots to the
+/// master that no longer has them. A fresh connection reads the slot map from
+/// the seeds, which is the re-read it was not going to do.
+pub(crate) fn is_connection_failure(error: &redis::RedisError, cluster: bool) -> bool {
+    let transport = error.is_io_error()
         || error.is_connection_refusal()
         || error.is_connection_dropped()
         || error.is_timeout()
         || error.is_unrecoverable_error()
-        || matches!(error.kind(), redis::ErrorKind::ClusterConnectionNotFound)
+        || matches!(error.kind(), redis::ErrorKind::ClusterConnectionNotFound);
+
+    transport
+        || (cluster
+            && matches!(
+                error.kind(),
+                redis::ErrorKind::Server(
+                    redis::ServerErrorKind::ClusterDown | redis::ServerErrorKind::MasterDown
+                )
+            ))
 }
 
 impl std::fmt::Debug for SharedRedis {
