@@ -22,6 +22,12 @@ struct Envelope {
     id: String,
     /// The bag.
     data: SessionData,
+    /// When this cookie stops being a session, in Unix seconds. Inside the
+    /// sealed value, so it is the server's word and not the browser's
+    /// `Max-Age`. Absent from a store with no lifetime, and from a cookie
+    /// written before the store had one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    exp: Option<i64>,
 }
 
 /// Sessions kept entirely in the cookie, encrypted.
@@ -85,12 +91,26 @@ struct Envelope {
 pub struct CookieSessionStore {
     crypt: Encryption,
     max_bytes: usize,
+    lifetime: Option<std::time::Duration>,
 }
 
 impl CookieSessionStore {
     /// A store encrypting with `crypt`.
     pub fn new(crypt: Encryption) -> Self {
-        Self { crypt, max_bytes: MAX_VALUE_BYTES }
+        Self { crypt, max_bytes: MAX_VALUE_BYTES, lifetime: None }
+    }
+
+    /// Stop honouring a cookie `lifetime` after it was last written.
+    ///
+    /// Without this the only lifetime is the cookie's `Max-Age`, which the
+    /// browser enforces and nobody else does: a copy of the cookie is a
+    /// session until the application key changes. With it, the expiry is
+    /// sealed inside the value and checked here, and every response that
+    /// re-sends the cookie moves it forward. Give it the session lifetime
+    /// the cookie itself is configured with.
+    pub fn lasting(mut self, lifetime: std::time::Duration) -> Self {
+        self.lifetime = Some(lifetime);
+        self
     }
 
     /// Allow a larger cookie than the conservative default.
@@ -141,7 +161,10 @@ impl SessionStore for CookieSessionStore {
     }
 
     fn encode(&self, id: &str, data: &SessionData) -> Result<String> {
-        let envelope = Envelope { id: id.to_string(), data: data.clone() };
+        let exp = self.lifetime.map(|lifetime| {
+            now().saturating_add(i64::try_from(lifetime.as_secs()).unwrap_or(i64::MAX))
+        });
+        let envelope = Envelope { id: id.to_string(), data: data.clone(), exp };
         let sealed = self.crypt.encrypt_json(&envelope)?;
 
         if sealed.len() > self.max_bytes {
@@ -162,6 +185,12 @@ impl SessionStore for CookieSessionStore {
     fn decode(&self, value: &str) -> Result<(String, Option<SessionData>)> {
         let envelope: Envelope = self.crypt.decrypt_json(value)?;
 
+        // Past its sealed expiry: not an error, an old session. The visitor
+        // gets a fresh one, as from a server-side store that had dropped it.
+        if envelope.exp.is_some_and(|exp| exp <= now()) {
+            return Ok((generate_session_id(), Some(SessionData::default())));
+        }
+
         // The id came out of an authenticated payload, so a client cannot have
         // chosen it — but a payload written by an older version might carry
         // something unexpected, and a fresh id is cheaper than trusting it.
@@ -173,6 +202,10 @@ impl SessionStore for CookieSessionStore {
 
         Ok((id, Some(envelope.data)))
     }
+}
+
+fn now() -> i64 {
+    chrono::Utc::now().timestamp()
 }
 
 impl std::fmt::Debug for CookieSessionStore {
@@ -194,6 +227,29 @@ mod tests {
         let mut values = serde_json::Map::new();
         values.insert("user_id".into(), user.into());
         SessionData { values, flash: vec!["status".to_string()] }
+    }
+
+    #[test]
+    fn a_cookie_past_its_sealed_expiry_is_a_fresh_session() {
+        let crypt = Encryption::from_keys(KeyRing::new(Key::generate()));
+        let store =
+            CookieSessionStore::new(crypt.clone()).lasting(std::time::Duration::from_secs(60));
+        let id = generate_session_id();
+
+        // Within its lifetime it reads back.
+        let live = store.encode(&id, &data(7)).unwrap();
+        assert_eq!(store.decode(&live).unwrap().0, id);
+
+        // One sealed an hour ago, a copy somebody kept, is nobody's session.
+        let old = Envelope { id: id.clone(), data: data(7), exp: Some(now() - 3600) };
+        let (fresh, kept) = store.decode(&crypt.encrypt_json(&old).unwrap()).unwrap();
+        assert_ne!(fresh, id);
+        assert!(kept.unwrap().values.is_empty());
+
+        // A cookie written before the store had a lifetime carries none and
+        // is still read; the next response seals one in.
+        let unstamped = CookieSessionStore::new(crypt).encode(&id, &data(7)).unwrap();
+        assert_eq!(store.decode(&unstamped).unwrap().1.unwrap().values["user_id"], 7);
     }
 
     #[test]

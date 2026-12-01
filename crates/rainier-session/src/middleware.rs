@@ -19,17 +19,20 @@ struct Loaded {
     /// very likely still exists. Writing it back would replace the real one
     /// with an empty session under a new id; see `load`.
     detached: bool,
+    /// The id this session was read from the store under, when it was. A
+    /// save under that id updates what is stored and never recreates it.
+    stored: Option<String>,
 }
 
 impl Loaded {
     /// A session that may be persisted as usual.
     fn attached(session: Session) -> Self {
-        Self { session, detached: false }
+        Self { session, detached: false, stored: None }
     }
 
     /// A session that must not be persisted.
     fn detached(session: Session) -> Self {
-        Self { session, detached: true }
+        Self { session, detached: true, stored: None }
     }
 }
 
@@ -156,7 +159,9 @@ impl StartSession {
         }
 
         match read {
-            Ok(Some(data)) => Loaded::attached(Session::restore(id, data)),
+            Ok(Some(data)) => {
+                Loaded { stored: Some(id.clone()), ..Loaded::attached(Session::restore(id, data)) }
+            }
             // No such session. A fresh one, which may take a new id: there is
             // nothing on the other end of the old one to lose.
             Ok(None) => Loaded::attached(Session::new()),
@@ -194,7 +199,7 @@ impl StartSession {
     ///
     /// Returns the cookie value to send, which for a client-side store *is* the
     /// session.
-    async fn save(&self, session: &Session) -> Result<String> {
+    async fn save(&self, session: &Session, stored: Option<&str>) -> Result<String> {
         let events = crate::events::listening();
         let started = events.as_ref().map(|_| std::time::Instant::now());
 
@@ -210,7 +215,7 @@ impl StartSession {
                 async move {
                     rainier_support::telemetry::record_result(
                         &traced,
-                        self.save_untraced(session).await,
+                        self.save_untraced(session, stored).await,
                     )
                 },
                 span,
@@ -219,7 +224,7 @@ impl StartSession {
         };
 
         #[cfg(not(feature = "telemetry"))]
-        let saved = self.save_untraced(session).await;
+        let saved = self.save_untraced(session, stored).await;
 
         if let (Some(events), Some(started)) = (events, started) {
             let duration = started.elapsed();
@@ -230,7 +235,7 @@ impl StartSession {
         saved
     }
 
-    async fn save_untraced(&self, session: &Session) -> Result<String> {
+    async fn save_untraced(&self, session: &Session, stored: Option<&str>) -> Result<String> {
         if !self.store.is_client_side() {
             for id in session.superseded_ids() {
                 self.store.destroy(&id).await?;
@@ -241,7 +246,17 @@ impl StartSession {
         let data = session.age_and_take();
 
         if !self.store.is_client_side() {
-            self.store.write(&id, &data).await?;
+            if stored == Some(id.as_str()) {
+                // Read from the store under this id, so it is updated where
+                // it is, and only if it is still there. A logout on another
+                // request meanwhile has destroyed it, and this request, which
+                // read it first, must not write it back signed in. An id the
+                // request minted (a new session, or one regenerated) has
+                // nothing to bring back and is created.
+                self.store.write_existing(&id, &data).await?;
+            } else {
+                self.store.write(&id, &data).await?;
+            }
         }
 
         // Encoded after ageing, so the cookie carries what the next request
@@ -253,7 +268,7 @@ impl StartSession {
 #[async_trait::async_trait]
 impl Middleware for StartSession {
     async fn handle(&self, mut request: Request, next: Next) -> Response {
-        let Loaded { session, detached } = self.load(&request).await;
+        let Loaded { session, detached, stored } = self.load(&request).await;
         let started_empty = session.is_empty();
 
         request.extensions_mut().insert(session.clone());
@@ -300,7 +315,7 @@ impl Middleware for StartSession {
             };
         }
 
-        match self.save(&session).await {
+        match self.save(&session, stored.as_deref()).await {
             Ok(value) => {
                 // A write sets a fresh expiry; no touch is due for an interval.
                 self.touches.record(&session.id());
@@ -521,6 +536,64 @@ mod tests {
             tokio::spawn(async move {
                 run(&start, Request::builder().header("cookie", &cookie).build(), move |request| {
                     let user = request.session().unwrap().get::<u64>("user_id");
+                    let read = read.lock().unwrap().take();
+                    let wait = Arc::clone(&poll_may_finish);
+                    Box::pin(async move {
+                        assert_eq!(user, Some(7), "the poll saw the signed-in session");
+                        if let Some(read) = read {
+                            let _ = read.send(());
+                        }
+                        if let Some(wait) = wait.lock().await.take() {
+                            let _ = wait.await;
+                        }
+                        Response::text("ok")
+                    })
+                })
+                .await
+            })
+        };
+
+        logout_may_run.await.unwrap();
+        run(&start, Request::builder().header("cookie", &cookie).build(), |request| {
+            request.session().unwrap().invalidate();
+            Box::pin(async { Response::text("bye") })
+        })
+        .await;
+        logged_out.send(()).unwrap();
+        poll.await.unwrap();
+
+        assert!(store.read(&id).await.unwrap().is_none(), "the logged-out session stays gone");
+    }
+
+    #[tokio::test]
+    async fn a_request_that_wrote_the_session_cannot_undo_a_logout() {
+        // The same race with a request that changes its session: it read the
+        // signed-in session before the logout, and its write afterwards must
+        // update a session that is still there, not create one that is not.
+        // Otherwise a stolen cookie outlives a logout or a revocation for as
+        // long as its holder keeps one writing request in flight.
+        let (start, store) = middleware();
+        let first = run(&start, Request::builder().build(), |request| {
+            Box::pin(async move {
+                request.session().unwrap().put("user_id", 7u64).unwrap();
+                Response::text("ok")
+            })
+        })
+        .await;
+        let id = session_cookie(&first).unwrap();
+        let cookie = format!("rainier_session={id}");
+
+        let (read, logout_may_run) = tokio::sync::oneshot::channel::<()>();
+        let (logged_out, poll_may_finish) = tokio::sync::oneshot::channel::<()>();
+        let read = Mutex::new(Some(read));
+        let poll_may_finish = Arc::new(tokio::sync::Mutex::new(Some(poll_may_finish)));
+        let poll = {
+            let start = Arc::clone(&start);
+            let cookie = cookie.clone();
+            tokio::spawn(async move {
+                run(&start, Request::builder().header("cookie", &cookie).build(), move |request| {
+                    let user = request.session().unwrap().get::<u64>("user_id");
+                    request.session().unwrap().put("seen", true).unwrap();
                     let read = read.lock().unwrap().take();
                     let wait = Arc::clone(&poll_may_finish);
                     Box::pin(async move {

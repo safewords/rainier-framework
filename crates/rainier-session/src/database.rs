@@ -134,6 +134,32 @@ impl SessionStore for DatabaseSessionStore {
     }
 
     /// One `UPDATE … WHERE id = ?`: a row deleted by a logout matches
+    /// nothing, so the request that read it first cannot put it back.
+    fn write_existing<'a>(
+        &'a self,
+        id: &'a str,
+        data: &'a SessionData,
+    ) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(async move {
+            let now = Utc::now();
+            let payload = serde_json::to_string(data)
+                .map_err(|e| Error::internal(format!("the session will not serialise: {e}")))?;
+            let changed = self
+                .rows
+                .update_matching(
+                    Criteria::new().where_eq("id", id).where_gt("expires_at", now),
+                    vec![
+                        ("payload".into(), payload.into()),
+                        ("expires_at".into(), (now + self.lifetime).into()),
+                        ("updated_at".into(), now.into()),
+                    ],
+                )
+                .await?;
+            Ok(changed > 0)
+        })
+    }
+
+    /// One `UPDATE … WHERE id = ?`: a row deleted by a logout matches
     /// nothing, so it cannot come back.
     fn touch<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {

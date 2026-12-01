@@ -105,6 +105,26 @@ impl SessionStore for CacheSessionStore {
         })
     }
 
+    /// Extends the key's expiry first, which says whether it is still there
+    /// without creating it, and writes only if it was. A cache has no
+    /// "replace if present", so a session destroyed between those two calls
+    /// is still put back; that is one round trip wide, where a plain write
+    /// was as wide as the whole request.
+    fn write_existing<'a>(
+        &'a self,
+        id: &'a str,
+        data: &'a SessionData,
+    ) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(async move {
+            let key = Self::key(id);
+            if !self.cache.touch(&key, Some(self.lifetime)).await? {
+                return Ok(false);
+            }
+            self.cache.put_json(&key, data, Some(self.lifetime)).await?;
+            Ok(true)
+        })
+    }
+
     /// One `PEXPIRE` on a store that can extend in place, rather than the
     /// default read-and-rewrite: one round trip instead of two, and a session
     /// destroyed between the read and the write is not put back.
