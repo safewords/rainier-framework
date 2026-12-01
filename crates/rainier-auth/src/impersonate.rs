@@ -139,6 +139,10 @@ impl<U: Authenticatable> Impersonation<U> {
         }
 
         session.regenerate();
+        // The staff member confirmed *their* password. It says nothing about
+        // the person they are about to be, whose passkeys and second factor
+        // a confirmed password unlocks.
+        session.forget(crate::confirm::CONFIRMED_AT);
         session.put(IMPERSONATOR_KEY, &impersonator_id)?;
         session.put(AUTH_KEY, &target_id)?;
 
@@ -162,6 +166,7 @@ impl<U: Authenticatable> Impersonation<U> {
         let target_id = session.string(AUTH_KEY).unwrap_or_default();
 
         session.regenerate();
+        session.forget(crate::confirm::CONFIRMED_AT);
         session.forget(IMPERSONATOR_KEY);
         session.put(AUTH_KEY, &impersonator_id)?;
 
@@ -253,6 +258,19 @@ mod tests {
 
     fn policy() -> Impersonation<User> {
         Impersonation::new(|staff: &User, target: &User| staff.staff && !target.staff)
+    }
+
+    #[test]
+    fn a_confirmed_password_does_not_cross_an_impersonation_either_way() {
+        let (request, session) = logged_in_as(&STAFF);
+        session.put(crate::confirm::CONFIRMED_AT, 4_000_000_000_i64).unwrap();
+
+        policy().take(&request, &STAFF, &CUSTOMER).unwrap();
+        assert!(!session.has(crate::confirm::CONFIRMED_AT), "staff's confirmation, not theirs");
+
+        session.put(crate::confirm::CONFIRMED_AT, 4_000_000_000_i64).unwrap();
+        policy().leave(&request).unwrap();
+        assert!(!session.has(crate::confirm::CONFIRMED_AT));
     }
 
     #[test]

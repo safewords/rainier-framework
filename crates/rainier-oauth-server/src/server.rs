@@ -822,16 +822,20 @@ pub(crate) fn redirect_uri_allowed(uri: &str, allowed: &[String]) -> bool {
     allowed.iter().any(|a| a == uri)
 }
 
+/// A loopback `http` URI with its port removed, or `None` when `uri` is not
+/// one. The authority must be exactly the loopback address and, optionally,
+/// a numeric port: `http://127.0.0.1:1@other.example/` has userinfo, a
+/// browser sends it to `other.example`, and it is not a loopback URI.
 fn strip_loopback_port(uri: &str) -> Option<String> {
     let rest = uri.strip_prefix("http://")?;
     let host_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let (authority, path) = rest.split_at(host_end);
-    let host = if authority.starts_with('[') {
-        &authority[..authority.find(']')? + 1]
-    } else {
-        authority.split(':').next()?
+    let host = ["127.0.0.1", "[::1]"].into_iter().find(|host| authority.starts_with(host))?;
+    let port_ok = match authority[host.len()..].strip_prefix(':') {
+        Some(port) => !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()),
+        None => authority.len() == host.len(),
     };
-    matches!(host, "127.0.0.1" | "[::1]").then(|| format!("http://{host}{path}"))
+    port_ok.then(|| format!("http://{host}{path}"))
 }
 
 fn chrono_duration(duration: Duration) -> chrono::Duration {
@@ -859,6 +863,21 @@ mod tests {
         assert!(!redirect_uri_allowed("http://localhost:1/callback", &allowed));
         let v6 = vec!["http://[::1]/cb".to_string()];
         assert!(redirect_uri_allowed("http://[::1]:8080/cb", &v6));
+
+        // Userinfo, or anything else after the loopback address that is not
+        // a port, names another host to a browser.
+        for uri in [
+            "http://127.0.0.1:1@evil.example/callback",
+            "http://127.0.0.1@evil.example/callback",
+            "http://127.0.0.1.evil.example/callback",
+            "http://127.0.0.1:/callback",
+            "http://127.0.0.1:80a/callback",
+            "http://user@127.0.0.1/callback",
+        ] {
+            assert!(!redirect_uri_allowed(uri, &allowed), "{uri}");
+        }
+        assert!(!redirect_uri_allowed("http://[::1]:1@evil.example/cb", &v6));
+        assert!(!redirect_uri_allowed("http://[::1]evil.example/cb", &v6));
     }
 
     #[test]

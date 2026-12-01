@@ -60,12 +60,26 @@ use rainier_support::{Error, Result};
 use serde::{Deserialize, Serialize};
 use subtle::ConstantTimeEq;
 
+/// Where a challenge's wrong answers are counted: beside it, as a counter
+/// the store increments atomically.
+fn attempts_key(key: &str) -> String {
+    format!("{key}:attempts")
+}
+
+fn too_many_attempts() -> Error {
+    Error::unauthorized(
+        "That code is not valid, and there have been too many attempts. Request a new one.",
+    )
+}
+
 /// A challenge in the store.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 struct Pending {
     /// The code the holder must produce.
     code: String,
-    /// How many wrong answers have been given.
+    /// Wrong answers counted in the challenge itself, as releases before
+    /// the separate counter did. Always zero in one issued now; read so a
+    /// challenge issued before an upgrade keeps its count.
     attempts: u32,
     /// How many are allowed before it is destroyed.
     max_attempts: u32,
@@ -166,7 +180,11 @@ impl Challenges {
         let pending =
             Pending { code: code.to_string(), attempts: 0, max_attempts: self.max_attempts };
 
-        self.cache.put_json(&self.key(subject, purpose), &pending, Some(self.ttl)).await
+        let key = self.key(subject, purpose);
+        self.cache.put_json(&key, &pending, Some(self.ttl)).await?;
+        // A new code starts with its attempts unspent.
+        self.cache.forget(&attempts_key(&key)).await?;
+        Ok(())
     }
 
     /// Check `answer` and consume the challenge.
@@ -187,41 +205,61 @@ impl Challenges {
         answer: &str,
     ) -> Result<()> {
         let key = self.key(subject.clone(), purpose);
+        let attempts_key = attempts_key(&key);
 
-        let Some(mut pending) = self.cache.get_json::<Pending>(&key).await? else {
+        let Some(pending) = self.cache.get_json::<Pending>(&key).await? else {
             return Err(Error::unauthorized("That code is not valid."));
         };
+
+        // Counted before the answer is looked at, and by the store's atomic
+        // increment: reading a count, adding one and writing it back lets a
+        // burst of parallel guesses all read the same count and all be the
+        // "first" attempt.
+        let counted = self.cache.increment(&attempts_key, 1).await?;
+        if counted == 1 {
+            self.cache.touch(&attempts_key, Some(self.ttl)).await?;
+        }
+        let attempts =
+            pending.attempts.saturating_add(u32::try_from(counted.max(0)).unwrap_or(u32::MAX));
+
+        if attempts > pending.max_attempts {
+            self.destroy(&key, &attempts_key).await?;
+            return Err(too_many_attempts());
+        }
 
         // Constant time: comparing digit by digit and stopping at the first
         // mismatch leaks the code one digit at a time, and this one is short.
         if pending.code.as_bytes().ct_eq(answer.as_bytes()).into() {
-            // Single use: gone before the caller acts on it, so a replay
-            // arriving a moment later finds nothing.
-            self.cache.forget(&key).await?;
-            return Ok(());
+            // Single use: gone before the caller acts on it, and only the
+            // request that removed it is answered yes, so two arriving
+            // together cannot both spend it.
+            let removed = self.cache.forget(&key).await?;
+            self.cache.forget(&attempts_key).await?;
+            return match removed {
+                true => Ok(()),
+                false => Err(Error::unauthorized("That code is not valid.")),
+            };
         }
 
-        pending.attempts += 1;
-
-        if pending.attempts >= pending.max_attempts {
-            self.cache.forget(&key).await?;
-            return Err(Error::unauthorized(
-                "That code is not valid, and there have been too many attempts. Request a new one.",
-            ));
+        if attempts >= pending.max_attempts {
+            self.destroy(&key, &attempts_key).await?;
+            return Err(too_many_attempts());
         }
 
-        let remaining = pending.max_attempts - pending.attempts;
+        let remaining = pending.max_attempts - attempts;
 
-        // Written back with a fresh TTL rather than the remaining one, because
-        // the cache port cannot read a key's remaining time. The effect is
-        // that a wrong answer extends the window — which is the safe
-        // direction: it costs an attacker nothing (they are limited by
-        // attempts, not by time) and it stops a slow typist being cut off.
-        self.cache.put_json(&key, &pending, Some(self.ttl)).await?;
-
+        // Nothing is written back: the challenge keeps the expiry it was
+        // issued with, and a wrong answer finishing late cannot restore one a
+        // right answer has just consumed.
         Err(Error::unauthorized(format!(
             "That code is not valid. {remaining} attempt(s) remaining."
         )))
+    }
+
+    async fn destroy(&self, key: &str, attempts_key: &str) -> Result<()> {
+        self.cache.forget(key).await?;
+        self.cache.forget(attempts_key).await?;
+        Ok(())
     }
 
     /// Whether a challenge is outstanding, without consuming it.
@@ -237,11 +275,17 @@ impl Challenges {
         subject: impl std::fmt::Display,
         purpose: &str,
     ) -> Result<Option<u32>> {
-        Ok(self
+        let key = self.key(subject, purpose);
+        let Some(pending) = self.cache.get_json::<Pending>(&key).await? else {
+            return Ok(None);
+        };
+        let counted = self
             .cache
-            .get_json::<Pending>(&self.key(subject, purpose))
+            .get_string(&attempts_key(&key))
             .await?
-            .map(|pending| pending.max_attempts.saturating_sub(pending.attempts)))
+            .and_then(|count| count.trim().parse::<u32>().ok())
+            .unwrap_or(0);
+        Ok(Some(pending.max_attempts.saturating_sub(pending.attempts.saturating_add(counted))))
     }
 
     /// Throw away an outstanding challenge.
@@ -249,8 +293,8 @@ impl Challenges {
     /// What "cancel" does, and what a completed flow calls for the challenges
     /// it did not use.
     pub async fn cancel(&self, subject: impl std::fmt::Display, purpose: &str) -> Result<()> {
-        self.cache.forget(&self.key(subject, purpose)).await?;
-        Ok(())
+        let key = self.key(subject, purpose);
+        self.destroy(&key, &attempts_key(&key)).await
     }
 
     fn key(&self, subject: impl std::fmt::Display, purpose: &str) -> String {
@@ -304,6 +348,40 @@ mod tests {
 
         // The second time is a replay, and finds nothing.
         assert!(challenges.consume(42, "email-change", &code).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn guesses_sent_together_are_each_counted() {
+        let challenges = Arc::new(challenges().max_attempts(5));
+        let code = challenges.issue(42, "login").await.unwrap();
+        let wrong = if code == "000000" { "111111" } else { "000000" };
+
+        let burst = (0..50).map(|_| {
+            let challenges = Arc::clone(&challenges);
+            tokio::spawn(async move { challenges.consume(42, "login", wrong).await })
+        });
+        for guess in burst.collect::<Vec<_>>() {
+            assert!(guess.await.unwrap().is_err());
+        }
+
+        // Five were allowed; the burst spent them, whatever order it ran in.
+        assert!(challenges.consume(42, "login", &code).await.is_err());
+        assert!(!challenges.is_pending(42, "login").await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_new_code_starts_with_every_attempt() {
+        let challenges = challenges().max_attempts(3);
+        challenges.issue_code(42, "login", "123456").await.unwrap();
+        assert!(challenges.consume(42, "login", "000000").await.is_err());
+        assert_eq!(challenges.attempts_remaining(42, "login").await.unwrap(), Some(2));
+
+        challenges.issue_code(42, "login", "654321").await.unwrap();
+        assert_eq!(challenges.attempts_remaining(42, "login").await.unwrap(), Some(3));
+        assert!(challenges.consume(42, "login", "000000").await.is_err());
+        assert!(challenges.consume(42, "login", "000000").await.is_err());
+        // The last allowed attempt may still be the right one.
+        assert!(challenges.consume(42, "login", "654321").await.is_ok());
     }
 
     #[tokio::test]

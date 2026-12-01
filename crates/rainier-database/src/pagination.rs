@@ -55,7 +55,7 @@ impl<T> Paginated<T> {
         if self.data.is_empty() {
             return None;
         }
-        Some((self.current_page - 1) * self.per_page + 1)
+        Some((self.current_page - 1).saturating_mul(self.per_page).saturating_add(1))
     }
 
     /// The 1-based index of the last row on this page.
@@ -91,7 +91,7 @@ impl<T> Paginated<T> {
 
     /// The SQL `OFFSET` this page corresponds to.
     pub fn offset(&self) -> u64 {
-        (self.current_page - 1) * self.per_page
+        (self.current_page - 1).saturating_mul(self.per_page)
     }
 
     /// Transform each row, keeping the pagination metadata — for turning

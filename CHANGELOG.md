@@ -10,6 +10,41 @@ the release as a whole and names the crate it landed in.
 
 ## [Unreleased]
 
+### Security
+
+- **Loopback redirect URIs are matched on a parsed authority**
+  (`rainier-oauth-server`): `http://127.0.0.1:1@other.example/callback` was
+  taken for the loopback address on port 1, matched a client registered with
+  `http://127.0.0.1/callback`, and the authorization code was redirected to
+  `other.example`. The authority must now be exactly `127.0.0.1` or `[::1]`
+  and, optionally, a numeric port.
+- **A blank webhook secret verifies nothing** (`rainier-billing`): a
+  `WebhookVerifier` given an empty secret checked signatures against a key of
+  no bytes, which anybody can produce.
+- **One-time codes count parallel guesses** (`rainier-auth`):
+  `Challenges::consume` counts an attempt with the store's atomic increment
+  before it looks at the answer, so a burst of guesses is no longer all the
+  first attempt; only the request that removes a challenge consumes it; and a
+  wrong answer no longer writes the challenge back, which could restore one
+  just consumed. A wrong answer therefore no longer extends the expiry.
+- **A confirmed password does not cross a login or an impersonation**
+  (`rainier-auth`): `Impersonation::take` and `leave`, and
+  `SessionGuard::login`, forget the session's password confirmation. A staff
+  member who had confirmed their own password could otherwise pass
+  `ConfirmPassword` as the person they impersonated.
+- **Signed URLs sign the whole path** (`rainier-crypt`): `UrlSigner` cut a
+  path at any `://` inside it, so a signature for
+  `/go/https://x.example/verify` was a signature for `/verify`. Only a URL
+  that starts with a scheme has its scheme and host removed. A `%` followed
+  by a multi-byte character in a query no longer panics the verifier.
+- **The memory cache sweeps expired keys as it grows** (`rainier-cache`):
+  keys never read again, such as rate-limit counters per address, were kept
+  forever, so a client varying the key could exhaust the process's memory.
+- **Pagination offsets saturate** (`rainier-database`): a `page` near
+  `u64::MAX` overflowed the offset multiplication.
+- **A token lifetime out of range is ignored** (`rainier-sso`): an
+  `expires_in` too large to add to the clock panicked the callback.
+
 ### Added
 
 - **A Redis client that recovers from a hung cluster node by itself**

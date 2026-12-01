@@ -302,6 +302,9 @@ impl<U: Authenticatable> SessionGuard<U> {
             // the pre-login session id must not end up holding a cookie for
             // the authenticated one.
             session.regenerate();
+            // A password confirmed by whoever this session was a moment ago
+            // is not this user's confirmation.
+            session.forget(crate::confirm::CONFIRMED_AT);
             session.put(AUTH_KEY, user.auth_identifier())?;
             Ok(())
         })

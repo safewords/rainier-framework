@@ -200,10 +200,20 @@ fn split(url: &str) -> (&str, &str) {
 /// link and verifying the request's path agree about what was signed — which
 /// is what makes an emailed link work when it arrives at a server that only
 /// ever sees the path.
+///
+/// Only a URL that *starts* with a scheme has one. A path that merely
+/// contains `://` further along (`/go/https://elsewhere.example/verify`) is
+/// signed and verified whole: cutting it at the inner `://` would make a
+/// signature for that path a signature for `/verify`.
 fn path_of(url: &str) -> &str {
-    let Some(after_scheme) = url.split_once("://").map(|(_, rest)| rest) else {
+    let Some((scheme, after_scheme)) = url.split_once("://") else {
         return url;
     };
+    let is_scheme = scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+        && scheme.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'));
+    if !is_scheme {
+        return url;
+    }
 
     match after_scheme.find('/') {
         Some(start) => &after_scheme[start..],
@@ -280,13 +290,17 @@ fn decode(value: &str) -> String {
                 i += 1;
             }
             b'%' if i + 2 < bytes.len() => {
-                match u8::from_str_radix(&value[i + 1..i + 3], 16) {
-                    Ok(byte) => {
-                        out.push(byte);
+                // From the bytes, not a slice of the string: the two after a
+                // `%` can be half of a multi-byte character, and slicing a
+                // `str` there panics.
+                let hex = |b: u8| (b as char).to_digit(16).map(|digit| digit as u8);
+                match (hex(bytes[i + 1]), hex(bytes[i + 2])) {
+                    (Some(high), Some(low)) => {
+                        out.push(high << 4 | low);
                         i += 3;
                     }
                     // Not a valid escape, so it is a literal `%`.
-                    Err(_) => {
+                    _ => {
                         out.push(b'%');
                         i += 1;
                     }
@@ -346,6 +360,29 @@ mod tests {
         assert!(!signer.is_valid(&signed.replace("user=42", "user=43")));
         assert!(!signer.is_valid(&signed.replace("/unsubscribe", "/delete-account")));
         assert!(!signer.is_valid(&format!("{signed}&admin=1")));
+    }
+
+    #[test]
+    fn a_path_that_contains_a_url_is_signed_whole() {
+        let signer = signer();
+        let signed = signer.sign("/go/https://elsewhere.example/unsubscribe?user=42").unwrap();
+        let signature = signed.rsplit_once("signature=").unwrap().1;
+
+        assert!(signer.is_valid(&signed));
+        // Not a signature for the path after the inner `://`.
+        assert!(!signer.is_valid(&format!("/unsubscribe?user=42&signature={signature}")));
+        // An absolute link still verifies as the path the server sees.
+        let absolute = signer.sign("https://app.example.com/unsubscribe?user=42").unwrap();
+        assert!(signer.is_valid(absolute.strip_prefix("https://app.example.com").unwrap()));
+    }
+
+    #[test]
+    fn a_percent_before_a_multi_byte_character_is_a_literal_not_a_panic() {
+        assert_eq!(decode("%a\u{e9}"), "%a\u{e9}");
+        assert_eq!(decode("%\u{e9}x"), "%\u{e9}x");
+        assert_eq!(decode("%+1"), "% 1");
+        assert_eq!(decode("%41%2f"), "A/");
+        assert!(!signer().is_valid("/unsubscribe?x=%a\u{e9}&signature=abc"));
     }
 
     #[test]
