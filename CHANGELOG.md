@@ -155,6 +155,14 @@ the release as a whole and names the crate it landed in.
 
 ### Added
 
+- **`ThrottleRequests::per_bearer_token(address_ceiling)`**
+  (`rainier-middleware`): each bearer token gets its own allowance, under a
+  ceiling per address of that many times the limit. For an API whose
+  signed-in callers share addresses: since the default key became the
+  address, they shared one allowance. The ceiling is what keeps a made-up
+  token per request from being an allowance per request. A token is counted
+  under its SHA-256.
+
 - **A Redis client that recovers from a hung cluster node by itself**
   (`rainier-drivers`): `RedisSettings::command_deadline` bounds a whole call
   (the open, the client's retries, time queued behind a cluster slot refresh).
