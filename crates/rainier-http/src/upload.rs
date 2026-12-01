@@ -105,8 +105,22 @@ pub fn boundary_of(content_type: &str) -> Option<String> {
     None
 }
 
+/// The longest boundary RFC 2046 allows.
+const MAX_BOUNDARY: usize = 70;
+
 /// Parse a `multipart/form-data` body given its boundary.
+///
+/// # Errors
+///
+/// `400` for a boundary that is empty or longer than RFC 2046's seventy
+/// characters: the search for it costs its length at every byte of the body,
+/// and the length is the client's choice.
 pub fn parse(body: &Bytes, boundary: &str) -> Result<Multipart> {
+    if boundary.is_empty() || boundary.len() > MAX_BOUNDARY {
+        return Err(rainier_support::Error::bad_request(
+            "the multipart boundary must be between 1 and 70 characters",
+        ));
+    }
     let delimiter = format!("--{boundary}");
     let mut result =
         Multipart { fields: Value::Object(serde_json::Map::new()), ..Default::default() };
@@ -230,6 +244,14 @@ mod tests {
             Some("a b")
         );
         assert_eq!(boundary_of("application/json"), None);
+    }
+
+    #[test]
+    fn a_boundary_longer_than_the_rfc_allows_is_refused() {
+        let raw = Bytes::from_static(b"--x\r\n\r\n--x--");
+        assert!(parse(&raw, &"-".repeat(71)).is_err());
+        assert!(parse(&raw, "").is_err());
+        assert!(parse(&raw, &"-".repeat(70)).is_ok());
     }
 
     #[test]

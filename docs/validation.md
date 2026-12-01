@@ -142,7 +142,7 @@ match StorePostRequest::check(&request) {
 | `Numeric` | a number |
 | `Boolean` | a bool, or a string a form sends for one |
 | `Array` | an array |
-| `Min(n)` / `Max(n)` / `Size(n)` | length for strings and arrays, value for numbers |
+| `Min(n)` / `Max(n)` / `Size(n)` | length for arrays and for a field also ruled `String`; value for numbers, and for a form's numeric text (`"18"`) on a field not ruled `String` |
 | `Between(lo, hi)` | inclusive |
 | `Email` | a plausible email address |
 | `Url` | an absolute `http`/`https` URL |

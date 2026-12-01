@@ -39,6 +39,9 @@ fn server() -> McpServer {
             Ok(ToolResult::text(agent.to_string()))
         }))
         .resource(Resource::text("app://readme", "readme", "# Hello").mime_type("text/markdown"))
+        .resource(Resource::new("app://broken", "broken", |_| async {
+            Err(Error::internal("connection string with a password in it"))
+        }))
         .prompt(
             Prompt::template("look", "Look at a route.", "Look at {{route}}{{why}}.")
                 .argument("route", "The route", true)
@@ -191,6 +194,10 @@ async fn resources_are_listed_and_read() {
     assert_eq!(read["result"]["contents"][0]["mimeType"], "text/markdown");
     let missing = rpc(&router, "resources/read", json!({ "uri": "app://nope" })).await;
     assert_eq!(missing["error"]["code"], -32002);
+    // A reader's own failure is not the client's to read, as with a tool.
+    let broken = rpc(&router, "resources/read", json!({ "uri": "app://broken" })).await;
+    assert_eq!(broken["error"]["code"], -32603);
+    assert!(!broken.to_string().contains("password"), "{broken}");
 }
 
 #[tokio::test]

@@ -391,7 +391,11 @@ impl OAuth2Provider {
         Ok(AccessToken {
             access_token,
             refresh_token: text(body, "refresh_token"),
-            expires_at: expires_in.map(|secs| Utc::now() + chrono::Duration::seconds(secs)),
+            // Checked: the number is the provider's, and one out of range
+            // must not panic the callback.
+            expires_at: expires_in
+                .and_then(chrono::Duration::try_seconds)
+                .and_then(|life| Utc::now().checked_add_signed(life)),
             scopes,
             id_token: text(body, "id_token"),
         })

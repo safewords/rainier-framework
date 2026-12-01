@@ -170,8 +170,9 @@ impl Validator {
             for field in expand(pattern, input) {
                 let value = crate::lookup(input, &field);
 
+                let textual = rules.iter().any(|rule| matches!(rule, Rule::String));
                 for rule in rules {
-                    match rule.check(&field, value, input) {
+                    match rule.check_among(&field, value, input, textual) {
                         Outcome::Pass => {}
                         Outcome::Fail(message) => {
                             errors.add(&field, self.message_for(pattern, rule, message));

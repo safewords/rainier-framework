@@ -161,7 +161,7 @@ impl RedisSettings {
     }
 
     /// The longest a whole call may take, retries and topology refreshes
-    /// included, before [`RedisClient`] and [`SharedRedis`](crate::SharedRedis)
+    /// included, before [`RedisClient`] and [`SharedRedis`]
     /// give up on it and fail it.
     ///
     /// **Not the same thing as [`response_timeout`](Self::response_timeout).**

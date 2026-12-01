@@ -205,7 +205,13 @@ pub fn redact_headers<'a>(
 }
 
 /// A request or job body as something safe to keep: parsed and redacted when
-/// it is JSON or a form, truncated text otherwise.
+/// it is JSON or a form, truncated text when it is plainly neither, and its
+/// size alone when it has a structure this could not read.
+///
+/// The last case is a body whose fields cannot be told apart, so none of
+/// them can be redacted: JSON cut at the capture limit or malformed, a
+/// multipart form, XML. Kept as text, its `"password": "…"` would be kept
+/// with it.
 pub fn redact_body(body: &[u8], redaction: &Redaction) -> Value {
     if body.is_empty() {
         return Value::Null;
@@ -214,16 +220,28 @@ pub fn redact_body(body: &[u8], redaction: &Redaction) -> Value {
         return redacted(json, redaction);
     }
     let text = String::from_utf8_lossy(body);
+    let unread = || serde_json::json!({ "unread": true, "bytes": body.len() });
+    if matches!(text.trim_start().chars().next(), Some('{' | '[' | '<' | '-')) {
+        return unread();
+    }
     if text.contains('=') && !text.contains(char::is_whitespace) {
         let mut map = Map::new();
         for pair in text.split('&') {
             let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+            // A name is never redacted, only its value, so something as long
+            // as a value in a name's place is not a form.
+            if key.len() > MAX_FIELD_NAME {
+                return unread();
+            }
             map.insert(key.to_string(), Value::String(value.to_string()));
         }
         return redacted(Value::Object(map), redaction);
     }
     Value::String(truncate(&text, redaction.max_value_len))
 }
+
+/// The longest thing before an `=` that is still a form field's name.
+const MAX_FIELD_NAME: usize = 128;
 
 #[cfg(test)]
 mod tests {
@@ -335,5 +353,17 @@ mod tests {
         assert_eq!(form["email"], "a%40b");
         assert_eq!(redact_body(b"", &r), Value::Null);
         assert_eq!(redact_body(b"plain text", &r), "plain text");
+
+        // Structure this cannot read is not kept as text: its fields cannot
+        // be told apart, so the secret ones cannot be removed.
+        let cut = br#"{"email": "a@b.test", "password": "hunter2", "bio": "..."#;
+        let multipart = b"--x\r\nContent-Disposition: form-data; name=\"password\"\r\n\r\nhunter2";
+        let padded = format!(r#"{{"password":"hunter2","blob":"{}=="#, "A".repeat(200));
+        let named = format!("{}=1", "password%3Dhunter2".repeat(20));
+        for body in [&cut[..], &multipart[..], padded.as_bytes(), named.as_bytes()] {
+            let kept = redact_body(body, &r);
+            assert_eq!(kept["unread"], true, "{kept}");
+            assert!(!kept.to_string().contains("hunter2"), "{kept}");
+        }
     }
 }

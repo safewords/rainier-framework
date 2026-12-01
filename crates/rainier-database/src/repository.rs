@@ -547,7 +547,7 @@ impl<M: Model> Repository<M> for EntityRepository<M> {
             return Ok(Paginated::empty(page, per_page));
         }
 
-        let window = criteria.limit(per_page).offset((page - 1) * per_page);
+        let window = criteria.limit(per_page).offset((page - 1).saturating_mul(per_page));
         let data = self.matching(window).await?;
         Ok(Paginated::new(data, total, page, per_page))
     }

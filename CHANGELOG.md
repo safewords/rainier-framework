@@ -10,6 +10,99 @@ the release as a whole and names the crate it landed in.
 
 ## [Unreleased]
 
+### Security
+
+- **Loopback redirect URIs are matched on a parsed authority**
+  (`rainier-oauth-server`): `http://127.0.0.1:1@other.example/callback` was
+  taken for the loopback address on port 1, matched a client registered with
+  `http://127.0.0.1/callback`, and the authorization code was redirected to
+  `other.example`. The authority must now be exactly `127.0.0.1` or `[::1]`
+  and, optionally, a numeric port.
+- **A blank webhook secret verifies nothing** (`rainier-billing`): a
+  `WebhookVerifier` given an empty secret checked signatures against a key of
+  no bytes, which anybody can produce.
+- **One-time codes count parallel guesses** (`rainier-auth`):
+  `Challenges::consume` counts an attempt with the store's atomic increment
+  before it looks at the answer, so a burst of guesses is no longer all the
+  first attempt; only the request that removes a challenge consumes it; and a
+  wrong answer no longer writes the challenge back, which could restore one
+  just consumed. A wrong answer therefore no longer extends the expiry.
+- **A confirmed password does not cross a login or an impersonation**
+  (`rainier-auth`): `Impersonation::take` and `leave`, and
+  `SessionGuard::login`, forget the session's password confirmation. A staff
+  member who had confirmed their own password could otherwise pass
+  `ConfirmPassword` as the person they impersonated.
+- **Signed URLs sign the whole path** (`rainier-crypt`): `UrlSigner` cut a
+  path at any `://` inside it, so a signature for
+  `/go/https://x.example/verify` was a signature for `/verify`. Only a URL
+  that starts with a scheme has its scheme and host removed. A `%` followed
+  by a multi-byte character in a query no longer panics the verifier.
+- **The memory cache sweeps expired keys as it grows** (`rainier-cache`):
+  keys never read again, such as rate-limit counters per address, were kept
+  forever, so a client varying the key could exhaust the process's memory.
+- **Pagination offsets saturate** (`rainier-database`): a `page` near
+  `u64::MAX` overflowed the offset multiplication.
+- **Form keys nest at most 32 levels** (`rainier-http`): a urlencoded or
+  multipart key of many thousands of `[]` built a tree as deep, by recursion,
+  and overflowed the stack. That aborts the process, and any client could
+  send it to any path. Past 32 levels the rest of the key is kept as one
+  literal key.
+- **A multipart boundary over 70 characters is refused** (`rainier-http`):
+  the search for it cost its length at each byte of the body.
+- **`server.trust_proxy` believes the last `X-Forwarded-For` address**
+  (`rainier-server`): it took the first, which the client writes and an
+  appending proxy passes through, so a request could name its own address.
+  Behind more than one proxy, use `TrustProxies`.
+- **The default throttle key is the address** (`rainier-middleware`):
+  `ThrottleRequests` keyed a request carrying a bearer token by the token,
+  unchecked, so a made-up token per request was a fresh allowance per
+  request. Key by the authenticated caller with `keyed_by`.
+- **`Min`, `Max`, `Size` and `Between` measure a `String` field's length**
+  (`rainier-validation`): text that parsed as a number was measured as one,
+  so `"1e9"` passed a twelve-character password minimum and a megabyte of
+  zeros passed `Max(255)`. A field not ruled `String` still reads a form's
+  `"18"` as eighteen. `Rule::check_among` takes the hint.
+- **Sender and reply addresses are validated** (`rainier-mail`):
+  `Message::validate` checked recipients only, and a `Reply-To` is written
+  into the raw message as given, so a contact form's reply address carrying a
+  line break added headers and replaced the body on SMTP, SES and Mailgun.
+  `Address::is_valid` also refuses `,`, `;`, `<`, `>`, `"` and control
+  characters, and `to_header` drops control characters.
+- **Lookout does not keep a body it could not read as text**
+  (`rainier-lookout`): a captured body that was JSON cut at the capture limit
+  or malformed, a multipart form, or XML was stored as raw text, secrets
+  included, because only parsed fields are redacted. It is now recorded as
+  `{"unread": true, "bytes": n}`. A form whose "field name" is longer than
+  128 bytes is treated the same way.
+- **A browser's call duration is bounded** (`rainier-lookout`): a RUM report
+  with a `duration` of centuries panicked the ingest route.
+- **Multipart requests are CRLF-delimited and their names escaped**
+  (`rainier-http-client`): `Http::multipart` wrote bare line feeds, with the
+  file part's `Content-Type` folded into its `Content-Disposition`, and put
+  field names and filenames inside the quotes as given, so an uploaded
+  filename with a quote and a line break could add fields.
+- **An unreadable expiry is expired** (`rainier-compat`): the league OAuth
+  store read a token whose `expires_at` did not parse as never expiring, and
+  a client whose `scopes` were not a JSON list as unrestricted. Only a NULL
+  means never and any; a non-ASCII `aaguid` no longer panics the passkey
+  reader.
+- **Password attempts are counted before the password is checked**
+  (`rainier-accounts`): login and the two-factor challenge looked at the
+  count, checked the answer, and added to the count after a wrong one, so
+  requests sent together were all under the limit. Each attempt is now
+  counted first, atomically, and given back by a right answer.
+  `POST /user/confirm-password` and `PUT /user/password` had no limit at all
+  and now share one per user, at the login limit.
+- **An unknown key id refetches the JWKS at most every thirty seconds**
+  (`rainier-framework`): `Jwks::verify` fetched the issuer's keys for every
+  token naming a key it did not hold, and the key id is the client's to
+  invent, so each such request was a request to the issuer.
+- **A failed MCP resource or prompt does not answer with the server's error**
+  (`rainier-mcp`): `resources/read` and `prompts/get` returned a server
+  error's message verbatim, where a tool has always hidden it.
+- **A token lifetime out of range is ignored** (`rainier-sso`): an
+  `expires_in` too large to add to the clock panicked the callback.
+
 ### Added
 
 - **A Redis client that recovers from a hung cluster node by itself**

@@ -214,7 +214,10 @@ crate's own.
   cache; after `max_login_attempts` within `login_decay` the address is locked
   out with `429` and an accurate `Retry-After` — even for the right password,
   which is the point. A success clears the count. Put `TrustProxies` in front
-  or every client shares the load balancer's address.
+  or every client shares the load balancer's address. An attempt is counted
+  before the password is checked, so attempts sent together are each one.
+  Confirming a password and changing one are limited the same way, per
+  signed-in user, as is the two-factor challenge.
 - **Fixation.** Logging in rotates the session id (the guard does this).
 - **Hash upgrades.** A hash written under weaker parameters is rehashed while
   the plaintext is in hand — the only moment it ever is.

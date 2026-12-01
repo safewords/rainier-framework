@@ -384,13 +384,16 @@ error re-rendering.
 
 #### What it counts against
 
-The default key is the bearer token if there is one and the client IP
-otherwise — which is why [`TrustProxies`](#trustproxies) matters, because
-without it configured correctly a client can forge the very thing the limiter
-counts.
+The default key is the client IP — which is why
+[`TrustProxies`](#trustproxies) matters, because without it configured
+correctly a client can forge the very thing the limiter counts. It is not the
+bearer token: the limiter runs before anything has checked the token, so a
+made-up token per request would be a fresh allowance per request. To count
+per caller, put a throttle after the guard and key it by the authenticated
+user with `keyed_by`.
 
-That default is the **wrong** key for a login form. There is no token yet, so
-every attempt counts against an address, and:
+That default is the **wrong** key for a login form.
+Every attempt counts against an address, and:
 
 - an attacker spraying one password across ten thousand accounts from a botnet
   never trips it;

@@ -295,6 +295,13 @@ location / {
 
 With that in place, and only then, set `trust_proxy`.
 
+`trust_proxy` believes the **last** address in `X-Forwarded-For`: the one your
+proxy saw connect and appended. Everything before it arrived in the request,
+so the client wrote it, and `$proxy_add_x_forwarded_for` passes it through.
+With a second proxy in front (a CDN, a load balancer), the last address is
+that proxy's; use [`TrustProxies`](middleware.md#trustproxies) instead, which
+is told which hops are yours and walks back past them.
+
 ## A container
 
 A container image is one way to ship the binary; the [Building](#building)

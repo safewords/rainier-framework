@@ -399,10 +399,17 @@ fn headers_only(
     parsed
 }
 
-/// The first address in `X-Forwarded-For` — the original client, with each
-/// proxy appending itself after it.
+/// The last address in `X-Forwarded-For`: the one the proxy in front of this
+/// process saw connect to it, and appended.
+///
+/// Everything before it arrived in the request, so the client wrote it. A
+/// proxy that appends (nginx's `$proxy_add_x_forwarded_for`) passes a
+/// client's own `X-Forwarded-For: 1.2.3.4` through as `1.2.3.4, <real>`, and
+/// believing the first entry would let every request name its own address.
+/// Behind more than one proxy, use `TrustProxies`, which is told which hops
+/// are yours and walks back past them.
 fn forwarded_for(request: &Request) -> Option<std::net::IpAddr> {
-    request.header("x-forwarded-for")?.split(',').next()?.trim().parse().ok()
+    request.header("x-forwarded-for")?.rsplit(',').next()?.trim().parse().ok()
 }
 
 /// Resolve when the process is asked to stop.
@@ -800,14 +807,16 @@ mod tests {
     }
 
     #[test]
-    fn forwarded_for_reads_the_original_client() {
+    fn forwarded_for_reads_what_the_proxy_appended_not_what_the_client_sent() {
         let request =
             Request::builder().header("x-forwarded-for", "203.0.113.7, 198.51.100.1").build();
 
         assert_eq!(
             forwarded_for(&request).map(|ip| ip.to_string()).as_deref(),
-            Some("203.0.113.7")
+            Some("198.51.100.1")
         );
+        let alone = Request::builder().header("x-forwarded-for", "203.0.113.7").build();
+        assert_eq!(forwarded_for(&alone).map(|ip| ip.to_string()).as_deref(), Some("203.0.113.7"));
         assert!(forwarded_for(&Request::builder().build()).is_none());
         assert!(
             forwarded_for(&Request::builder().header("x-forwarded-for", "junk").build()).is_none()

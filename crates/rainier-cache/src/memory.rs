@@ -1,6 +1,7 @@
 //! [`MemoryCache`] — a cache in this process's memory.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -21,7 +22,12 @@ use crate::cache::{decode_counter, encode_counter, Cache};
 /// limit` and the lock is not one.
 pub struct MemoryCache {
     entries: Mutex<HashMap<String, Entry>>,
+    /// The size at which the next write sweeps expired entries out.
+    sweep_at: AtomicUsize,
 }
+
+/// The smallest map a write bothers to sweep.
+const SWEEP_FLOOR: usize = 1024;
 
 #[derive(Debug, Clone)]
 struct Entry {
@@ -47,7 +53,7 @@ impl Default for MemoryCache {
 impl MemoryCache {
     /// An empty cache.
     pub fn new() -> Self {
-        Self { entries: Mutex::new(HashMap::new()) }
+        Self { entries: Mutex::new(HashMap::new()), sweep_at: AtomicUsize::new(SWEEP_FLOOR) }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Entry>> {
@@ -68,13 +74,26 @@ impl MemoryCache {
 
     /// Drop every expired entry. Returns how many.
     ///
-    /// Reads clean up the key they touch, but a key never read again would
-    /// otherwise sit there — so a long-lived process wants this on a timer.
+    /// Reads clean up the key they touch, and a write sweeps the map each
+    /// time it has doubled, so keys nobody reads again (a rate limit counted
+    /// per address, say) cannot grow it without bound. Call this to give the
+    /// memory back sooner.
     pub fn purge(&self) -> u64 {
         let mut entries = self.lock();
         let before = entries.len();
         entries.retain(|_, entry| entry.is_live());
         (before - entries.len()) as u64
+    }
+
+    /// Before a write: once the map has reached the mark, drop what has
+    /// expired and set the next mark at twice what is left. Amortised, so a
+    /// write stays constant-time, and expired keys stay a bounded share.
+    fn sweep(&self, entries: &mut HashMap<String, Entry>) {
+        if entries.len() < self.sweep_at.load(Ordering::Relaxed) {
+            return;
+        }
+        entries.retain(|_, entry| entry.is_live());
+        self.sweep_at.store((entries.len() * 2).max(SWEEP_FLOOR), Ordering::Relaxed);
     }
 
     fn expiry(ttl: Option<Duration>) -> Option<DateTime<Utc>> {
@@ -150,7 +169,9 @@ impl Cache for MemoryCache {
         ttl: Option<Duration>,
     ) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
-            self.lock().insert(
+            let mut entries = self.lock();
+            self.sweep(&mut entries);
+            entries.insert(
                 key.to_string(),
                 Entry { value: value.to_vec(), expires_at: Self::expiry(ttl) },
             );
@@ -205,6 +226,7 @@ impl Cache for MemoryCache {
             if entries.get(key).is_some_and(Entry::is_live) {
                 return Ok(false);
             }
+            self.sweep(&mut entries);
 
             entries.insert(
                 key.to_string(),
@@ -236,6 +258,7 @@ impl Cache for MemoryCache {
             // Under one lock, so two concurrent increments cannot both read the
             // same value and lose one of the two.
             let mut entries = self.lock();
+            self.sweep(&mut entries);
 
             let current = match entries.get(key) {
                 Some(entry) if entry.is_live() => decode_counter(&entry.value)?,
@@ -263,6 +286,22 @@ impl std::fmt::Debug for MemoryCache {
 mod tests {
     use super::*;
     use crate::cache::CacheExt;
+
+    #[tokio::test]
+    async fn keys_never_read_again_do_not_accumulate() {
+        let cache = MemoryCache::new();
+        for n in 0..SWEEP_FLOOR * 4 {
+            cache.put(&format!("k{n}"), b"v", Some(Duration::from_nanos(1))).await.unwrap();
+            cache.increment(&format!("c{n}"), 1).await.unwrap();
+        }
+        cache.put("kept", b"v", None).await.unwrap();
+
+        // The counters have no expiry and stay; the expired keys are swept
+        // as the map grows instead of sitting there until read.
+        assert!(cache.len() < SWEEP_FLOOR * 4 + SWEEP_FLOOR * 2 + 2, "{} held", cache.len());
+        assert_eq!(cache.get("kept").await.unwrap(), Some(b"v".to_vec()));
+        assert_eq!(cache.increment("c0", 1).await.unwrap(), 2);
+    }
 
     #[tokio::test]
     async fn a_value_round_trips() {

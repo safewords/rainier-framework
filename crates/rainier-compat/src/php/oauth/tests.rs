@@ -171,6 +171,20 @@ async fn datetimes_are_written_and_read_in_the_configured_timezone() {
     assert!(sql.contains("CAST($4 AS TIMESTAMP)") || sql.contains("CAST(? AS TIMESTAMP)"), "{sql}");
 }
 
+#[test]
+fn an_expiry_that_cannot_be_read_is_expired_and_only_a_null_is_never() {
+    let (store, _) = store(MemoryConnection::new(Dialect::MySql));
+    assert_eq!(store.expiry(None), DateTime::<Utc>::MAX_UTC);
+    assert_eq!(store.expiry(Some(String::new())), DateTime::<Utc>::MAX_UTC);
+    for unreadable in ["0000-00-00 00:00:00", "next tuesday"] {
+        assert!(store.expiry(Some(unreadable.into())) < Utc::now(), "{unreadable}");
+    }
+    assert_eq!(
+        store.expiry(Some("2026-10-21 12:00:00".into())),
+        Utc.with_ymd_and_hms(2026, 10, 21, 12, 0, 0).unwrap()
+    );
+}
+
 #[tokio::test]
 async fn revoking_is_a_claim_that_reports_whether_it_took() {
     let (store, connection) = store(MemoryConnection::new(Dialect::MySql).with_outcome(1, 0));

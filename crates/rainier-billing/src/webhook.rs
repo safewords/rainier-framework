@@ -104,7 +104,10 @@ impl WebhookVerifier {
             return Err(refused("the signature header has no v1 signature"));
         }
 
-        let matched = self.secrets.iter().any(|secret| {
+        // A blank secret is a deployment that set the variable to nothing,
+        // and anybody can sign with a key of no bytes: it matches nothing.
+        let secrets = self.secrets.iter().filter(|secret| !secret.trim().is_empty());
+        let matched = secrets.into_iter().any(|secret| {
             let expected = sign(secret, timestamp, payload);
             signatures.iter().any(|candidate| {
                 decode_hex(candidate)
@@ -518,6 +521,19 @@ mod tests {
 
     fn now() -> i64 {
         chrono::Utc::now().timestamp()
+    }
+
+    #[test]
+    fn a_blank_secret_verifies_nothing() {
+        let body = payload("evt_1", "customer.subscription.updated");
+        for blank in ["", "  "] {
+            let forged = sign_payload(blank, now(), &body);
+            assert!(WebhookVerifier::new(blank).verify(&body, &forged).is_err());
+            // Beside a real secret it is ignored, and the real one still works.
+            let both = WebhookVerifier::new(SECRET).with_secret(blank);
+            assert!(both.verify(&body, &forged).is_err());
+            assert!(both.verify(&body, &sign_payload(SECRET, now(), &body)).is_ok());
+        }
     }
 
     #[test]

@@ -61,7 +61,16 @@ pub struct Jwks {
     ttl: Duration,
     timeout: Duration,
     cache: RwLock<Option<(Value, Instant)>>,
+    /// When a token naming an unknown key last sent this to the issuer.
+    refetched: std::sync::Mutex<Option<Instant>>,
 }
+
+/// How often a token naming a key the cache does not hold may cause a fetch.
+///
+/// The key id is in the part of a token nobody has verified yet, so anyone
+/// can name one that does not exist. Without a floor each such request is a
+/// request to the issuer, and a wait of up to the timeout here.
+const REFETCH_FLOOR: Duration = Duration::from_secs(30);
 
 impl Jwks {
     /// A verifier for `issuer`, fetching its keys from `jwks_url`.
@@ -72,12 +81,14 @@ impl Jwks {
             ttl: DEFAULT_TTL,
             timeout: Duration::from_secs(10),
             cache: RwLock::new(None),
+            refetched: std::sync::Mutex::new(None),
         }
     }
 
     /// How long a fetched document is trusted before it is fetched again. This
     /// bounds how long a *removed* key keeps verifying; an *added* key is
-    /// picked up immediately on its first token regardless.
+    /// picked up on its first token regardless, within thirty seconds of the
+    /// last time an unknown key was looked for.
     pub fn with_ttl(mut self, ttl: Duration) -> Self {
         self.ttl = ttl;
         self
@@ -98,7 +109,8 @@ impl Jwks {
     ///
     /// Checks the signature against the issuer's published keys, that `iss`
     /// matches, that `aud` includes `audience`, and the time bounds. Re-fetches
-    /// the JWKS once if the token names a key the cache does not hold.
+    /// the JWKS once if the token names a key the cache does not hold, at
+    /// most once in thirty seconds across all tokens.
     ///
     /// `Err` is a `401`-class error for a token that does not verify, and a
     /// `500`-class one only if the JWKS could not be reached and nothing is
@@ -112,12 +124,23 @@ impl Jwks {
                 // The key is unknown, not wrong: re-fetch once and retry.
                 let unknown_key =
                     Jwt::kid_of(token).is_some_and(|kid| verifier.ring().find(&kid).is_none());
-                if !unknown_key {
+                if !unknown_key || !self.may_refetch() {
                     return Err(e);
                 }
                 self.verifier(audience, true).await?.verify::<C>(token)
             }
         }
+    }
+
+    /// Whether an unknown key may send this to the issuer now, claiming the
+    /// turn if so.
+    fn may_refetch(&self) -> bool {
+        let mut last = self.refetched.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if last.is_some_and(|at| at.elapsed() < REFETCH_FLOOR) {
+            return false;
+        }
+        *last = Some(Instant::now());
+        true
     }
 
     /// A `Jwt` bound to this issuer and the given audience, over the cached (or
@@ -200,6 +223,16 @@ mod tests {
 
     fn minted(aud: &str) -> Minted {
         Minted { iss: ISSUER.into(), sub: "7".into(), aud: aud.into(), exp: 9_999_999_999, nbf: 0 }
+    }
+
+    #[test]
+    fn an_unknown_key_sends_it_to_the_issuer_once_per_floor() {
+        let jwks = Jwks::new(ISSUER, "http://unused.test/jwks");
+        assert!(jwks.may_refetch());
+        // A second token naming a made-up key, moments later, does not.
+        assert!(!jwks.may_refetch());
+        *jwks.refetched.lock().unwrap() = Instant::now().checked_sub(REFETCH_FLOOR);
+        assert!(jwks.may_refetch());
     }
 
     /// The verification itself, without the fetch — a `Jwks` seeded with a

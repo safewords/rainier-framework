@@ -530,14 +530,15 @@ impl<U: AccountUser> Accounts<U> {
         let key = format!("{email}|{}", ip.map(|ip| ip.to_string()).unwrap_or_default());
         let limiter = self.limiter();
 
-        if let Some(hit) = limiter.peek(&key).await? {
-            if hit.count >= self.features.max_login_attempts {
-                self.announce(|| Lockout { email, ip, retry_after: hit.resets_in });
-                return Ok(too_many(
-                    "Too many login attempts. Please try again later.",
-                    hit.resets_in,
-                ));
-            }
+        // Counted before the password is looked at, in one atomic step, and
+        // given back by a right answer. Looking at the count first and adding
+        // to it after a wrong answer leaves a database read and a password
+        // hash between the two, and every request sent in that gap is under
+        // the limit.
+        let hit = limiter.hit(&key, self.features.login_decay).await?;
+        if hit.count > self.features.max_login_attempts {
+            self.announce(|| Lockout { email, ip, retry_after: hit.resets_in });
+            return Ok(too_many("Too many login attempts. Please try again later.", hit.resets_in));
         }
 
         let user = self.users.find_by_email(&email).await?;
@@ -553,7 +554,6 @@ impl<U: AccountUser> Accounts<U> {
         };
 
         let Some(user) = user.filter(|_| verified) else {
-            limiter.hit(&key, self.features.login_decay).await?;
             self.announce(|| Failed { email, ip });
             return Err(Error::validation(json!({
                 "email": ["These credentials do not match our records."],
@@ -789,11 +789,15 @@ impl<U: AccountUser> Accounts<U> {
         let Some(hash) = user.auth_password_hash() else {
             return Err(Error::bad_request("This account does not sign in with a password."));
         };
+        if let Some(refused) = self.password_guess(&user).await? {
+            return Ok(refused);
+        }
         if !self.hasher.verify(&password, hash) {
             return Err(Error::validation(json!({
                 "password": ["That password is not correct."],
             })));
         }
+        self.password_proven(&user).await?;
 
         ConfirmPassword::mark_confirmed(request)?;
         Ok(if request.expects_json() {
@@ -814,6 +818,9 @@ impl<U: AccountUser> Accounts<U> {
             &input,
         )?;
 
+        if let Some(refused) = self.password_guess(&user).await? {
+            return Ok(refused);
+        }
         let current_ok = user
             .auth_password_hash()
             .is_some_and(|hash| self.hasher.verify(&string(&input, "current_password"), hash));
@@ -822,6 +829,7 @@ impl<U: AccountUser> Accounts<U> {
                 "current_password": ["That password is not correct."],
             })));
         }
+        self.password_proven(&user).await?;
 
         let hash = self.hasher.hash(&string(&input, "password"))?;
         self.users.set_password_hash(&user, &hash).await?;
@@ -863,6 +871,25 @@ impl<U: AccountUser> Accounts<U> {
 
     pub(crate) fn limiter(&self) -> CacheRateLimiter {
         self.limiter_for("login-attempts:")
+    }
+
+    /// Count a signed-in user's attempt at their own password, and refuse it
+    /// past the login limit.
+    ///
+    /// Confirming a password and changing one both check the current one, and
+    /// unlimited they are where the holder of a stolen session, who is who a
+    /// password confirmation is there to stop, guesses it at leisure.
+    async fn password_guess(&self, user: &U) -> Result<Option<Response>> {
+        let limiter = self.limiter_for("password-attempts:");
+        let hit = limiter.hit(&user.auth_identifier(), self.features.login_decay).await?;
+        Ok((hit.count > self.features.max_login_attempts).then(|| {
+            too_many("Too many password attempts. Please try again later.", hit.resets_in)
+        }))
+    }
+
+    /// The password was right: give the attempts back.
+    async fn password_proven(&self, user: &U) -> Result<()> {
+        self.limiter_for("password-attempts:").clear(&user.auth_identifier()).await
     }
 
     pub(crate) fn limiter_for(&self, prefix: &str) -> CacheRateLimiter {
