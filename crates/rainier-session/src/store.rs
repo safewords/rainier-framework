@@ -30,6 +30,32 @@ pub trait SessionStore: Send + Sync + 'static {
     /// Remove a session.
     fn destroy<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<()>>;
 
+    /// Write the data of a session that is **still stored**, refreshing its
+    /// expiry. `false`, and nothing written, when it is no longer there.
+    ///
+    /// What a request does with a session it loaded and then changed. It must
+    /// not be [`write`](Self::write), which creates: a request that loaded
+    /// the session before a logout or a revocation destroyed it would put it
+    /// back, signed in, when it finished, and anyone holding the old cookie
+    /// could keep it alive by keeping one such request in flight.
+    ///
+    /// The default reads and then writes, which leaves that open only
+    /// between the two calls. A store that can update in place overrides it
+    /// to close it.
+    fn write_existing<'a>(
+        &'a self,
+        id: &'a str,
+        data: &'a SessionData,
+    ) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(async move {
+            if self.read(id).await?.is_none() {
+                return Ok(false);
+            }
+            self.write(id, data).await?;
+            Ok(true)
+        })
+    }
+
     /// Refresh the expiry of a session that is **still stored**, without
     /// writing its data — what a request that only read its session does
     /// at the end.
@@ -173,6 +199,25 @@ impl SessionStore for MemorySessionStore {
         })
     }
 
+    fn write_existing<'a>(
+        &'a self,
+        id: &'a str,
+        data: &'a SessionData,
+    ) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(async move {
+            // The check and the write under one lock.
+            let now = Utc::now();
+            let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+            match entries.get_mut(id).filter(|entry| entry.expires_at > now) {
+                Some(entry) => {
+                    *entry = Entry { data: data.clone(), expires_at: now + self.lifetime };
+                    Ok(true)
+                }
+                None => Ok(false),
+            }
+        })
+    }
+
     fn touch<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
             let now = Utc::now();
@@ -223,6 +268,18 @@ mod tests {
     #[tokio::test]
     async fn an_unknown_session_reads_as_none() {
         assert!(MemorySessionStore::default().read("nope").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn writing_an_existing_session_does_not_bring_a_destroyed_one_back() {
+        let store = MemorySessionStore::default();
+        store.write("abc", &data(1)).await.unwrap();
+        assert!(store.write_existing("abc", &data(2)).await.unwrap());
+        assert_eq!(store.read("abc").await.unwrap(), Some(data(2)));
+
+        store.destroy("abc").await.unwrap();
+        assert!(!store.write_existing("abc", &data(3)).await.unwrap());
+        assert_eq!(store.read("abc").await.unwrap(), None);
     }
 
     #[tokio::test]

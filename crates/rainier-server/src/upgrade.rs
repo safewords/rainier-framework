@@ -86,12 +86,22 @@ impl Default for Liveness {
 /// message still arrives whole: the buffer grows to fit it.
 pub const INITIAL_READ_BUFFER: usize = 4 * 1024;
 
-/// The transport settings every upgraded connection runs with.
+/// The largest message, and the largest frame, a client may send.
 ///
-/// Only the initial read buffer differs from tungstenite's defaults. The
-/// message and frame size limits are unchanged.
+/// tungstenite's own limits are 64 MiB a message and 16 MiB a frame, and it
+/// buffers a message whole before a handler sees it, so any client that
+/// could open a socket could have the server hold 64 MiB for it, per
+/// connection. A megabyte is far past what a socket carries (anything larger
+/// belongs in an upload), and a client that exceeds it is disconnected.
+pub const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
+
+/// The transport settings every upgraded connection runs with: a small
+/// initial read buffer, and [`MAX_MESSAGE_BYTES`] for a message and a frame.
 pub fn socket_config() -> WebSocketConfig {
-    WebSocketConfig::default().read_buffer_size(INITIAL_READ_BUFFER)
+    WebSocketConfig::default()
+        .read_buffer_size(INITIAL_READ_BUFFER)
+        .max_message_size(Some(MAX_MESSAGE_BYTES))
+        .max_frame_size(Some(MAX_MESSAGE_BYTES))
 }
 
 /// Whether this request is asking to become a WebSocket.
@@ -784,10 +794,11 @@ mod tests {
     fn upgraded_connections_reserve_a_small_read_buffer() {
         let config = socket_config();
         assert_eq!(config.read_buffer_size, INITIAL_READ_BUFFER);
+        // A client's message is bounded well under tungstenite's 64 MiB.
+        assert_eq!(config.max_message_size, Some(MAX_MESSAGE_BYTES));
+        assert_eq!(config.max_frame_size, Some(MAX_MESSAGE_BYTES));
         // Everything else stays at tungstenite's defaults.
         let defaults = WebSocketConfig::default();
-        assert_eq!(config.max_message_size, defaults.max_message_size);
-        assert_eq!(config.max_frame_size, defaults.max_frame_size);
         assert_eq!(config.write_buffer_size, defaults.write_buffer_size);
     }
 }

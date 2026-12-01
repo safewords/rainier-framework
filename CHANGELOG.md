@@ -12,6 +12,56 @@ the release as a whole and names the crate it landed in.
 
 ### Security
 
+- **"Open locally" means a request sent to a local name** (`rainier-mcp`,
+  `rainier-lookout`, `rainier-support`): in the local environment the MCP
+  server and the Lookout dashboard let everyone in, and a page on any
+  website can point its own hostname at `127.0.0.1` (DNS rebinding) and be
+  "everyone" on a developer's machine. Both now also require the `Host` to
+  be an IP address, `localhost`, a single-label name, or under `.localhost`,
+  `.test`, `.local`, `.internal`, `.lan` or `.home.arpa`
+  (`rainier_support::is_local_host`). Anything else goes through the gate.
+- **The local disk checks the whole path against its root**
+  (`rainier-filesystem`): the symlink guard compared only the parent
+  directory, and skipped the check when that could not be resolved. A link
+  already inside the root was followed out of it by a path whose parent did
+  not exist yet (`link/new/dir/file`), by a link in the last place, and by
+  `list` and `directories`, which did not check at all.
+- **S3 copy sources are percent-encoded** (`rainier-drivers`): S3 decodes
+  `x-amz-copy-source` and reads `?versionId=` from it, so a key holding `%`,
+  `+` or `?` copied a different object or version.
+- **A failed outgoing request's error names the URL without its query**
+  (`rainier-http-client`): `could not reach <url>` carried the query string
+  and userinfo, tokens included, into logs and the health document.
+- **A request's body has a minute to arrive** (`rainier-server`): a client
+  that declared a body and sent it a byte at a time held a connection, a task
+  and a buffer indefinitely. `ServerOptions::body_read_timeout`
+  (`server.body_read_timeout`, seconds, `0` for off) answers `408`.
+  `ServerOptions::header_read_timeout` (`server.header_read_timeout`) bounds
+  the headers too; it is off by default because it also closes idle
+  kept-alive connections and must be chosen against the proxy in front.
+- **A WebSocket message is at most 1 MiB** (`rainier-server`): the transport
+  kept tungstenite's 64 MiB message limit, buffered whole per connection for
+  any client that could open a socket.
+- **`same_origin` for sockets that authenticate by cookie**
+  (`rainier-websocket`): an upgrade does not pass through the middleware and
+  nothing checked `Origin`, so a handler authorising by session cookie
+  accepted a socket opened by another site's page. `authorize`'s
+  documentation said the request carried what the middleware had put in its
+  extensions; it does not, and now says so.
+- **A request that changed its session cannot undo a logout**
+  (`rainier-session`): a request that read a session, then saved it after
+  another request had logged it out or revoked it, wrote it back signed in,
+  so a stolen cookie outlived a logout while its holder kept a writing
+  request in flight. A session read from the store is saved with the new
+  `SessionStore::write_existing`, which updates one still stored and creates
+  nothing: under the lock in memory, one `UPDATE … WHERE id` in the
+  database, and in a cache a touch before the write, which narrows the gap
+  to one round trip. The default reads then writes; a store of your own
+  should override it.
+- **Cookie sessions can carry their own expiry** (`rainier-session`):
+  `CookieSessionStore::lasting(lifetime)` seals an expiry inside the cookie
+  and refuses it afterwards. Without it the only lifetime was the browser's
+  `Max-Age`, so a copied cookie was a session until the key changed.
 - **Loopback redirect URIs are matched on a parsed authority**
   (`rainier-oauth-server`): `http://127.0.0.1:1@other.example/callback` was
   taken for the loopback address on port 1, matched a client registered with

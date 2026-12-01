@@ -117,7 +117,13 @@ impl McpGate {
     /// How much of the server `request` may use in `environment` — `None`
     /// when it may not use it at all.
     pub async fn admit(&self, request: &Request, environment: &str) -> Option<Access> {
-        if self.open_locally && environment.eq_ignore_ascii_case("local") {
+        // Open locally, to a request sent to a local name. A page on any
+        // website can aim its own hostname at 127.0.0.1 and reach a
+        // developer's machine as that name; it does not get every tool.
+        if self.open_locally
+            && environment.eq_ignore_ascii_case("local")
+            && rainier_support::is_local_host(request.header("host"))
+        {
             return Some(Access::Full);
         }
         if let Some(given) = request.bearer_token() {

@@ -113,7 +113,9 @@ impl Command for ServeCommand {
         let options = ServerOptions::default()
             .bind_to(&host, port)?
             .max_body_bytes(max_body)
-            .trust_forwarded_for(config.get_or("server.trust_proxy", false));
+            .trust_forwarded_for(config.get_or("server.trust_proxy", false))
+            .body_read_timeout(seconds(config.get_or("server.body_read_timeout", 60u64)))
+            .header_read_timeout(seconds(config.get_or("server.header_read_timeout", 0u64)));
 
         let mut server = Server::from_arc(kernel).with_options(options);
 
@@ -899,6 +901,11 @@ pub fn console(name: impl Into<String>) -> rainier_console::Console {
         .fold(console, rainier_console::Console::register_arc);
 
     console
+}
+
+/// A configured number of seconds, where nought turns the limit off.
+fn seconds(seconds: u64) -> Option<std::time::Duration> {
+    (seconds > 0).then(|| std::time::Duration::from_secs(seconds))
 }
 
 #[cfg(test)]

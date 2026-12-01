@@ -336,7 +336,7 @@ impl S3Client {
             .copy_object()
             .bucket(&self.bucket)
             .key(to)
-            .copy_source(format!("{}/{from}", self.bucket))
+            .copy_source(copy_source(&self.bucket, from))
             .send()
             .await
         {
@@ -372,7 +372,7 @@ impl S3Client {
             .copy_object()
             .bucket(&self.bucket)
             .key(dest_key)
-            .copy_source(format!("{source_bucket}/{source_key}"))
+            .copy_source(copy_source(source_bucket, source_key))
             .send()
             .await
         {
@@ -412,8 +412,38 @@ where
     }
 }
 
+/// An `x-amz-copy-source` value: the bucket and the key, the key
+/// percent-encoded apart from its `/`.
+///
+/// S3 URL-decodes the header and reads `?versionId=` from it, so a key sent
+/// as it is names a different object whenever it holds a `%`, a `+` or a
+/// `?`: `a%2Fb` would copy `a/b`, and `a?versionId=…` an old version of `a`.
+fn copy_source(bucket: &str, key: &str) -> String {
+    let mut source = String::with_capacity(bucket.len() + key.len() + 1);
+    source.push_str(bucket);
+    source.push('/');
+    for byte in key.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'/' => {
+                source.push(byte as char);
+            }
+            _ => source.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    source
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_copy_source_names_the_key_it_was_given() {
+        use super::copy_source;
+        assert_eq!(copy_source("media", "uploads/a b.png"), "media/uploads/a%20b.png");
+        // Sent bare, S3 would decode these into another object or version.
+        assert_eq!(copy_source("media", "a%2Fb"), "media/a%252Fb");
+        assert_eq!(copy_source("media", "a?versionId=1"), "media/a%3FversionId%3D1");
+        assert_eq!(copy_source("media", "a+b"), "media/a%2Bb");
+    }
 
     /// A presigned PUT, against real storage.
     ///

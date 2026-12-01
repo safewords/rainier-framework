@@ -55,22 +55,39 @@ impl LocalFilesystem {
         let normalised = normalise_path(path)?;
         let joined = self.root.join(&normalised);
 
-        // The second guard. `normalise_path` already refuses `..`, but a symlink
-        // inside the root can point outside it, and on Windows a name like
-        // `C:foo` or a device name (`CON`, `NUL`) can escape a naive join.
-        // Comparing the canonical parent is what actually holds.
-        let parent = joined.parent().unwrap_or(&self.root);
-        if let (Ok(canonical_root), Ok(canonical_parent)) =
-            (std::fs::canonicalize(&self.root), std::fs::canonicalize(parent))
-        {
-            if !canonical_parent.starts_with(&canonical_root) {
-                return Err(Error::bad_request(
-                    "that storage path resolves outside the filesystem root",
-                ));
+        self.contained(&joined)?;
+        Ok(joined)
+    }
+
+    /// The second guard. `normalise_path` already refuses `..`, but a symlink
+    /// inside the root can point outside it, and on Windows a name like
+    /// `C:foo` or a device name (`CON`, `NUL`) can escape a naive join.
+    ///
+    /// What is compared is the canonical form of the deepest part of the
+    /// path that exists: the file itself when it is there, so a link in the
+    /// last place is followed too, and otherwise the nearest directory above
+    /// it, so a path whose parent has yet to be created is still checked
+    /// where it leaves what exists. A part that exists and cannot be
+    /// resolved is refused, not waved through.
+    fn contained(&self, joined: &Path) -> Result<()> {
+        let outside =
+            || Error::bad_request("that storage path resolves outside the filesystem root");
+        // A root that is not there yet has nothing in it to link anywhere.
+        let Ok(canonical_root) = std::fs::canonicalize(&self.root) else { return Ok(()) };
+
+        let mut existing = joined;
+        while std::fs::symlink_metadata(existing).is_err() {
+            match existing.parent() {
+                Some(parent) if parent.starts_with(&self.root) => existing = parent,
+                _ => return Ok(()),
             }
         }
-
-        Ok(joined)
+        let canonical = std::fs::canonicalize(existing).map_err(|_| outside())?;
+        if canonical.starts_with(&canonical_root) {
+            Ok(())
+        } else {
+            Err(outside())
+        }
     }
 
     async fn read_metadata(&self, path: &str, resolved: &Path) -> Result<Option<Metadata>> {
@@ -238,6 +255,7 @@ impl Filesystem for LocalFilesystem {
             let normalised = normalise_prefix(prefix)?;
             let directory =
                 if normalised.is_empty() { self.root.clone() } else { self.root.join(&normalised) };
+            self.contained(&directory)?;
 
             let mut entries = match tokio::fs::read_dir(&directory).await {
                 Ok(entries) => entries,
@@ -290,6 +308,7 @@ impl Filesystem for LocalFilesystem {
             let normalised = normalise_prefix(prefix)?;
             let directory =
                 if normalised.is_empty() { self.root.clone() } else { self.root.join(&normalised) };
+            self.contained(&directory)?;
 
             let mut entries = match tokio::fs::read_dir(&directory).await {
                 Ok(entries) => entries,
@@ -426,6 +445,32 @@ mod tests {
 
         fs.put_string("deeply/nested/path/file.txt", "x").await.unwrap();
         assert!(fs.exists("deeply/nested/path/file.txt").await.unwrap());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_link_inside_the_root_does_not_lead_out_of_it() {
+        let temp = Temp::new("symlink");
+        let outside = Temp::new("symlink-outside");
+        let fs = temp.filesystem();
+        fs.put_string("inside.txt", "x").await.unwrap();
+        std::fs::create_dir_all(&outside.0).unwrap();
+        std::fs::write(outside.0.join("secret.txt"), "secret").unwrap();
+        std::os::unix::fs::symlink(&outside.0, temp.0.join("link")).unwrap();
+        std::os::unix::fs::symlink(outside.0.join("secret.txt"), temp.0.join("file-link")).unwrap();
+
+        // Through a linked directory, a linked file, and a path below the
+        // link whose parent does not exist yet.
+        assert!(fs.get("link/secret.txt").await.is_err());
+        assert!(fs.get("file-link").await.is_err());
+        assert!(fs.put_string("link/new/dir/planted.txt", "x").await.is_err());
+        assert!(!outside.0.join("new").exists(), "nothing was created outside");
+        assert!(fs.list("link").await.is_err());
+        assert!(fs.directories("link").await.is_err());
+
+        // A link that stays inside is fine.
+        std::os::unix::fs::symlink(temp.0.join("inside.txt"), temp.0.join("alias")).unwrap();
+        assert_eq!(fs.get_string("alias").await.unwrap().as_deref(), Some("x"));
     }
 
     #[tokio::test]

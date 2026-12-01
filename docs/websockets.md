@@ -163,8 +163,24 @@ fn authorize(&self, request: &Request) -> bool {
 ```
 
 Runs **before the handshake**, with the HTTP request that asked to upgrade — so
-it has the headers, the cookies, and whatever middleware put in the extensions.
-Returning `false` answers `403` and no socket is created.
+it has the headers and the cookies. It has **not** been through the
+middleware: an upgrade is answered before the kernel, so there is no session,
+guard or throttle on it. Returning `false` answers `403` and no socket is
+created.
+
+A handler that knows the caller by a **cookie** must also check the page's
+origin. A browser sends the cookie with a socket opened by any page, so
+without the check another site's page can open this visitor's socket and read
+their stream:
+
+```rust
+fn authorize(&self, request: &Request) -> bool {
+    rainier::websocket::same_origin(request) && self.signed_in(request)
+}
+```
+
+`same_origin` is true when `Origin` names this host, and when there is no
+`Origin` at all (not a browser, so no cookies to borrow).
 
 The default allows everyone, which is right for a public feed and wrong for
 anything else. **A socket is a route.** It needs the same thought about who may
@@ -236,9 +252,10 @@ connected as far as it is concerned. Deciding that a client which has sent no
 message for five minutes should be disconnected is application policy, and
 `socket.close()` is how you express it.
 
-**No message size limit of its own.** The HTTP body limit does not apply to
-frames — the body was never read. Add the check in `on_message`, where you know
-what a reasonable message is for that endpoint.
+**A message is at most 1 MiB.** The HTTP body limit does not apply to frames
+(the body was never read), so the transport has its own: a client that sends
+a larger message or frame is disconnected. Add a tighter check in
+`on_message`, where you know what a reasonable message is for that endpoint.
 
 **No per-socket middleware.** `authorize` sees the request, which covers
 authentication; anything more is a function you call at the top of

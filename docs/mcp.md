@@ -155,8 +155,15 @@ cookie either.
 A request with an `Origin` header — one a browser sent — is refused with
 `403` unless the origin is the server's own host or is listed in
 `MCP_ALLOWED_ORIGINS`: that is the protocol's defence against a web page
-reaching a local server by rebinding a name. Clients that are not browsers
+reaching a local server from another site. Clients that are not browsers
 send no `Origin`.
+
+A page that *rebinds* its own name to `127.0.0.1` is its own host as far as
+`Origin` goes, so in the local environment, where no token is asked for, the
+server is open only to a request whose `Host` is a local name: an IP address,
+`localhost`, a single-label name, or a name under `.localhost`, `.test`,
+`.local`, `.internal`, `.lan` or `.home.arpa`. Under any other name a token
+is required, as it is in production.
 
 Treat a token as you would a database password: with Lookout on, it reads
 everything Lookout recorded.

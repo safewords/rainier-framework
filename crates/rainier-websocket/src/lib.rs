@@ -90,6 +90,6 @@ pub mod message;
 pub mod socket;
 
 pub use events::{WebSocketConnected, WebSocketMessageHandled};
-pub use handler::{Matched, Rooms, WebSocketHandler, WebSocketRoutes};
+pub use handler::{same_origin, Matched, Rooms, WebSocketHandler, WebSocketRoutes};
 pub use message::Message;
 pub use socket::{instance_id, is_disconnect, socket_from_identity, Outbound, Socket, SocketId};

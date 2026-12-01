@@ -481,6 +481,24 @@ impl SessionStore for ForeignSessionStore {
         })
     }
 
+    fn write_existing<'a>(
+        &'a self,
+        id: &'a str,
+        data: &'a SessionData,
+    ) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(async move {
+            match Self::foreign(id) {
+                // Read from the PHP side: its first write here is what
+                // creates the migrated session.
+                Some(php_id) => {
+                    self.inner.write(&self.derived_id(php_id), data).await?;
+                    Ok(true)
+                }
+                None => self.inner.write_existing(id, data).await,
+            }
+        })
+    }
+
     fn destroy<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
             match Self::foreign(id) {
