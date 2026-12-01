@@ -204,6 +204,14 @@ impl Http {
     }
 }
 
+/// A field name or filename as it goes inside the quotes of a
+/// `Content-Disposition`: `"`, CR and LF percent-encoded, as browsers do. A
+/// filename is often the one a user uploaded, and left as it was, a quote and
+/// a line break in it would end the header and begin a part of their own.
+fn quoted(value: &str) -> String {
+    value.replace('"', "%22").replace('\r', "%0D").replace('\n', "%0A")
+}
+
 /// One field of a `multipart/form-data` body.
 #[derive(Debug, Clone)]
 pub struct MultipartField {
@@ -333,47 +341,22 @@ impl PendingRequest {
         let mut body: Vec<u8> = Vec::new();
 
         for part in parts {
-            body.extend_from_slice(
-                format!(
-                    "--{boundary}
-"
-                )
-                .as_bytes(),
-            );
-            match &part.filename {
-                Some(filename) => body.extend_from_slice(
-                    format!(
-                        "Content-Disposition: form-data; name=\"{}\"; filename=\"{}\"
-                         Content-Type: application/octet-stream
-
-",
-                        part.name, filename
-                    )
-                    .as_bytes(),
+            let name = quoted(&part.name);
+            let head = match &part.filename {
+                Some(filename) => format!(
+                    "--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"; \
+                     filename=\"{}\"\r\nContent-Type: application/octet-stream\r\n\r\n",
+                    quoted(filename)
                 ),
-                None => body.extend_from_slice(
-                    format!(
-                        "Content-Disposition: form-data; name=\"{}\"
-
-",
-                        part.name
-                    )
-                    .as_bytes(),
+                None => format!(
+                    "--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n"
                 ),
-            }
+            };
+            body.extend_from_slice(head.as_bytes());
             body.extend_from_slice(&part.value);
-            body.extend_from_slice(
-                b"
-",
-            );
+            body.extend_from_slice(b"\r\n");
         }
-        body.extend_from_slice(
-            format!(
-                "--{boundary}--
-"
-            )
-            .as_bytes(),
-        );
+        body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
 
         self.body = Some(body);
         self.header("content-type", format!("multipart/form-data; boundary={boundary}"))
@@ -568,6 +551,24 @@ mod tests {
 
         assert!(body.contains(r#"name="key""#), "{body}");
         assert_eq!(body.matches("filename=").count(), 1, "{body}");
+    }
+
+    #[test]
+    fn a_filename_cannot_end_its_header_or_start_a_part() {
+        let body = body_of(Http::post("https://example.test").multipart(&[
+            MultipartField::text("key", "uploads/abc"),
+            MultipartField::file(
+                "file",
+                "a\"\r\n\r\nx\r\n------rainier-boundary-0000000000\r\nContent-Disposition: form-data; name=\"key\"\r\n\r\nelsewhere",
+                b"x".to_vec(),
+            ),
+        ]));
+
+        // Two parts were asked for and two are there, each line CRLF-ended.
+        assert_eq!(body.matches("\r\nContent-Disposition: form-data").count(), 2, "{body}");
+        assert_eq!(body.matches("--\r\n").count(), 1, "{body}");
+        assert!(body.contains("filename=\"a%22%0D%0A"), "{body}");
+        assert!(body.contains("\r\nContent-Type: application/octet-stream\r\n\r\nx\r\n"), "{body}");
     }
 
     #[test]

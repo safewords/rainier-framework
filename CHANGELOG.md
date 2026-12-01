@@ -62,6 +62,30 @@ the release as a whole and names the crate it landed in.
   so `"1e9"` passed a twelve-character password minimum and a megabyte of
   zeros passed `Max(255)`. A field not ruled `String` still reads a form's
   `"18"` as eighteen. `Rule::check_among` takes the hint.
+- **Sender and reply addresses are validated** (`rainier-mail`):
+  `Message::validate` checked recipients only, and a `Reply-To` is written
+  into the raw message as given, so a contact form's reply address carrying a
+  line break added headers and replaced the body on SMTP, SES and Mailgun.
+  `Address::is_valid` also refuses `,`, `;`, `<`, `>`, `"` and control
+  characters, and `to_header` drops control characters.
+- **Lookout does not keep a body it could not read as text**
+  (`rainier-lookout`): a captured body that was JSON cut at the capture limit
+  or malformed, a multipart form, or XML was stored as raw text, secrets
+  included, because only parsed fields are redacted. It is now recorded as
+  `{"unread": true, "bytes": n}`. A form whose "field name" is longer than
+  128 bytes is treated the same way.
+- **A browser's call duration is bounded** (`rainier-lookout`): a RUM report
+  with a `duration` of centuries panicked the ingest route.
+- **Multipart requests are CRLF-delimited and their names escaped**
+  (`rainier-http-client`): `Http::multipart` wrote bare line feeds, with the
+  file part's `Content-Type` folded into its `Content-Disposition`, and put
+  field names and filenames inside the quotes as given, so an uploaded
+  filename with a quote and a line break could add fields.
+- **An unreadable expiry is expired** (`rainier-compat`): the league OAuth
+  store read a token whose `expires_at` did not parse as never expiring, and
+  a client whose `scopes` were not a JSON list as unrestricted. Only a NULL
+  means never and any; a non-ASCII `aaguid` no longer panics the passkey
+  reader.
 - **A token lifetime out of range is ignored** (`rainier-sso`): an
   `expires_in` too large to add to the clock panicked the callback.
 

@@ -415,6 +415,9 @@ fn bounded_map(map: &Map<String, Value>, depth: usize) -> Map<String, Value> {
         .collect()
 }
 
+/// The longest a browser may say one call took: a day.
+const MAX_CALL_MS: f64 = 86_400_000.0;
+
 fn number(map: &Map<String, Value>, key: &str) -> Option<f64> {
     map.get(key).and_then(Value::as_f64).filter(|f| f.is_finite() && *f >= 0.0)
 }
@@ -458,7 +461,9 @@ pub(crate) fn batches(
             }
             let token = call.get("token").and_then(Value::as_str)?;
             let trace_id = verify(&rum.secret, token)?;
-            let total_ms = number(call, "duration").unwrap_or(0.0);
+            // The browser's number. Bounded, because it is subtracted from
+            // the clock below and one past the calendar's range panics.
+            let total_ms = number(call, "duration").unwrap_or(0.0).min(MAX_CALL_MS);
             let url = call
                 .get("url")
                 .and_then(Value::as_str)

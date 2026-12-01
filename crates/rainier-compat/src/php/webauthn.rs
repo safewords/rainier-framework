@@ -149,7 +149,7 @@ pub fn update_credential(original: &str, credential: &PasskeyCredential) -> Resu
 /// `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx` to sixteen bytes.
 fn parse_uuid(text: &str) -> Result<[u8; 16]> {
     let hex: String = text.chars().filter(|c| *c != '-').collect();
-    if hex.len() != 32 {
+    if hex.len() != 32 || !hex.is_ascii() {
         return Err(invalid("`aaguid` is not a UUID"));
     }
     let mut bytes = [0u8; 16];

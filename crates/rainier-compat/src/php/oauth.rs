@@ -218,6 +218,16 @@ impl LeagueOAuthStore {
         self.timezone.from_local_datetime(&naive).single().map(|dt| dt.with_timezone(&Utc))
     }
 
+    /// When a token expires. A NULL is the PHP side's "never"; a value that
+    /// is there and cannot be read (`0000-00-00 00:00:00`, another format) is
+    /// not a token that lasts forever, so it reads as already expired.
+    fn expiry(&self, raw: Option<String>) -> DateTime<Utc> {
+        match raw.filter(|text| !text.trim().is_empty()) {
+            None => DateTime::<Utc>::MAX_UTC,
+            Some(text) => self.parse(&text).unwrap_or(DateTime::<Utc>::UNIX_EPOCH),
+        }
+    }
+
     fn token_columns(&self) -> String {
         [
             self.text("id"),
@@ -256,9 +266,7 @@ impl LeagueOAuthStore {
             created_at: text(row, "created_at").and_then(|t| self.parse(&t)).unwrap_or_default(),
             // A token with no expiry never expires, which is how the PHP side
             // reads a NULL too.
-            expires_at: text(row, "expires_at")
-                .and_then(|t| self.parse(&t))
-                .unwrap_or(DateTime::<Utc>::MAX_UTC),
+            expires_at: self.expiry(text(row, "expires_at")),
         }
     }
 
@@ -432,9 +440,7 @@ impl OAuthStore for LeagueOAuthStore {
             id: text(row, "id").unwrap_or_default(),
             access_token_id: text(row, "access_token_id").unwrap_or_default(),
             revoked: boolean(row, "revoked"),
-            expires_at: text(row, "expires_at")
-                .and_then(|t| self.parse(&t))
-                .unwrap_or(DateTime::<Utc>::MAX_UTC),
+            expires_at: self.expiry(text(row, "expires_at")),
         }))
     }
 
@@ -646,9 +652,11 @@ pub fn client_from_row(row: &OwnedRow) -> Client {
         secret_hash,
         redirect_uris,
         grant_types,
+        // No value is "any scope". A value that is there and is not a list
+        // of names restricts the client to none, not to everything.
         scopes: text(row, "scopes")
-            .filter(|s| !s.is_empty())
-            .and_then(|json| serde_json::from_str::<Vec<String>>(&json).ok()),
+            .filter(|s| !s.is_empty() && s.trim() != "null")
+            .map(|json| serde_json::from_str::<Vec<String>>(&json).unwrap_or_default()),
         provider: text(row, "provider").filter(|s| !s.is_empty()),
         owner_id,
         revoked: boolean(row, "revoked"),

@@ -33,9 +33,16 @@ impl Address {
     /// than one that arrives with an extra `Bcc:`.
     pub fn to_header(&self) -> String {
         match &self.name {
-            Some(name) if is_safe_display_name(name) => format!("{name} <{}>", self.email),
-            _ => self.email.clone(),
+            Some(name) if is_safe_display_name(name) => format!("{name} <{}>", self.address()),
+            _ => self.address(),
         }
+    }
+
+    /// The address with anything that could end a header line removed.
+    /// [`Message::validate`] refuses such an address before it is sent; this
+    /// is for a caller that renders one without validating.
+    fn address(&self) -> String {
+        self.email.chars().filter(|c| !c.is_control()).collect()
     }
 
     /// Whether this looks like a deliverable address.
@@ -47,7 +54,11 @@ impl Address {
             && domain.contains('.')
             && !domain.starts_with('.')
             && !domain.ends_with('.')
-            && !self.email.chars().any(|c| c.is_whitespace() || c == '\r' || c == '\n')
+            // One address: no line breaks, and none of the characters that
+            // start a second one or a display name in a header.
+            && !self.email.chars().any(|c| {
+                c.is_whitespace() || c.is_control() || matches!(c, ',' | ';' | '<' | '>' | '"')
+            })
     }
 }
 
@@ -312,7 +323,11 @@ impl Message {
                 "the message has no sender — set one on the mailable or in `mail.from`",
             ));
         }
-        for address in self.envelope.recipients() {
+        // The sender and the reply addresses as well as the recipients: a
+        // contact form's reply-to is whatever the visitor typed, and it is
+        // written into the headers like the rest.
+        let written = self.envelope.from.iter().chain(&self.envelope.reply_to);
+        for address in self.envelope.recipients().into_iter().chain(written) {
             if !address.is_valid() {
                 return Err(Error::internal(format!(
                     "`{}` is not a deliverable address",
@@ -364,6 +379,25 @@ mod tests {
             Address::named("ada@example.com", "Ada Lovelace").to_header(),
             "Ada Lovelace <ada@example.com>"
         );
+    }
+
+    #[test]
+    fn a_reply_address_that_carries_a_header_is_refused() {
+        let hostile = "x@y.zz\r\nContent-Type: text/html\r\n\r\n<b>hi</b>";
+        assert!(!Address::new(hostile).is_valid());
+        assert!(!Address::new(hostile).to_header().contains('\n'));
+        // One address per field, too.
+        assert!(!Address::new("a@b.co,c@d.eo").is_valid());
+        assert!(!Address::new("a@b.co>").is_valid());
+        assert!(Address::new("ada+tag@mail.example.com").is_valid());
+
+        let message = |reply: &str, from: &str| {
+            let envelope = Envelope::new("Hello").to("ada@example.com").from(from).reply_to(reply);
+            Message { text: Some("hello".into()), ..Message::new(envelope) }
+        };
+        assert!(message("support@example.com", "app@example.com").validate().is_ok());
+        assert!(message(hostile, "app@example.com").validate().is_err());
+        assert!(message("support@example.com", hostile).validate().is_err());
     }
 
     #[test]
