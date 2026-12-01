@@ -97,6 +97,9 @@ the release as a whole and names the crate it landed in.
   (`rainier-framework`): `Jwks::verify` fetched the issuer's keys for every
   token naming a key it did not hold, and the key id is the client's to
   invent, so each such request was a request to the issuer.
+- **A failed MCP resource or prompt does not answer with the server's error**
+  (`rainier-mcp`): `resources/read` and `prompts/get` returned a server
+  error's message verbatim, where a tool has always hidden it.
 - **A token lifetime out of range is ignored** (`rainier-sso`): an
   `expires_in` too large to add to the clock panicked the callback.
 

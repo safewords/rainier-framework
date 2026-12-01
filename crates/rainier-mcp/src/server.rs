@@ -216,6 +216,17 @@ impl ToolResult {
     }
 }
 
+/// What a client is told when a resource or a prompt fails: the message of
+/// an error that is the caller's, and for one that is the server's (a SQL
+/// error, a path, an upstream's answer) only that it failed, as a tool does.
+fn hidden(what: &str, name: &str, error: &Error) -> String {
+    if error.kind().is_server_error() {
+        tracing::error!(target: "rainier_mcp", what, name, error = %error.message(), "mcp: a read failed");
+        return format!("The {what} failed. The server's log has the reason.");
+    }
+    error.message().to_string()
+}
+
 type ToolHandler = Arc<dyn Fn(Call) -> BoxFuture<'static, Result<ToolResult>> + Send + Sync>;
 
 /// Hints about what a tool does, for the client deciding whether to ask
@@ -848,7 +859,7 @@ impl McpServer {
                 arguments.insert("uri".into(), json!(uri));
                 let text = (resource.reader)(call(arguments, request))
                     .await
-                    .map_err(|e| (codes::INTERNAL_ERROR, e.message().to_string()))?;
+                    .map_err(|e| (codes::INTERNAL_ERROR, hidden("resource", uri, &e)))?;
                 Ok(json!({
                     "contents": [{ "uri": uri, "mimeType": resource.mime_type, "text": text }],
                 }))
@@ -868,7 +879,7 @@ impl McpServer {
                     } else {
                         codes::INVALID_PARAMS
                     };
-                    (code, e.message().to_string())
+                    (code, hidden("prompt", name, &e))
                 })?;
                 Ok(json!({
                     "description": prompt.description,
