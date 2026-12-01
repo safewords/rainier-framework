@@ -392,6 +392,22 @@ made-up token per request would be a fresh allowance per request. To count
 per caller, put a throttle after the guard and key it by the authenticated
 user with `keyed_by`.
 
+Or, where the limiter has to run first, give each token its own allowance
+under a ceiling per address:
+
+```rust
+// Sixty a minute per signed-in caller; three thousand per address.
+ThrottleRequests::per_minute(60).per_bearer_token(50)
+```
+
+A request with a bearer token is counted against the token, at the limit, and
+against its address, at fifty times the limit, and refused when either is
+spent. Callers who share an address (a household, a carrier's NAT, a VPN's
+exit) each keep their own sixty, and a client inventing a token per request
+has fifty allowances, not one per request. The token is counted under its
+SHA-256, so it is in no cache key or log line. Choose the ceiling for the
+largest group of real callers behind one address.
+
 That default is the **wrong** key for a login form.
 Every attempt counts against an address, and:
 

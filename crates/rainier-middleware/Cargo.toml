@@ -21,6 +21,8 @@ serde_json = { workspace = true }
 # wasm target. Nothing here needs a socket.
 tokio = { version = "1", default-features = false, features = ["time"] }
 tracing = { workspace = true }
+# A bearer token is counted under its digest, never under itself.
+sha2 = { workspace = true }
 
 # Failures this crate works around are reported on the event bus. Not on wasm:
 # `rainier-events` takes the workspace's tokio, whose `net` feature pulls in

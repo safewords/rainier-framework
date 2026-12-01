@@ -434,6 +434,10 @@ pub struct ThrottleRequests {
     /// How a request becomes a key. `None` is the default token-or-address
     /// rule.
     key_by: Option<KeyFn>,
+    /// Count a request carrying a bearer token against the token, under a
+    /// ceiling per address of this many times the limit. See
+    /// [`per_bearer_token`](Self::per_bearer_token).
+    per_bearer: Option<u32>,
     store: Arc<dyn RateLimitStore>,
 }
 
@@ -452,6 +456,7 @@ impl ThrottleRequests {
             window,
             name: None,
             key_by: None,
+            per_bearer: None,
             store: Arc::new(MemoryRateLimitStore::new()),
         }
     }
@@ -512,6 +517,35 @@ impl ThrottleRequests {
         self
     }
 
+    /// Give each bearer token its own allowance, under a ceiling per address.
+    ///
+    /// For an API whose callers each send a token and many of whom share an
+    /// address: a household, an office, a carrier's NAT, a VPN's exit. Counted
+    /// by address alone they would share one allowance between them.
+    ///
+    /// A request with a bearer token is counted twice: against the token, at
+    /// the limit, and against its address, at `address_ceiling` times the
+    /// limit. It is refused when either is spent. The second count is what
+    /// makes the first safe: the limiter runs before anything has checked the
+    /// token, so a client inventing one per request would otherwise have an
+    /// allowance per request. It has `address_ceiling` allowances, and no
+    /// more. A request with no token is counted against its address at the
+    /// limit, as without this.
+    ///
+    /// ```ignore
+    /// // Sixty a minute per signed-in caller; three thousand per address.
+    /// ThrottleRequests::per_minute(60).per_bearer_token(50)
+    /// ```
+    ///
+    /// Choose the ceiling for the largest group of real callers behind one
+    /// address. It has no effect on a limiter with [`keyed_by`](Self::keyed_by),
+    /// which has said what to count.
+    #[must_use = "this returns a configured throttle rather than configuring in place"]
+    pub fn per_bearer_token(mut self, address_ceiling: u32) -> Self {
+        self.per_bearer = Some(address_ceiling.max(1));
+        self
+    }
+
     /// Whether the counters behind this limiter are shared between instances.
     ///
     /// `false` means a limit of `n` is really `n × replicas`.
@@ -544,10 +578,45 @@ impl ThrottleRequests {
             },
         };
 
-        Some(match &self.name {
+        Some(self.namespaced(&key))
+    }
+
+    fn namespaced(&self, key: &str) -> String {
+        match &self.name {
             Some(name) => format!("throttle:{name}:{key}"),
             None => format!("throttle:{key}"),
-        })
+        }
+    }
+
+    /// What a request is counted against, each with its limit; the last is
+    /// the one the response's `x-ratelimit-*` headers describe. `None` when
+    /// it is not counted at all.
+    fn counts(&self, request: &Request) -> Option<Vec<(String, u32)>> {
+        let token = match (self.per_bearer, &self.key_by) {
+            (Some(ceiling), None) => request
+                .bearer_token()
+                .filter(|token| !token.is_empty())
+                .map(|token| (token, ceiling)),
+            _ => None,
+        };
+        let Some((token, ceiling)) = token else {
+            return Some(vec![(self.key(request)?, self.max_attempts)]);
+        };
+
+        let address = match request.ip() {
+            Some(ip) => format!("ip:{ip}:bearers"),
+            None => "anonymous:bearers".to_string(),
+        };
+        // The digest, not the token: a counter's key is written to a cache
+        // and to logs, and a bearer token is a credential.
+        use sha2::Digest as _;
+        let digest: String =
+            sha2::Sha256::digest(token.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+
+        Some(vec![
+            (self.namespaced(&address), self.max_attempts.saturating_mul(ceiling)),
+            (self.namespaced(&format!("token:{digest}")), self.max_attempts),
+        ])
     }
 }
 
@@ -558,7 +627,14 @@ impl std::fmt::Debug for ThrottleRequests {
             .field("window", &self.window)
             .field("name", &self.name)
             .field("store", &self.store.name())
-            .field("keyed", &if self.key_by.is_some() { "custom" } else { "ip" })
+            .field(
+                "keyed",
+                &match (&self.key_by, self.per_bearer) {
+                    (Some(_), _) => "custom",
+                    (None, Some(_)) => "bearer-under-ip",
+                    (None, None) => "ip",
+                },
+            )
             .finish()
     }
 }
@@ -566,52 +642,56 @@ impl std::fmt::Debug for ThrottleRequests {
 #[async_trait::async_trait]
 impl Middleware for ThrottleRequests {
     async fn handle(&self, request: Request, next: Next) -> Response {
-        let Some(key) = self.key(&request) else {
+        let Some(counts) = self.counts(&request) else {
             // Nothing to count against. Not this middleware's problem to
             // report — a login with no email in it is a validation failure,
             // and answering `429` here would say something untrue.
             return next.run(request).await;
         };
 
-        let hit = match self.store.hit(&key, self.window).await {
-            Ok(hit) => hit,
-            // The counter is unreachable. Fail **open**: a Redis outage that
-            // turned every request into a 429 would be a much larger incident
-            // than the one the limiter exists to prevent, and it would take the
-            // login page down with it.
-            Err(e) => {
-                tracing::error!(
-                    error = %e.message(),
-                    limiter = self.name.as_deref().unwrap_or("unnamed"),
-                    "the rate limit store is unreachable; allowing the request"
-                );
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    use rainier_events::report::{report, MiddlewareFailed};
-                    use rainier_events::FailureEvent as _;
-                    report(
-                        MiddlewareFailed::new(e, "ThrottleRequests", "rate_limit_store")
-                            .with_extra("limiter", self.name.as_deref().unwrap_or("unnamed")),
-                    )
-                    .await;
+        let mut remaining = 0;
+        let mut limit = self.max_attempts.to_string();
+        for (key, max_attempts) in counts {
+            let hit = match self.store.hit(&key, self.window).await {
+                Ok(hit) => hit,
+                // The counter is unreachable. Fail **open**: a Redis outage that
+                // turned every request into a 429 would be a much larger incident
+                // than the one the limiter exists to prevent, and it would take the
+                // login page down with it.
+                Err(e) => {
+                    tracing::error!(
+                        error = %e.message(),
+                        limiter = self.name.as_deref().unwrap_or("unnamed"),
+                        "the rate limit store is unreachable; allowing the request"
+                    );
+                    #[cfg(not(target_arch = "wasm32"))]
+                    {
+                        use rainier_events::report::{report, MiddlewareFailed};
+                        use rainier_events::FailureEvent as _;
+                        report(
+                            MiddlewareFailed::new(e, "ThrottleRequests", "rate_limit_store")
+                                .with_extra("limiter", self.name.as_deref().unwrap_or("unnamed")),
+                        )
+                        .await;
+                    }
+                    return next.run(request).await;
                 }
-                return next.run(request).await;
+            };
+
+            limit = max_attempts.to_string();
+
+            if hit.count > max_attempts {
+                let retry_after = hit.resets_in.as_secs() + 1;
+
+                return rainier_support::Error::too_many_requests("Too many requests.")
+                    .into_response()
+                    .with_header("retry-after", &retry_after.to_string())
+                    .with_header("x-ratelimit-limit", &limit)
+                    .with_header("x-ratelimit-remaining", "0");
             }
-        };
 
-        let limit = self.max_attempts.to_string();
-
-        if hit.count > self.max_attempts {
-            let retry_after = hit.resets_in.as_secs() + 1;
-
-            return rainier_support::Error::too_many_requests("Too many requests.")
-                .into_response()
-                .with_header("retry-after", &retry_after.to_string())
-                .with_header("x-ratelimit-limit", &limit)
-                .with_header("x-ratelimit-remaining", "0");
+            remaining = max_attempts - hit.count;
         }
-
-        let remaining = self.max_attempts - hit.count;
 
         next.run(request)
             .await
@@ -829,6 +909,49 @@ mod tests {
                 .await;
             assert_eq!(response.status(), StatusCode::OK, "ip {ip} should have its own allowance");
         }
+    }
+
+    #[tokio::test]
+    async fn per_bearer_token_gives_each_token_an_allowance_under_a_ceiling_per_address() {
+        let throttle = ThrottleRequests::per_minute(2).per_bearer_token(3);
+        let from = |token: &str| {
+            Request::builder()
+                .header("authorization", &format!("Bearer {token}"))
+                .build()
+                .with_extension(ClientIp("203.0.113.9".parse().unwrap()))
+        };
+        let status = |request: Request| {
+            let throttle = throttle.clone();
+            async move {
+                Pipeline::new()
+                    .through(throttle)
+                    .then(|_| async { Response::text("ok") })
+                    .run(request)
+                    .await
+                    .status()
+            }
+        };
+
+        // Two callers behind one address each have their own two.
+        for token in ["ada", "grace"] {
+            assert_eq!(status(from(token)).await, StatusCode::OK);
+            assert_eq!(status(from(token)).await, StatusCode::OK);
+            assert_eq!(status(from(token)).await, StatusCode::TOO_MANY_REQUESTS, "{token}");
+        }
+        // Six requests have now come from the address: three allowances of
+        // two. A token made up for the occasion is refused all the same.
+        assert_eq!(status(from("invented-1")).await, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(status(from("invented-2")).await, StatusCode::TOO_MANY_REQUESTS);
+
+        // The token is counted under its digest, never under itself.
+        let keys = throttle.counts(&from("secret-token")).unwrap();
+        assert_eq!(keys.len(), 2);
+        assert!(keys.iter().all(|(key, _)| !key.contains("secret-token")), "{keys:?}");
+        assert_eq!((keys[0].1, keys[1].1), (6, 2));
+
+        // No token: the address, at the limit, as without the option.
+        let anonymous = Request::builder().build();
+        assert_eq!(throttle.counts(&anonymous).unwrap(), vec![("throttle:anonymous".into(), 2)]);
     }
 
     #[tokio::test]
