@@ -231,9 +231,31 @@ concurrently with that.
 
 ### A failing store does not fail the request
 
-If the store is unreachable, a visitor gets a fresh session and the page
-renders; the error is logged. Turning a cache blip into a total outage is worse
-than losing a session.
+If the store is unreachable the page still renders; the error is logged.
+Turning a cache blip into a total outage would be worse.
+
+What the request gets is a **detached** session, not a fresh one: the id the
+cookie already carries, and no data. A fresh session would be written under a
+new id and set as the cookie, orphaning the real one — so a blip signed every
+visitor out, and a cache shard that lost its master did exactly that. Instead
+the request writes nothing back and the cookie does not move; when the store
+returns, the visitor is still signed in.
+
+That session is empty, so `session()` cannot tell it apart from "nobody is
+signed in". The request is marked instead:
+
+```rust
+use rainier_session::SessionRequestExt;
+
+if request.session_unavailable() {
+    // The store could not be read. This is not "signed out".
+    return Err(Error::service_unavailable("Try again shortly."));
+}
+```
+
+Ask this before treating an empty session as unauthenticated. A `401` tells the
+client its sign-in ended, and it has not — a browser that believes it will
+forget the sign-in and start a new one.
 
 ## Drivers
 

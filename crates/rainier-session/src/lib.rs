@@ -106,7 +106,7 @@ pub use database::{DatabaseSessionStore, SessionRow};
 pub use driver::SessionDriver;
 pub use events::SessionOperation;
 pub use manager::{SessionConfig, SessionManager};
-pub use middleware::{SessionRequestExt, StartSession};
+pub use middleware::{SessionRequestExt, SessionUnavailable, StartSession};
 pub use session::{generate_session_id, Session, SessionData, TOKEN_KEY};
 pub use store::{is_well_formed, MemorySessionStore, SessionStore};
 

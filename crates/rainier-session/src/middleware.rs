@@ -272,6 +272,12 @@ impl Middleware for StartSession {
         let started_empty = session.is_empty();
 
         request.extensions_mut().insert(session.clone());
+        // Say so, so a guard can answer "cannot say right now" instead of
+        // reading the empty session as "signed out". See
+        // `SessionRequestExt::session_unavailable`.
+        if detached {
+            request.extensions_mut().insert(SessionUnavailable);
+        }
         let response = next.run(request).await;
 
         // The store could not be read. Saving now would write an empty session
@@ -346,15 +352,40 @@ impl std::fmt::Debug for StartSession {
     }
 }
 
+/// Marks a request whose session store could not be read.
+///
+/// Never reaches the client. Read it through
+/// [`SessionRequestExt::session_unavailable`].
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SessionUnavailable;
+
 /// Reaching a request's session.
 pub trait SessionRequestExt {
     /// The session, if [`StartSession`] ran for this route.
     fn session(&self) -> Option<&Session>;
+
+    /// Whether this request's session could not be read from the store.
+    ///
+    /// [`StartSession`] answers a store it cannot read by serving the request
+    /// without a session — the id the cookie carries, no data — rather than
+    /// starting a fresh one that would replace the real session. So
+    /// [`session`](Self::session) is empty for a reason that is **not**
+    /// "nobody is signed in", and the two are indistinguishable through it.
+    ///
+    /// A guard that treats an empty session as unauthenticated should ask this
+    /// first and answer "cannot say right now" instead: a `401` tells the
+    /// client its sign-in ended, and it has not. See the module docs on
+    /// `StartSession` for why the session is detached rather than reset.
+    fn session_unavailable(&self) -> bool;
 }
 
 impl SessionRequestExt for Request {
     fn session(&self) -> Option<&Session> {
         self.extension::<Session>()
+    }
+
+    fn session_unavailable(&self) -> bool {
+        self.extension::<SessionUnavailable>().is_some()
     }
 }
 
@@ -974,6 +1005,52 @@ mod tests {
             .collect();
 
         assert!(set_cookie.is_empty(), "the session cookie must not move: {set_cookie:?}");
+    }
+
+    #[tokio::test]
+    async fn a_request_whose_session_could_not_be_read_says_so() {
+        // The handler sees an empty session either way, so this is the only
+        // way a guard can tell "the store could not be read" from "nobody is
+        // signed in" — and answer "cannot say right now" rather than telling
+        // the client its sign-in ended (a 401 makes a browser forget the
+        // sign-in and start a new one).
+        let store = Arc::new(UnreadableStore::new());
+        let start = Arc::new(StartSession::new(store as Arc<dyn SessionStore>));
+        let (request, _real_id) = with_session_cookie(&SessionConfig::default());
+
+        let observed = Arc::new(Mutex::new(None));
+        let seen = Arc::clone(&observed);
+        run(&start, request, move |request| {
+            let seen = Arc::clone(&seen);
+            Box::pin(async move {
+                *seen.lock().unwrap() = Some(request.session_unavailable());
+                Response::text("ok")
+            })
+        })
+        .await;
+
+        assert_eq!(*observed.lock().unwrap(), Some(true));
+    }
+
+    #[tokio::test]
+    async fn a_session_that_was_read_is_not_marked_unreadable() {
+        // The other direction matters as much: a genuinely absent session must
+        // still read as "not signed in", or nobody could ever be signed out.
+        let store = Arc::new(MemorySessionStore::default());
+        let start = Arc::new(StartSession::new(store as Arc<dyn SessionStore>));
+
+        let observed = Arc::new(Mutex::new(None));
+        let seen = Arc::clone(&observed);
+        run(&start, Request::builder().build(), move |request| {
+            let seen = Arc::clone(&seen);
+            Box::pin(async move {
+                *seen.lock().unwrap() = Some(request.session_unavailable());
+                Response::text("ok")
+            })
+        })
+        .await;
+
+        assert_eq!(*observed.lock().unwrap(), Some(false));
     }
 
     #[tokio::test]

@@ -10,6 +10,18 @@ the release as a whole and names the crate it landed in.
 
 ## [Unreleased]
 
+### Added
+
+- **A request says when its session could not be read** (`rainier-session`):
+  `SessionRequestExt::session_unavailable` is true on a request that
+  `StartSession` served **detached**, because the session store was
+  unreachable. The session is empty either way, so a guard that treats an empty
+  session as unauthenticated could not tell "the store is down" from "nobody is
+  signed in", and answered `401` — which tells a client its sign-in ended when
+  it has not, and makes it start a new one. Answer `503` instead.
+  `docs/sessions.md` also said a failing store gave the visitor a fresh session;
+  it gives them a detached one, and the doc now says so.
+
 ### Security
 
 - **"Open locally" means a request sent to a local name** (`rainier-mcp`,
