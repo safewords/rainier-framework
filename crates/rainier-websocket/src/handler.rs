@@ -62,17 +62,41 @@ pub trait WebSocketHandler: Send + Sync + 'static {
     /// Whether this request may open a socket at all.
     ///
     /// Runs **before the handshake**, with the HTTP request that asked to
-    /// upgrade — so it has the headers, the cookies and whatever the
-    /// middleware put in the extensions. Returning `false` answers `403` and
-    /// no socket is created.
+    /// upgrade — so it has the headers and the cookies. It has **not** been
+    /// through the middleware: an upgrade is answered before the kernel, so
+    /// there is no session, no guard and no throttle on it, and the only
+    /// extension is the client's address. Returning `false` answers `403`
+    /// and no socket is created.
     ///
     /// The default allows everyone, which is right for a public feed and
     /// wrong for anything else. A socket is a route: it needs the same
     /// thought about who may reach it.
+    ///
+    /// A handler that knows the caller by a **cookie** must also check
+    /// [`same_origin`]: a browser sends the cookie with a socket opened by
+    /// any page, and nothing else stops another site's page reading this
+    /// visitor's stream.
     fn authorize(&self, request: &Request) -> bool {
         let _ = request;
         true
     }
+}
+
+/// Whether the page asking for this socket is one of this host's own.
+///
+/// `true` when the request's `Origin` names the same host (and port) as its
+/// `Host`, and when there is no `Origin` at all, which is a client that is
+/// not a browser and so has no visitor's cookies to borrow. `false` for a
+/// page on any other site, a sibling subdomain included.
+///
+/// For [`WebSocketHandler::authorize`] in a handler that authenticates by
+/// cookie. A socket meant to be opened from another origin compares
+/// `Origin` against its own list instead.
+pub fn same_origin(request: &Request) -> bool {
+    let Some(origin) = request.header("origin") else { return true };
+    let Some(host) = request.header("host") else { return false };
+    let origin_host = origin.split_once("://").map_or(origin, |(_, rest)| rest);
+    !origin_host.is_empty() && origin_host.eq_ignore_ascii_case(host)
 }
 
 /// A matched route: the handler, and what its pattern captured.
@@ -323,6 +347,24 @@ mod tests {
     use super::*;
     use crate::socket::{Outbound, SocketId};
     use tokio::sync::mpsc;
+
+    #[test]
+    fn same_origin_is_this_host_or_no_browser_at_all() {
+        let from = |origin: Option<&str>| {
+            let mut request = Request::builder().header("host", "app.example.com");
+            if let Some(origin) = origin {
+                request = request.header("origin", origin);
+            }
+            same_origin(&request.build())
+        };
+        assert!(from(None), "not a browser");
+        assert!(from(Some("https://app.example.com")));
+        assert!(from(Some("https://APP.example.com")));
+        assert!(!from(Some("https://evil.example")));
+        assert!(!from(Some("https://other.example.com")), "a sibling is another site");
+        assert!(!from(Some("https://app.example.com.evil.example")));
+        assert!(!from(Some("null")));
+    }
 
     struct Echo;
 

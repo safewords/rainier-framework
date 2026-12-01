@@ -12,6 +12,36 @@ the release as a whole and names the crate it landed in.
 
 ### Security
 
+- **A request's body has a minute to arrive** (`rainier-server`): a client
+  that declared a body and sent it a byte at a time held a connection, a task
+  and a buffer indefinitely. `ServerOptions::body_read_timeout`
+  (`server.body_read_timeout`, seconds, `0` for off) answers `408`.
+  `ServerOptions::header_read_timeout` (`server.header_read_timeout`) bounds
+  the headers too; it is off by default because it also closes idle
+  kept-alive connections and must be chosen against the proxy in front.
+- **A WebSocket message is at most 1 MiB** (`rainier-server`): the transport
+  kept tungstenite's 64 MiB message limit, buffered whole per connection for
+  any client that could open a socket.
+- **`same_origin` for sockets that authenticate by cookie**
+  (`rainier-websocket`): an upgrade does not pass through the middleware and
+  nothing checked `Origin`, so a handler authorising by session cookie
+  accepted a socket opened by another site's page. `authorize`'s
+  documentation said the request carried what the middleware had put in its
+  extensions; it does not, and now says so.
+- **A request that changed its session cannot undo a logout**
+  (`rainier-session`): a request that read a session, then saved it after
+  another request had logged it out or revoked it, wrote it back signed in,
+  so a stolen cookie outlived a logout while its holder kept a writing
+  request in flight. A session read from the store is saved with the new
+  `SessionStore::write_existing`, which updates one still stored and creates
+  nothing: under the lock in memory, one `UPDATE … WHERE id` in the
+  database, and in a cache a touch before the write, which narrows the gap
+  to one round trip. The default reads then writes; a store of your own
+  should override it.
+- **Cookie sessions can carry their own expiry** (`rainier-session`):
+  `CookieSessionStore::lasting(lifetime)` seals an expiry inside the cookie
+  and refuses it afterwards. Without it the only lifetime was the browser's
+  `Max-Age`, so a copied cookie was a session until the key changed.
 - **Loopback redirect URIs are matched on a parsed authority**
   (`rainier-oauth-server`): `http://127.0.0.1:1@other.example/callback` was
   taken for the loopback address on port 1, matched a client registered with

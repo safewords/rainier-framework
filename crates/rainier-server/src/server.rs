@@ -35,6 +35,23 @@ pub struct ServerOptions {
     /// without a proxy in front lets anyone forge their own IP and defeat
     /// rate limiting.
     pub trust_forwarded_for: bool,
+    /// How long a request's body may take to arrive, whole. A minute by
+    /// default; `None` waits for ever.
+    ///
+    /// Without it a client that declares a body and sends a byte of it now
+    /// and then holds a connection, a task and a buffer for as long as it
+    /// likes, and enough of them hold all there are.
+    pub body_read_timeout: Option<std::time::Duration>,
+    /// How long a connection may take to send a request's headers, and how
+    /// long it may sit idle between requests. Off by default.
+    ///
+    /// Off, because hyper runs one clock for both: set, it also closes a
+    /// kept-alive connection that has been quiet this long. Behind a proxy
+    /// that reuses connections, choose it **longer** than the proxy's own
+    /// idle timeout (nginx: 60 s; Traefik: 90 s), or the proxy will now and
+    /// then send a request down a connection this server has just closed,
+    /// and answer `502`. Facing clients directly, thirty seconds is right.
+    pub header_read_timeout: Option<std::time::Duration>,
 }
 
 impl Default for ServerOptions {
@@ -43,6 +60,8 @@ impl Default for ServerOptions {
             address: SocketAddr::from(([127, 0, 0, 1], 8000)),
             max_body_bytes: 2 * 1024 * 1024,
             trust_forwarded_for: false,
+            body_read_timeout: Some(std::time::Duration::from_secs(60)),
+            header_read_timeout: None,
         }
     }
 }
@@ -66,6 +85,20 @@ impl ServerOptions {
     /// Set the body-size limit.
     pub fn max_body_bytes(mut self, bytes: usize) -> Self {
         self.max_body_bytes = bytes;
+        self
+    }
+
+    /// How long a body may take to arrive; `None` for no limit.
+    pub fn body_read_timeout(mut self, timeout: Option<std::time::Duration>) -> Self {
+        self.body_read_timeout = timeout;
+        self
+    }
+
+    /// How long headers may take and a kept-alive connection may idle. See
+    /// [the field](Self::header_read_timeout) before setting it behind a
+    /// proxy.
+    pub fn header_read_timeout(mut self, timeout: Option<std::time::Duration>) -> Self {
+        self.header_read_timeout = timeout;
         self
     }
 
@@ -205,6 +238,7 @@ impl Server {
 
             let kernel = Arc::clone(&self.kernel);
             let options = self.options.clone();
+            let header_read_timeout = options.header_read_timeout;
             let websockets = self.websockets.clone();
             let application = self.application.clone();
             let reporting = Arc::clone(&self.kernel);
@@ -222,9 +256,13 @@ impl Server {
                 // 101 instead of handing it over — which is what makes a
                 // WebSocket share this accept loop rather than needing a
                 // second listener.
-                let connection = hyper::server::conn::http1::Builder::new()
-                    .serve_connection(io, service)
-                    .with_upgrades();
+                let mut http = hyper::server::conn::http1::Builder::new();
+                // A timer only when asked for one: given a timer and nothing
+                // else, hyper applies its own thirty-second header timeout.
+                if let Some(timeout) = header_read_timeout {
+                    http.timer(hyper_util::rt::TokioTimer::new()).header_read_timeout(timeout);
+                }
+                let connection = http.serve_connection(io, service).with_upgrades();
 
                 // Scoped **inside** the spawn, not around it: a task local set
                 // by the accept loop would not have followed the task here.
@@ -301,7 +339,14 @@ async fn serve_one(
 
     let (parts, body) = request.into_parts();
 
-    let bytes = match read_body(body, options.max_body_bytes).await {
+    let reading = read_body(body, options.max_body_bytes);
+    let read = match options.body_read_timeout {
+        Some(limit) => tokio::time::timeout(limit, reading).await.unwrap_or_else(|_| {
+            Err(Error::request_timeout("the request body took too long to arrive"))
+        }),
+        None => reading.await,
+    };
+    let bytes = match read {
         Ok(bytes) => bytes,
         // A body we could not read (too large, or a broken stream) never
         // reaches a route: there is nothing for a handler to act on. It never
@@ -796,6 +841,43 @@ mod tests {
 
         assert!(finished.load(std::sync::atomic::Ordering::SeqCst), "the work was cancelled");
         assert_eq!(*saw.lock().unwrap(), Some(rainier_http::AbandonReason::TimedOut));
+        let _ = shutdown.send(true);
+    }
+
+    #[tokio::test]
+    async fn a_body_that_dribbles_in_is_given_up_on() {
+        // A client that declares a body and never finishes sending it.
+        let listener = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0))).await.unwrap();
+        let address = listener.local_addr().unwrap();
+        drop(listener);
+        let options = ServerOptions::default()
+            .bind(address)
+            .body_read_timeout(Some(std::time::Duration::from_millis(100)));
+        let (shutdown, stopped) = watch::channel(false);
+        let server = Server::new(kernel()).with_options(options);
+        tokio::spawn(async move {
+            let _ = server.run_until(stopped).await;
+        });
+        for _ in 0..200 {
+            if tokio::net::TcpStream::connect(address).await.is_ok() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let mut client = tokio::net::TcpStream::connect(address).await.unwrap();
+        client
+            .write_all(b"POST /x HTTP/1.1\r\nHost: x\r\nContent-Length: 1000\r\n\r\nab")
+            .await
+            .unwrap();
+        let mut answer = vec![0u8; 64];
+        let read =
+            tokio::time::timeout(std::time::Duration::from_secs(5), client.read(&mut answer))
+                .await
+                .expect("answered rather than waiting for the rest")
+                .unwrap();
+        assert!(String::from_utf8_lossy(&answer[..read]).starts_with("HTTP/1.1 408"));
         let _ = shutdown.send(true);
     }
 

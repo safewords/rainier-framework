@@ -21,6 +21,8 @@ is a [config value set in code](configuration.md#settings-that-are-not-environme
 | `server.trust_proxy` | `false` | `true` **only** behind a proxy you control |
 | `LOG_FORMAT` | `auto` → pretty | `auto` → JSON, or set it |
 | `SERVER_REQUEST_TIMEOUT` | `0` (off) | a ceiling your slowest route clears |
+| `server.body_read_timeout` | `60` seconds | raise it only for large uploads on slow links; `0` is off |
+| `server.header_read_timeout` | `0` (off) | `30` facing clients directly; behind a proxy, **longer than the proxy's idle timeout** (it also closes idle kept-alive connections), or leave it off and let the proxy time slow clients out |
 | `CACHE_DRIVER` | `memory` | shared, if anything schedules `on_one_server` |
 
 The framework's own defaults are already the safe ones — `app.env` is
