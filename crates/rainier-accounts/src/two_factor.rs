@@ -162,13 +162,14 @@ impl<U: AccountUser> Accounts<U> {
 
         let key = pending.id.clone();
         let limiter = self.limiter_for("two-factor-attempts:");
-        if let Some(hit) = limiter.peek(&key).await? {
-            if hit.count >= self.enabled().two_factor_attempts {
-                return Ok(too_many(
-                    "Too many two-factor attempts. Please try again later.",
-                    hit.resets_in,
-                ));
-            }
+        // Counted before the code is looked at and given back by a right
+        // one, so codes sent together are each an attempt.
+        let hit = limiter.hit(&key, self.enabled().login_decay).await?;
+        if hit.count > self.enabled().two_factor_attempts {
+            return Ok(too_many(
+                "Too many two-factor attempts. Please try again later.",
+                hit.resets_in,
+            ));
         }
 
         let input = input(request);
@@ -202,7 +203,6 @@ impl<U: AccountUser> Accounts<U> {
         };
 
         if !accepted {
-            limiter.hit(&key, self.enabled().login_decay).await?;
             self.announce(|| TwoFactorFailed { user: Arc::new(user) });
             return Err(Error::validation(json!({
                 "code": ["The two-factor code was not valid."],

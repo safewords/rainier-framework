@@ -86,6 +86,17 @@ the release as a whole and names the crate it landed in.
   a client whose `scopes` were not a JSON list as unrestricted. Only a NULL
   means never and any; a non-ASCII `aaguid` no longer panics the passkey
   reader.
+- **Password attempts are counted before the password is checked**
+  (`rainier-accounts`): login and the two-factor challenge looked at the
+  count, checked the answer, and added to the count after a wrong one, so
+  requests sent together were all under the limit. Each attempt is now
+  counted first, atomically, and given back by a right answer.
+  `POST /user/confirm-password` and `PUT /user/password` had no limit at all
+  and now share one per user, at the login limit.
+- **An unknown key id refetches the JWKS at most every thirty seconds**
+  (`rainier-framework`): `Jwks::verify` fetched the issuer's keys for every
+  token naming a key it did not hold, and the key id is the client's to
+  invent, so each such request was a request to the issuer.
 - **A token lifetime out of range is ignored** (`rainier-sso`): an
   `expires_in` too large to add to the clock panicked the callback.
 

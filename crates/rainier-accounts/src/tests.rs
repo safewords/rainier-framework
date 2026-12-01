@@ -781,6 +781,26 @@ async fn confirming_the_password_checks_it() {
 }
 
 #[tokio::test]
+async fn a_signed_in_session_cannot_guess_the_password_without_limit() {
+    let app = app(Features { max_login_attempts: 3, ..Features::default() });
+    app.seed("ada@example.com", "correct horse");
+    app.login("ada@example.com", "correct horse").await;
+
+    for _ in 0..3 {
+        let wrong = app.post("/user/confirm-password", json!({ "password": "nope" })).await;
+        assert_eq!(wrong.status, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    // Refused now, right or wrong, here and where the password is changed.
+    let right = app.post("/user/confirm-password", json!({ "password": "correct horse" })).await;
+    assert_eq!(right.status, StatusCode::TOO_MANY_REQUESTS);
+    assert!(right.header("retry-after").is_some());
+    let body = json!({ "current_password": "correct horse", "password": "a new long password",
+                       "password_confirmation": "a new long password" });
+    let change = app.send(Method::PUT, "/user/password", Some(body), true).await;
+    assert_eq!(change.status, StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
 async fn changing_the_password_needs_the_current_one_and_retires_reset_links() {
     let app = app(Features::default());
     app.seed("ada@example.com", "correct horse");
