@@ -111,6 +111,9 @@ enum Segment {
     Append,
 }
 
+/// How many levels a bracketed key may nest.
+const MAX_DEPTH: usize = 32;
+
 /// `user[address][city]` → `[Key("user"), Key("address"), Key("city")]`;
 /// `tags[]` → `[Key("tags"), Append]`.
 fn parse_segments(key: &str) -> Vec<Segment> {
@@ -122,6 +125,14 @@ fn parse_segments(key: &str) -> Vec<Segment> {
     let mut rest = &key[open..];
 
     while let Some(stripped) = rest.strip_prefix('[') {
+        if segments.len() >= MAX_DEPTH {
+            // Deeper than any form nests. The tree is built, cloned, trimmed
+            // and dropped by recursion, one frame per level, so a key of a
+            // million `[]` would overflow the stack, which aborts the
+            // process. What is left is kept, as one literal key.
+            segments.push(Segment::Key(rest.to_string()));
+            break;
+        }
         let Some(close) = stripped.find(']') else {
             // Unbalanced — treat the remainder as a literal key rather than
             // silently discarding it.
@@ -290,6 +301,32 @@ mod tests {
         assert_eq!(scalar_to_string(&json!(null)), None);
         assert_eq!(scalar_to_string(&json!({ "a": 1 })), None);
         assert_eq!(scalar_to_string(&json!([1])), None);
+    }
+
+    #[test]
+    fn a_key_nested_past_any_form_is_cut_off_rather_than_followed_down() {
+        // A megabyte of `[]`: followed, it is a million levels of recursion
+        // to build and again to drop, and the stack ends long before.
+        let deep = format!("a{}=1", "[]".repeat(500_000));
+        let parsed = parse_urlencoded(deep.as_bytes());
+
+        let mut depth = 0;
+        let mut cursor = &parsed;
+        while let Some(next) = match cursor {
+            Value::Object(map) => map.values().next(),
+            Value::Array(items) => items.first(),
+            _ => None,
+        } {
+            depth += 1;
+            cursor = next;
+        }
+        assert!(depth <= MAX_DEPTH + 1, "{depth} levels");
+
+        // What a form does send still nests.
+        assert_eq!(
+            parse_urlencoded(b"a[b][c][]=1&a[b][c][]=2"),
+            json!({ "a": { "b": { "c": ["1", "2"] } } })
+        );
     }
 
     #[test]

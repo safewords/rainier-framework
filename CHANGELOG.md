@@ -42,6 +42,26 @@ the release as a whole and names the crate it landed in.
   forever, so a client varying the key could exhaust the process's memory.
 - **Pagination offsets saturate** (`rainier-database`): a `page` near
   `u64::MAX` overflowed the offset multiplication.
+- **Form keys nest at most 32 levels** (`rainier-http`): a urlencoded or
+  multipart key of many thousands of `[]` built a tree as deep, by recursion,
+  and overflowed the stack. That aborts the process, and any client could
+  send it to any path. Past 32 levels the rest of the key is kept as one
+  literal key.
+- **A multipart boundary over 70 characters is refused** (`rainier-http`):
+  the search for it cost its length at each byte of the body.
+- **`server.trust_proxy` believes the last `X-Forwarded-For` address**
+  (`rainier-server`): it took the first, which the client writes and an
+  appending proxy passes through, so a request could name its own address.
+  Behind more than one proxy, use `TrustProxies`.
+- **The default throttle key is the address** (`rainier-middleware`):
+  `ThrottleRequests` keyed a request carrying a bearer token by the token,
+  unchecked, so a made-up token per request was a fresh allowance per
+  request. Key by the authenticated caller with `keyed_by`.
+- **`Min`, `Max`, `Size` and `Between` measure a `String` field's length**
+  (`rainier-validation`): text that parsed as a number was measured as one,
+  so `"1e9"` passed a twelve-character password minimum and a megabyte of
+  zeros passed `Max(255)`. A field not ruled `String` still reads a form's
+  `"18"` as eighteen. `Rule::check_among` takes the hint.
 - **A token lifetime out of range is ignored** (`rainier-sso`): an
   `expires_in` too large to add to the clock panicked the callback.
 

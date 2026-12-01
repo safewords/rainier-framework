@@ -409,11 +409,14 @@ impl Middleware for HandleCors {
 ///
 /// # What to key on
 ///
-/// The default is the bearer token if there is one and the address otherwise,
-/// which is right for an API: one caller behind a shared NAT cannot exhaust
-/// everyone else's allowance.
+/// The default is the client's address. Not the bearer token, though an API
+/// would like one allowance per caller: the limiter runs before anything has
+/// checked the token, so a made-up token per request would be a fresh
+/// allowance per request. To count per caller, put a throttle after the
+/// guard and key it by the authenticated user with
+/// [`keyed_by`](Self::keyed_by).
 ///
-/// It is the **wrong** key for a login form. There is no token yet, so every
+/// The address is the **wrong** key for a login form. Every
 /// attempt counts against an address — and an attacker spraying one password
 /// across ten thousand accounts from a botnet never trips it, while a whole
 /// office behind one NAT locks itself out. Keying on the submitted address
@@ -530,12 +533,14 @@ impl ThrottleRequests {
     fn key(&self, request: &Request) -> Option<String> {
         let key = match &self.key_by {
             Some(key_by) => key_by(request)?,
-            None => match request.bearer_token() {
-                Some(token) => format!("token:{token}"),
-                None => match request.ip() {
-                    Some(ip) => format!("ip:{ip}"),
-                    None => "anonymous".to_string(),
-                },
+            // The address, not the bearer token: this runs before anything
+            // has checked the token, so a client sending a different made-up
+            // one each time would get a fresh allowance each time. Key by the
+            // authenticated caller with `keyed_by`, in a throttle placed
+            // after the guard.
+            None => match request.ip() {
+                Some(ip) => format!("ip:{ip}"),
+                None => "anonymous".to_string(),
             },
         };
 
@@ -553,7 +558,7 @@ impl std::fmt::Debug for ThrottleRequests {
             .field("window", &self.window)
             .field("name", &self.name)
             .field("store", &self.store.name())
-            .field("keyed", &if self.key_by.is_some() { "custom" } else { "token-or-ip" })
+            .field("keyed", &if self.key_by.is_some() { "custom" } else { "ip" })
             .finish()
     }
 }
@@ -827,15 +832,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn throttling_keys_authenticated_requests_by_token() {
+    async fn an_unchecked_bearer_token_does_not_buy_a_fresh_allowance() {
         let throttle = ThrottleRequests::per_minute(1);
 
         let with_token = |token: &str| {
             Request::builder().header("authorization", &format!("Bearer {token}")).build()
         };
 
-        assert_eq!(throttle.key(&with_token("a")).as_deref(), Some("throttle:token:a"));
-        assert_ne!(throttle.key(&with_token("a")), throttle.key(&with_token("b")));
+        // Nothing has verified the token when the limiter runs, so a client
+        // inventing one per request is still one client.
+        assert_eq!(throttle.key(&with_token("a")), throttle.key(&with_token("b")));
+        assert!(!throttle.key(&with_token("a")).unwrap().contains("token"));
     }
 
     #[tokio::test]
@@ -847,7 +854,7 @@ mod tests {
 
         let request = Request::builder().header("authorization", "Bearer a").build();
 
-        assert_eq!(named.key(&request).as_deref(), Some("throttle:login:token:a"));
+        assert_eq!(named.key(&request).as_deref(), Some("throttle:login:anonymous"));
         assert_ne!(plain.key(&request), named.key(&request));
     }
 

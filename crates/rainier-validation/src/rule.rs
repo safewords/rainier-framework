@@ -168,6 +168,20 @@ impl Rule {
     /// `field` names it for the message, and `all` is the whole input, which
     /// the cross-field rules need.
     pub fn check(&self, field: &str, value: Option<&Value>, all: &Value) -> Outcome {
+        self.check_among(field, value, all, false)
+    }
+
+    /// [`check`](Self::check), knowing whether the field is also ruled a
+    /// [`Rule::String`]. A field that is text is measured by its length
+    /// whatever it spells: `"1e9"` is three characters of password, not a
+    /// billion, and a megabyte of zeros is not the number nought.
+    pub fn check_among(
+        &self,
+        field: &str,
+        value: Option<&Value>,
+        all: &Value,
+        textual: bool,
+    ) -> Outcome {
         // Presence first: every other rule sits this one out.
         match self {
             Rule::Required => {
@@ -216,7 +230,7 @@ impl Rule {
             }
             Rule::Array => check(value.is_array(), format!("The {name} field must be an array.")),
 
-            Rule::Min(min) => match measure(value) {
+            Rule::Min(min) => match measure(value, textual) {
                 Measure::Number(n) => check(
                     n >= *min,
                     format!("The {name} field must be at least {}.", trim_float(*min)),
@@ -230,7 +244,7 @@ impl Rule {
                     ),
                 ),
             },
-            Rule::Max(max) => match measure(value) {
+            Rule::Max(max) => match measure(value, textual) {
                 Measure::Number(n) => check(
                     n <= *max,
                     format!("The {name} field must not be greater than {}.", trim_float(*max)),
@@ -244,7 +258,7 @@ impl Rule {
                     ),
                 ),
             },
-            Rule::Size(size) => match measure(value) {
+            Rule::Size(size) => match measure(value, textual) {
                 Measure::Number(n) => check(
                     (n - *size).abs() < f64::EPSILON,
                     format!("The {name} field must be {}.", trim_float(*size)),
@@ -255,7 +269,7 @@ impl Rule {
                 ),
             },
             Rule::Between(low, high) => {
-                let actual = match measure(value) {
+                let actual = match measure(value, textual) {
                     Measure::Number(n) => n,
                     Measure::Length(len) => len as f64,
                 };
@@ -385,9 +399,10 @@ enum Measure {
     Length(usize),
 }
 
-fn measure(value: &Value) -> Measure {
+fn measure(value: &Value, textual: bool) -> Measure {
     match value {
         Value::Number(n) => Measure::Number(n.as_f64().unwrap_or(0.0)),
+        Value::String(s) if textual => Measure::Length(s.chars().count()),
         Value::String(s) => match s.parse::<f64>() {
             // A numeric string is measured as a number, so `min:18` on a form
             // field means "at least eighteen", not "at least two digits".
@@ -520,6 +535,25 @@ mod tests {
 
     fn passes(rule: &Rule, value: Value) -> bool {
         run(rule, value) == Outcome::Pass
+    }
+
+    #[test]
+    fn a_field_ruled_a_string_is_measured_by_length_whatever_it_spells() {
+        let all = json!({});
+        let textual = |rule: Rule, value: Value| {
+            rule.check_among("field", Some(&value), &all, true) == Outcome::Pass
+        };
+
+        // Without the string rule a form's `18` is the number eighteen.
+        assert!(passes(&Rule::Min(18.0), json!("18")));
+        // With it, a short password that reads as a big number is short…
+        for short in ["9", "1e9", "inf", "99999999"] {
+            assert!(!textual(Rule::Min(12.0), json!(short)), "{short}");
+        }
+        // …and a long run of digits is long.
+        assert!(!textual(Rule::Max(255.0), json!("0".repeat(4096))));
+        assert!(textual(Rule::Between(3.0, 5.0), json!("1234")));
+        assert!(textual(Rule::Size(4.0), json!("1234")));
     }
 
     fn message(rule: &Rule, field: &str, value: Value) -> String {
