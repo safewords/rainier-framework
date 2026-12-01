@@ -12,6 +12,18 @@ the release as a whole and names the crate it landed in.
 
 ### Security
 
+- **The local disk checks the whole path against its root**
+  (`rainier-filesystem`): the symlink guard compared only the parent
+  directory, and skipped the check when that could not be resolved. A link
+  already inside the root was followed out of it by a path whose parent did
+  not exist yet (`link/new/dir/file`), by a link in the last place, and by
+  `list` and `directories`, which did not check at all.
+- **S3 copy sources are percent-encoded** (`rainier-drivers`): S3 decodes
+  `x-amz-copy-source` and reads `?versionId=` from it, so a key holding `%`,
+  `+` or `?` copied a different object or version.
+- **A failed outgoing request's error names the URL without its query**
+  (`rainier-http-client`): `could not reach <url>` carried the query string
+  and userinfo, tokens included, into logs and the health document.
 - **A request's body has a minute to arrive** (`rainier-server`): a client
   that declared a body and sent it a byte at a time held a connection, a task
   and a buffer indefinitely. `ServerOptions::body_read_timeout`

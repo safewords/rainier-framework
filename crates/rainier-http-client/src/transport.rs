@@ -163,10 +163,18 @@ mod real {
                 }
 
                 let response = building.send().await.map_err(|e| {
-                    // The URL is in the message on purpose: "connection
-                    // refused" with no address is the least useful line in any
-                    // log.
-                    Error::service_unavailable(format!("could not reach {}: {e}", request.url))
+                    // The address is in the message on purpose: "connection
+                    // refused" with none is the least useful line in any log.
+                    // Without its query string or userinfo, though: the
+                    // message travels to logs and health documents, and a
+                    // webhook's token or an API key rides in exactly those.
+                    // reqwest's own error names the URL too, so it goes
+                    // without it.
+                    let target = crate::telemetry::Target::parse(&request.url).redacted;
+                    Error::service_unavailable(format!(
+                        "could not reach {target}: {}",
+                        e.without_url()
+                    ))
                 })?;
 
                 let status = response.status().as_u16();
