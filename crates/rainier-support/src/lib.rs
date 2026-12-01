@@ -21,6 +21,7 @@
 pub mod build_info;
 pub mod error;
 pub mod extensions;
+pub mod local_host;
 pub mod panic_backtrace;
 pub mod sensitive;
 pub mod setting;
@@ -31,6 +32,7 @@ pub mod telemetry;
 pub use build_info::BuildInfo;
 pub use error::{Context, Error, ErrorKind, Result};
 pub use extensions::Extensions;
+pub use local_host::is_local_host;
 pub use setting::Setting;
 
 /// What [`setting_enum!`] expands to. Not a stable API.

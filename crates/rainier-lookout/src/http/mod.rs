@@ -234,7 +234,13 @@ impl LookoutGate {
         dashboard: &Dashboard,
         environment: &str,
     ) -> bool {
-        if dashboard.open_locally && is_local(environment) {
+        // Open locally, to a request sent to a local name: a page on any
+        // website can aim its own hostname at 127.0.0.1 and would otherwise
+        // read every recorded batch off a developer's machine.
+        if dashboard.open_locally
+            && is_local(environment)
+            && rainier_support::is_local_host(request.header("host"))
+        {
             return true;
         }
         (self.check)(request).await

@@ -12,6 +12,14 @@ the release as a whole and names the crate it landed in.
 
 ### Security
 
+- **"Open locally" means a request sent to a local name** (`rainier-mcp`,
+  `rainier-lookout`, `rainier-support`): in the local environment the MCP
+  server and the Lookout dashboard let everyone in, and a page on any
+  website can point its own hostname at `127.0.0.1` (DNS rebinding) and be
+  "everyone" on a developer's machine. Both now also require the `Host` to
+  be an IP address, `localhost`, a single-label name, or under `.localhost`,
+  `.test`, `.local`, `.internal`, `.lan` or `.home.arpa`
+  (`rainier_support::is_local_host`). Anything else goes through the gate.
 - **The local disk checks the whole path against its root**
   (`rainier-filesystem`): the symlink guard compared only the parent
   directory, and skipped the check when that could not be resolved. A link
