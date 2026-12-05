@@ -474,12 +474,9 @@ mod dispatcher {
             // `install_default` returns Err if a provider is already
             // installed (an application that uses rainier-http-client's
             // `install_tls_provider` will have beaten us to it, and both
-            // call `ring::default_provider()` so the second call is a no-op
+            // call `aws_lc_rs::default_provider()` so the second call is a no-op
             // on the same provider).
-            // rustls 0.23.48 deprecates the ring provider (no post-quantum key exchange).
-            // Ring stays until the framework moves to aws-lc-rs as one change.
-            #[allow(deprecated)]
-            let _ = rustls::crypto::ring::default_provider().install_default();
+            let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
             let client = Client::try_default()
                 .await
                 .map_err(|e| Error::internal(format!("building in-cluster kube client: {e}")))?;
@@ -1659,10 +1656,7 @@ mod dispatcher {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
         fn client_for(url: &str) -> Client {
-            // rustls 0.23.48 deprecates the ring provider (no post-quantum key exchange).
-            // Ring stays until the framework moves to aws-lc-rs as one change.
-            #[allow(deprecated)]
-            let _ = rustls::crypto::ring::default_provider().install_default();
+            let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
             Client::try_from(kube::Config::new(url.parse().unwrap())).unwrap()
         }
 

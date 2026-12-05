@@ -78,22 +78,19 @@ mod real {
     use super::*;
     use rainier_support::Error;
 
-    /// Make ring the process-level rustls provider, if nothing has chosen one.
+    /// Make aws-lc-rs the process-level rustls provider, if nothing has chosen one.
     ///
     /// reqwest is built with `rustls-no-provider`, so a client uses whatever
     /// provider the process has installed — and fails to build if there is
-    /// none. Ring, like the SMTP and Kafka drivers: with the AWS SDK in the
-    /// same binary aws-lc is also compiled in, and rustls will not guess
-    /// between two. Idempotent; if something already installed a provider,
-    /// that one stands.
+    /// none. aws-lc-rs, like the SMTP and Kafka drivers and the AWS SDK: it has
+    /// post-quantum key exchange, which ring does not. A dependency can still
+    /// compile ring in beside it, and rustls will not guess between two.
+    /// Idempotent; if something already installed a provider, that one stands.
     ///
     /// Call it before building your own `reqwest::Client` to hand to
     /// [`ReqwestTransport::with_client`].
     pub fn install_tls_provider() {
-        // rustls 0.23.48 deprecates the ring provider (no post-quantum key exchange).
-        // Ring stays until the framework moves to aws-lc-rs as one change.
-        #[allow(deprecated)]
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     }
 
     /// The real one, over `reqwest` with rustls.
@@ -257,5 +254,23 @@ mod tests {
 
         assert_eq!(request.body_string(), "");
         assert!(request.json().is_none());
+    }
+
+    #[cfg(feature = "reqwest-transport")]
+    #[test]
+    fn the_installed_provider_offers_post_quantum_key_exchange() {
+        // The reason the framework is on aws-lc-rs: ring has no ML-KEM. If
+        // another test in this binary installed a provider first it was this
+        // same function, so the default is ours either way.
+        install_tls_provider();
+
+        let provider = rustls::crypto::CryptoProvider::get_default().expect("a provider");
+        let groups: Vec<_> = provider.kx_groups.iter().map(|group| group.name()).collect();
+
+        assert_eq!(
+            groups.first(),
+            Some(&rustls::NamedGroup::X25519MLKEM768),
+            "the hybrid group should be offered first, got {groups:?}"
+        );
     }
 }

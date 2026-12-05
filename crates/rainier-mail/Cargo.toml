@@ -40,7 +40,7 @@ reqwest = { workspace = true, features = ["query"] }
 [features]
 default = []
 # A real SMTP server, over lettre with rustls. The direct rustls dependency
-# exists to install the ring provider explicitly — see `SmtpBuilder::build`.
+# exists to install the aws-lc-rs provider explicitly — see `SmtpBuilder::build`.
 smtp = ["dep:lettre", "dep:rustls", "dep:rainier-drivers"]
 # Amazon SES, authenticated the way every other AWS driver is: the default
 # credential chain — environment, profile, IMDS.

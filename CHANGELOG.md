@@ -12,7 +12,8 @@ the release as a whole and names the crate it landed in.
 
 ### Changed
 
-- Every locked dependency is at its latest release (rustls 0.23.48, hyper 1.13, h2 0.4.21, kube 5.2 among them), which also drops the yanked pin-project-lite 0.2.17. rustls now deprecates its ring provider because ring has no post-quantum key exchange; the framework still installs ring, with the deprecation allowed at each call site, until it moves to aws-lc-rs as one change. An application that calls `rustls::crypto::ring::default_provider` itself needs the same `#[allow(deprecated)]` to build with `-D warnings`.
+- Every locked dependency is at its latest release (rustls 0.23.48, hyper 1.13, h2 0.4.21, kube 5.2 among them), which also drops the yanked pin-project-lite 0.2.17.
+- **TLS runs on aws-lc-rs, not ring** (`rainier-http-client`, `rainier-mail`, `rainier-queue`, `rainier-drivers`): rustls 0.23.48 deprecates its ring provider because ring has no post-quantum key exchange. The HTTP transport, SMTP, the Kubernetes dispatcher and the Kafka driver now install or pass `rustls::crypto::aws_lc_rs::default_provider()`, so outbound TLS offers the X25519MLKEM768 hybrid first. aws-lc-rs was already in any build with an AWS driver; a build without one now compiles `aws-lc-sys`, which needs a C compiler in the build image. An application that installs a provider itself before the framework does still wins; one that calls `rustls::crypto::ring::default_provider` needs rustls's `ring` feature of its own, since the framework no longer turns it on (the `kafka` driver's rskafka still does).
 
 ### Added
 

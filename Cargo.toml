@@ -164,11 +164,16 @@ aws-sdk-sesv2 = { version = "1", default-features = false, features = ["sigv4a",
 # SMTP. Async over tokio, TLS over rustls — no native TLS, for the same reason
 # the Kafka client is pure Rust. No `pool`: a pooled transport's Drop wants a
 # tokio runtime and aborts without one, and a mailer's volume does not need a
-# warm connection.
-lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "hostname", "tokio1", "tokio1-rustls-tls"] }
+# warm connection. `tokio1-rustls` + `aws-lc-rs` + `webpki-roots` is what
+# `tokio1-rustls-tls` turns on, with aws-lc-rs where that alias has ring.
+lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "hostname", "tokio1", "tokio1-rustls", "aws-lc-rs", "webpki-roots"] }
 # Kafka. Pure Rust, so no C toolchain and no CMake â€” see `rainier_drivers::kafka`.
 rskafka = { version = "0.6", default-features = false }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+# aws-lc-rs, not ring: rustls deprecates its ring provider (ring has no
+# post-quantum key exchange), and the AWS SDK already builds aws-lc-rs. rskafka
+# still turns ring on, so with `kafka` both are compiled in and every driver
+# installs or passes aws-lc-rs explicitly.
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12", "logging"] }
 rustls-native-certs = "0.8"
 base64 = "0.23"
 # `option-postgres-use-serial`: 1.0 renders a Postgres auto-increment as
@@ -183,10 +188,10 @@ rust_decimal = { version = "1", default-features = false }
 aes = "0.9"
 jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto", "use_pem"] }
 rsa = { version = "0.10", features = ["getrandom"] }
-# `rustls-no-provider`, not `rustls`: 0.13's `rustls` feature turns on aws-lc-rs
-# for the whole rustls 0.23 in the graph, and with ring also enabled rustls
-# refuses to pick a default provider. The transport installs ring explicitly —
-# see `rainier_http_client::install_tls_provider`. Roots come from the OS store
+# `rustls-no-provider`, not `rustls`: the provider is chosen in one place. A
+# dependency that also turns on rustls's ring feature leaves two compiled in,
+# and rustls then refuses to pick a default. The transport installs aws-lc-rs
+# explicitly — see `rainier_http_client::install_tls_provider`. Roots come from the OS store
 # (rustls-platform-verifier), which every runtime image here provides.
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider", "charset", "http2"] }
 p256 = { version = "0.14", features = ["ecdsa", "pkcs8"] }

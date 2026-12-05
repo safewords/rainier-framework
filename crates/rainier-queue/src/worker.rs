@@ -3292,10 +3292,7 @@ mod tests {
     #[cfg(feature = "kubernetes")]
     #[tokio::test]
     async fn a_failed_pod_attempt_names_its_kubernetes_job_so_the_pods_report_can_be_matched() {
-        // rustls 0.23.48 deprecates the ring provider (no post-quantum key exchange).
-        // Ring stays until the framework moves to aws-lc-rs as one change.
-        #[allow(deprecated)]
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         // Never reached: with no image on the spec or the dispatcher, the run
         // fails before its first API call — after the pod's name is decided.
         let client =

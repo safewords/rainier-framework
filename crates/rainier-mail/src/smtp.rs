@@ -102,15 +102,13 @@ impl SmtpBuilder {
             return Err(Error::internal(format!("`{}` is not an SMTP host", self.host)));
         }
 
-        // rustls wants one process-level crypto provider. With only ring
-        // compiled in it picks it alone; with the AWS SDK in the same binary,
-        // aws-lc is also present and rustls refuses to guess between them —
-        // by aborting, at the worst possible moment. Ring, explicitly; if
-        // something already installed a provider, whoever won is fine.
-        // rustls 0.23.48 deprecates the ring provider (no post-quantum key exchange).
-        // Ring stays until the framework moves to aws-lc-rs as one change.
-        #[allow(deprecated)]
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        // rustls wants one process-level crypto provider. With only one
+        // compiled in it picks it alone; when a dependency also compiles in
+        // ring, rustls refuses to guess between them — by aborting, at the
+        // worst possible moment. aws-lc-rs, explicitly (it has post-quantum
+        // key exchange, ring does not); if something already installed a
+        // provider, whoever won is fine.
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
         let mut builder = match self.encryption {
             MailEncryption::Tls => AsyncSmtpTransport::<Tokio1Executor>::relay(&self.host),
