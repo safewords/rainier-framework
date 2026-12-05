@@ -10,6 +10,10 @@ the release as a whole and names the crate it landed in.
 
 ## [Unreleased]
 
+### Changed
+
+- Every locked dependency is at its latest release (rustls 0.23.48, hyper 1.13, h2 0.4.21, kube 5.2 among them), which also drops the yanked pin-project-lite 0.2.17. rustls now deprecates its ring provider because ring has no post-quantum key exchange; the framework still installs ring, with the deprecation allowed at each call site, until it moves to aws-lc-rs as one change. An application that calls `rustls::crypto::ring::default_provider` itself needs the same `#[allow(deprecated)]` to build with `-D warnings`.
+
 ### Added
 
 - **A request says when its session could not be read** (`rainier-session`):

@@ -898,6 +898,9 @@ fn with_tls(builder: ClientBuilder, connector: &KafkaConnector) -> Result<Client
         ));
     }
 
+    // rustls 0.23.48 deprecates the ring provider (no post-quantum key exchange).
+    // Ring stays until the framework moves to aws-lc-rs as one change.
+    #[allow(deprecated)]
     let config = rustls::ClientConfig::builder_with_provider(
         rustls::crypto::ring::default_provider().into(),
     )

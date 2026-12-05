@@ -90,6 +90,9 @@ mod real {
     /// Call it before building your own `reqwest::Client` to hand to
     /// [`ReqwestTransport::with_client`].
     pub fn install_tls_provider() {
+        // rustls 0.23.48 deprecates the ring provider (no post-quantum key exchange).
+        // Ring stays until the framework moves to aws-lc-rs as one change.
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
     }
 

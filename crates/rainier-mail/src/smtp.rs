@@ -107,6 +107,9 @@ impl SmtpBuilder {
         // aws-lc is also present and rustls refuses to guess between them —
         // by aborting, at the worst possible moment. Ring, explicitly; if
         // something already installed a provider, whoever won is fine.
+        // rustls 0.23.48 deprecates the ring provider (no post-quantum key exchange).
+        // Ring stays until the framework moves to aws-lc-rs as one change.
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
 
         let mut builder = match self.encryption {
