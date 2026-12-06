@@ -44,6 +44,12 @@
 //! Parked batches nobody claims are released by the writer's next tick (or
 //! [`Lookout::flush`]).
 //!
+//! The report can also be heard **before** its request: the subscriber records
+//! on several threads, each unit on one of them, and a report with no unit is
+//! not on its request's thread. Such a report is kept the same way, for the
+//! same moment, and the request's batch takes it when it closes; one nobody's
+//! batch comes for is released as a batch of its own.
+//!
 //! # Work outside any unit of work
 //!
 //! Activities that are not inside a unit — a query at boot, a cache read in a
@@ -163,7 +169,7 @@ impl Lookout {
                 wake: Notify::new(),
                 writer_started: AtomicBool::new(false),
                 open: Mutex::new(HashMap::new()),
-                parked: Mutex::new(Vec::new()),
+                parked: Mutex::new(Parked::default()),
                 identify: RwLock::new(None),
                 last_store_error: Mutex::new(None),
                 counts: Mutex::new(Vec::new()),
@@ -750,8 +756,10 @@ pub(crate) struct Inner {
     writer_started: AtomicBool,
     /// Open batches by unit id.
     pub(crate) open: Mutex<HashMap<u64, Arc<BatchCell>>>,
-    /// Closed request batches waiting for their failure report.
-    parked: Mutex<Vec<(Instant, Pending)>>,
+    /// Closed request batches waiting for their failure report, and failure
+    /// reports waiting for their request's batch to close. One lock over
+    /// both, so a batch and its failure cannot each miss the other.
+    parked: Mutex<Parked>,
     identify: RwLock<Option<IdentifyHook>>,
     last_store_error: Mutex<Option<Instant>>,
     /// Aggregates of batches counted but not kept, waiting to be written.
@@ -1137,15 +1145,17 @@ impl Inner {
         }
         if unit.is_none() {
             if let Some((method, path)) = request {
+                // Held across all three looks, so the batch cannot close and
+                // park between "not parked" and "kept for it".
+                let mut parked = self.parked.lock().unwrap_or_else(|e| e.into_inner());
                 // Parked: the request's batch closed, waiting for this.
-                let claimed = {
-                    let mut parked = self.parked.lock().unwrap_or_else(|e| e.into_inner());
-                    parked
-                        .iter()
-                        .rposition(|(_, p)| request_is(p, method, path))
-                        .map(|at| parked.remove(at).1)
-                };
+                let claimed = parked
+                    .batches
+                    .iter()
+                    .rposition(|(_, p)| request_is(p, method, path))
+                    .map(|at| parked.batches.remove(at).1);
                 if let Some(mut pending) = claimed {
+                    drop(parked);
                     pending.push(entry);
                     self.finish(pending);
                     return;
@@ -1168,14 +1178,29 @@ impl Inner {
                         }
                     }
                 }
+                // Neither: this was heard before its request was. The
+                // subscriber records on several threads and a report with no
+                // unit is not on its request's, so it can arrive first. Kept
+                // for the batch to pick up when it closes.
+                parked.failures.push((
+                    Instant::now(),
+                    EarlyFailure {
+                        entry,
+                        failed_job,
+                        method: method.to_string(),
+                        path: path.to_string(),
+                    },
+                ));
+                let overflow =
+                    (parked.failures.len() > MAX_PARKED).then(|| parked.failures.remove(0).1);
+                drop(parked);
+                if let Some(oldest) = overflow {
+                    self.finish(orphan(oldest.entry, oldest.failed_job));
+                }
+                return;
             }
         }
-        let mut pending = Pending::new(BatchKind::Other);
-        pending.failed_job = failed_job;
-        pending.started_at = entry.occurred_at;
-        pending.duration_us = Some(0);
-        pending.push(entry);
-        self.finish(pending);
+        self.finish(orphan(entry, failed_job));
     }
 
     // --- closing ----------------------------------------------------------
@@ -1238,11 +1263,23 @@ impl Inner {
             && !reported
             && pending.status.is_some_and(|s| s >= awaited)
         {
-            let overflow = {
-                let mut parked = self.parked.lock().unwrap_or_else(|e| e.into_inner());
-                parked.push((Instant::now(), pending));
-                (parked.len() > MAX_PARKED).then(|| parked.remove(0).1)
-            };
+            let mut parked = self.parked.lock().unwrap_or_else(|e| e.into_inner());
+            // Its failure was heard first and is waiting for it.
+            let early = parked
+                .failures
+                .iter()
+                .position(|(_, f)| request_is(&pending, &f.method, &f.path))
+                .map(|at| parked.failures.remove(at).1);
+            if let Some(early) = early {
+                drop(parked);
+                pending.failed_job |= early.failed_job;
+                pending.push(early.entry);
+                self.finish(pending);
+                return;
+            }
+            parked.batches.push((Instant::now(), pending));
+            let overflow = (parked.batches.len() > MAX_PARKED).then(|| parked.batches.remove(0).1);
+            drop(parked);
             if let Some(oldest) = overflow {
                 self.finish(oldest);
             }
@@ -1257,9 +1294,18 @@ impl Inner {
             let mut parked = self.parked.lock().unwrap_or_else(|e| e.into_inner());
             let now = Instant::now();
             let (due, keep): (Vec<_>, Vec<_>) =
-                parked.drain(..).partition(|(at, _)| now.duration_since(*at) >= older_than);
-            *parked = keep;
-            due.into_iter().map(|(_, p)| p).collect()
+                parked.batches.drain(..).partition(|(at, _)| now.duration_since(*at) >= older_than);
+            parked.batches = keep;
+            // A failure nobody's batch came for gets one of its own.
+            let (unclaimed, waiting): (Vec<_>, Vec<_>) = parked
+                .failures
+                .drain(..)
+                .partition(|(at, _)| now.duration_since(*at) >= older_than);
+            parked.failures = waiting;
+            due.into_iter()
+                .map(|(_, p)| p)
+                .chain(unclaimed.into_iter().map(|(_, f)| orphan(f.entry, f.failed_job)))
+                .collect()
         };
         for pending in due {
             self.finish(pending);
@@ -1511,6 +1557,34 @@ async fn resolve_code_traces(closed: Vec<Kept>) -> Vec<Batch> {
 const CODE_TRACE_FRAMES: usize = 12;
 
 /// Whether `pending` is the request `method path`.
+/// What is waiting for its other half: see "A failure reported after its
+/// request" in the module docs.
+#[derive(Default)]
+pub(crate) struct Parked {
+    /// Closed request batches with a failing status and no failure yet.
+    pub(crate) batches: Vec<(Instant, Pending)>,
+    /// Failures of a request whose batch has not closed yet.
+    pub(crate) failures: Vec<(Instant, EarlyFailure)>,
+}
+
+/// A request's failure that was heard before its batch closed.
+pub(crate) struct EarlyFailure {
+    entry: Entry,
+    failed_job: bool,
+    method: String,
+    path: String,
+}
+
+/// A batch of its own for a failure that belongs to no batch.
+fn orphan(entry: Entry, failed_job: bool) -> Pending {
+    let mut pending = Pending::new(BatchKind::Other);
+    pending.failed_job = failed_job;
+    pending.started_at = entry.occurred_at;
+    pending.duration_us = Some(0);
+    pending.push(entry);
+    pending
+}
+
 fn request_is(pending: &Pending, method: &str, path: &str) -> bool {
     let root = pending
         .root
@@ -2573,12 +2647,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_failed_request_heard_before_its_request_still_joins_its_batch() {
+        // The subscriber records on several threads, and a report with no
+        // unit is not on its request's: it can be handled first.
+        let rig = rig(production());
+        rig.events.dispatch(boom()).await.unwrap();
+        rig.events.settled().await;
+        assert_eq!(rig.lookout.inner.parked.lock().unwrap().failures.len(), 1, "kept");
+        request(&rig, "/posts/1", 500, || query("SELECT 1"));
+        rig.flush().await;
+        let batches = rig.store.all();
+        assert_eq!(batches.len(), 1, "{batches:#?}");
+        assert_eq!(batches[0].kind, BatchKind::Request);
+        assert!(batches[0].has_exception);
+        assert_eq!(batches[0].entries.len(), 3, "request, query, exception");
+        assert!(rig.lookout.inner.parked.lock().unwrap().failures.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_request_failure_no_batch_comes_for_gets_one_of_its_own() {
+        let rig = rig(production());
+        rig.events.dispatch(boom()).await.unwrap();
+        rig.flush().await;
+        let batches = rig.store.all();
+        assert_eq!(batches.len(), 1, "{batches:#?}");
+        assert_eq!(batches[0].kind, BatchKind::Other);
+        assert!(batches[0].has_exception);
+    }
+
+    #[tokio::test]
     async fn a_failed_request_reported_after_its_batch_was_parked_joins_it() {
         let rig = rig(production());
         request(&rig, "/posts/1", 500, || query("SELECT 1"));
         // The batch has closed and is waiting: the report comes later still.
         rig.events.settled().await;
-        assert_eq!(rig.lookout.inner.parked.lock().unwrap().len(), 1, "parked");
+        assert_eq!(rig.lookout.inner.parked.lock().unwrap().batches.len(), 1, "parked");
         rig.events.dispatch(boom()).await.unwrap();
         rig.flush().await;
         let batches = rig.store.all();
@@ -2599,7 +2702,7 @@ mod tests {
         .await;
         drop(unit);
         rig.events.settled().await;
-        assert!(rig.lookout.inner.parked.lock().unwrap().is_empty(), "nothing to wait for");
+        assert!(rig.lookout.inner.parked.lock().unwrap().batches.is_empty(), "nothing to wait for");
         rig.lookout.flush().await;
         assert_eq!(rig.store.all().len(), 1);
         assert!(rig.store.all()[0].has_exception);

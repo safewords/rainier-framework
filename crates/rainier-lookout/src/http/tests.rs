@@ -1468,7 +1468,9 @@ async fn the_link_reaches_what_a_viewer_reads_only_where_the_lookout_says_so() {
     assert!(batch["data"]["entries"].as_array().is_some_and(|e| !e.is_empty()), "{batch}");
     let on_the_wire =
         String::from_utf8_lossy(&viewer.heard.lock().unwrap().last().unwrap().1).to_string();
-    assert!(!on_the_wire.contains(&id), "sealed");
+    // Not the id: the sample's are two characters, which ciphertext holds by
+    // chance about once in a hundred runs. A key every plaintext batch has.
+    assert!(!on_the_wire.contains("\"entries\""), "sealed");
 
     let exceptions = longmire.entries("exception", "limit=5").await;
     assert_eq!(exceptions["services"][0]["status"], "ok", "{exceptions}");

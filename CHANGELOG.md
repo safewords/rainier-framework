@@ -10,10 +10,14 @@ the release as a whole and names the crate it landed in.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A request's failure heard before the request is no longer recorded apart from it** (`rainier-lookout`): Lookout records on several threads, each unit of work on one, and a failure the HTTP kernel reports after its unit is on none of them. Handled first, it became a batch of its own while the request's batch waited for a failure that had already come, then was written without it. Such a report is now kept for the same quarter of a second a closed batch waits, and the request's batch takes it when it closes; one no batch comes for is still written as its own. The test for it failed about one run in ten.
+
 ### Changed
 
 - Every locked dependency is at its latest release (rustls 0.23.48, hyper 1.13, h2 0.4.21, kube 5.2 among them), which also drops the yanked pin-project-lite 0.2.17.
-- **TLS runs on aws-lc-rs, not ring** (`rainier-http-client`, `rainier-mail`, `rainier-queue`, `rainier-drivers`): rustls 0.23.48 deprecates its ring provider because ring has no post-quantum key exchange. The HTTP transport, SMTP, the Kubernetes dispatcher and the Kafka driver now install or pass `rustls::crypto::aws_lc_rs::default_provider()`, so outbound TLS offers the X25519MLKEM768 hybrid first. aws-lc-rs was already in any build with an AWS driver; a build without one now compiles `aws-lc-sys`, which needs a C compiler in the build image. An application that installs a provider itself before the framework does still wins; one that calls `rustls::crypto::ring::default_provider` needs rustls's `ring` feature of its own, since the framework no longer turns it on (the `kafka` driver's rskafka still does).
+- **TLS runs on aws-lc-rs, not ring** (`rainier-http-client`, `rainier-mail`, `rainier-queue`, `rainier-drivers`): rustls 0.23.48 deprecates its ring provider because ring has no post-quantum key exchange. The HTTP transport, SMTP, the Kubernetes dispatcher and the Kafka driver now install or pass `rustls::crypto::aws_lc_rs::default_provider()`, so outbound TLS offers the X25519MLKEM768 hybrid first. aws-lc-rs was already in any build with an AWS driver; a build without one now compiles `aws-lc-sys`, which needs a C compiler in the build image. Database TLS moves with it: `rainier-drivers` names sqlx's aws-lc-rs backend itself instead of taking the ring one through sea-orm's `runtime-tokio-rustls`; an application that turns that sea-orm feature on puts database TLS back on ring. Only the `kafka` driver's rskafka still compiles ring. An application that installs a provider itself before the framework does still wins; one that calls `rustls::crypto::ring::default_provider` needs rustls's `ring` feature of its own, since the framework no longer turns it on (the `kafka` driver's rskafka still does).
 
 ### Added
 
