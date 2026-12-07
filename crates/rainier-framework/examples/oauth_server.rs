@@ -130,7 +130,7 @@ async fn main() -> Result<()> {
         AuthorizationServer::new(
             store.clone() as Arc<dyn OAuthStore>,
             sealer,
-            AccessTokenSigner::generate(2048)?,
+            AccessTokenSigner::generate(3072)?,
             hasher.clone(),
         )
         .scopes(

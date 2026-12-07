@@ -57,9 +57,10 @@ openssl pkey -in oauth-private.key -pubout -out oauth-public.key
 let signer = AccessTokenSigner::from_pem(&env.string("OAUTH_PRIVATE_KEY", ""))?;
 ```
 
-`AccessTokenSigner::generate(2048)` makes a throwaway key for tests and local
+`AccessTokenSigner::generate(3072)` makes a throwaway key for tests and local
 development — never for a deployment, where a new key per boot logs every
-client out.
+client out. The library's own tests mint a 2048-bit key; generating 3072
+bits is slow. Tokens stay RS256.
 
 Refresh tokens and codes are sealed with the application's own encrypter, so
 they rotate with `APP_KEY`:
