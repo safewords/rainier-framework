@@ -299,7 +299,7 @@ who cannot also *mint* one, which makes a published JWKS meaningless.
 ```rust
 JwtKey::rs256_from_pem("2026-07", &pem)?    // PKCS#8 or PKCS#1
 JwtKey::es256_from_pem("2026-07", &pem)?
-JwtKey::generate_rs256("2026-07", 2048)?    // tests, and a first boot
+JwtKey::generate_rs256("2026-07", 3072)?    // a first boot; tests mint 2048
 ```
 
 The `kid` travels in every token's header, so it has to be **stable across

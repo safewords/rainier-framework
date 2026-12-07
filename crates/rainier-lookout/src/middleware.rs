@@ -527,10 +527,14 @@ mod tests {
         flushed(&lookout, &events).await;
 
         let batches = store.all();
-        let summaries: Vec<&str> = batches.iter().map(|b| b.summary.as_str()).collect();
-        assert_eq!(summaries, vec!["GET /posts/{post} 200", "GET /boom 500"], "{batches:#?}");
+        // Oldest stored first, and a failure can be stored before the request
+        // that was issued first. The assertions are about the batches, not
+        // that order.
+        let mut summaries: Vec<&str> = batches.iter().map(|b| b.summary.as_str()).collect();
+        summaries.sort_unstable();
+        assert_eq!(summaries, vec!["GET /boom 500", "GET /posts/{post} 200"], "{batches:#?}");
 
-        let post = &batches[0];
+        let post = batches.iter().find(|b| b.summary == "GET /posts/{post} 200").expect("the post");
         assert_eq!(post.kind, BatchKind::Request);
         assert_eq!(post.route_name.as_deref(), Some("posts.show"));
         assert_eq!(post.status, Some(200));
@@ -542,7 +546,7 @@ mod tests {
 
         // The failure was reported by the kernel after the middleware had
         // seen the response, and joined its request's batch.
-        let boom = &batches[1];
+        let boom = batches.iter().find(|b| b.summary == "GET /boom 500").expect("the failure");
         assert!(boom.has_exception);
         assert_eq!(boom.route_pattern.as_deref(), Some("/boom"));
         let exception =
