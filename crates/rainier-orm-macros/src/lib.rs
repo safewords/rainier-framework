@@ -12,6 +12,9 @@
 //! #[orm(table = "posts")]
 //! #[orm(index = "author_id, created_at")]      // composite index
 //! #[orm(unique = "author_id, slug")]           // composite unique
+//! #[orm(unique = "uq_short = a, b, c, d")]     // …named, when the generated
+//!                                              // name would pass MariaDB's
+//!                                              // 64-character identifier cap
 //! struct Post {
 //!     #[orm(pk, auto_increment)]
 //!     id: u64,
@@ -106,6 +109,12 @@ pub fn derive_entity(input: TokenStream) -> TokenStream {
     struct IndexDef {
         columns: Vec<String>,
         unique: bool,
+        /// An explicit index name, when the declaration gave one as
+        /// `"name = col, col, …"`. MariaDB caps identifiers at 64 characters;
+        /// the generated `{prefix}_{table}_{columns}` name overruns that as
+        /// soon as the columns are long enough, and the migration fails at
+        /// run time — the one failure a compile-time check can catch.
+        name: Option<String>,
     }
 
     // --- struct-level: table name + composite index/unique declarations ---
@@ -116,16 +125,19 @@ pub fn derive_entity(input: TokenStream) -> TokenStream {
             let _ = attr.parse_nested_meta(|meta| {
                 if meta.path.is_ident("table") {
                     table = meta.value()?.parse::<LitStr>()?.value();
-                } else if meta.path.is_ident("index") {
-                    composite.push(IndexDef {
-                        columns: split_columns(&meta.value()?.parse::<LitStr>()?.value()),
-                        unique: false,
-                    });
-                } else if meta.path.is_ident("unique") {
-                    composite.push(IndexDef {
-                        columns: split_columns(&meta.value()?.parse::<LitStr>()?.value()),
-                        unique: true,
-                    });
+                } else if meta.path.is_ident("index") || meta.path.is_ident("unique") {
+                    let unique = meta.path.is_ident("unique");
+                    let value = meta.value()?.parse::<LitStr>()?.value();
+                    // `"name = col, col"` names the index; a bare column list
+                    // keeps the generated name. Column lists never contain
+                    // `=`, so the split is unambiguous.
+                    let (name, columns) = match value.split_once('=') {
+                        Some((name, columns)) => {
+                            (Some(name.trim().to_string()), split_columns(columns))
+                        }
+                        None => (None, split_columns(&value)),
+                    };
+                    composite.push(IndexDef { columns, unique, name });
                 }
                 Ok(())
             });
@@ -337,7 +349,21 @@ pub fn derive_entity(input: TokenStream) -> TokenStream {
     for ix in &composite {
         let joined = ix.columns.join("_");
         let prefix = if ix.unique { "uq" } else { "idx" };
-        let name = format!("{prefix}_{table}_{joined}");
+        let generated = format!("{prefix}_{table}_{joined}");
+        let name = ix.name.clone().unwrap_or_else(|| generated.clone());
+        // MariaDB caps identifiers at 64 characters. An over-long name fails
+        // the migration at run time, in production, after the table exists —
+        // so it fails here instead, and says how to name it.
+        if name.chars().count() > 64 {
+            return compile_err(&format!(
+                "index name `{name}` is {} characters; MariaDB caps identifiers \
+                 at 64. Name it explicitly: #[orm({} = \"{} = {}\")]",
+                name.chars().count(),
+                if ix.unique { "unique" } else { "index" },
+                name,
+                joined
+            ));
+        }
         let cols = &ix.columns;
         let uniq = ix.unique;
         index_specs.push(quote! {
