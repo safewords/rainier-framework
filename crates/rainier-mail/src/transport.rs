@@ -200,7 +200,7 @@ pub fn render_eml(message: &Message) -> String {
     }
     for attachment in &message.attachments {
         let _ = writeln!(out, "--{boundary}");
-        let _ = writeln!(out, "Content-Type: {}", attachment.content_type);
+        let _ = writeln!(out, "Content-Type: {}", sanitize_header(&attachment.content_type));
         let _ = writeln!(out, "Content-Transfer-Encoding: base64");
         let _ = writeln!(
             out,

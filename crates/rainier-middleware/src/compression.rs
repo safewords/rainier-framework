@@ -126,7 +126,19 @@ impl Middleware for Compress {
 
         // Compressible by type, so a cache must key on the request's
         // `accept-encoding` even if this particular response went out plain.
-        response = response.with_header("vary", "accept-encoding");
+        // Added, not set: a response that already varies on something else
+        // (`origin`, from the CORS middleware inside this one) must keep it,
+        // or a shared cache serves one origin's answer to another.
+        let varies_already = response
+            .headers()
+            .get_all("vary")
+            .iter()
+            .filter_map(|value| value.to_str().ok())
+            .flat_map(|value| value.split(','))
+            .any(|name| name.trim().eq_ignore_ascii_case("accept-encoding"));
+        if !varies_already {
+            response = response.with_added_header("vary", "accept-encoding");
+        }
 
         let Some(encoding) = accepted.as_deref().and_then(best_encoding) else {
             return response;
@@ -322,6 +334,15 @@ mod tests {
         let mut out = String::new();
         flate2::read::GzDecoder::new(bytes).read_to_string(&mut out).unwrap();
         out
+    }
+
+    #[tokio::test]
+    async fn an_existing_vary_header_is_kept() {
+        let response = respond(Some("gzip"), json(json_body()).with_header("vary", "origin")).await;
+
+        let varies: Vec<_> =
+            response.headers().get_all("vary").iter().map(|v| v.to_str().unwrap()).collect();
+        assert_eq!(varies, ["origin", "accept-encoding"]);
     }
 
     #[tokio::test]

@@ -498,13 +498,14 @@ impl SubSelect {
 
     /// `LIMIT`.
     pub fn limit(mut self, n: u64) -> Self {
-        self.limit = Some(n);
+        // Clamped: the binder converts to `i64` and panics past it.
+        self.limit = Some(Ord::min(n, i64::MAX as u64));
         self
     }
 
     /// `OFFSET`.
     pub fn offset(mut self, n: u64) -> Self {
-        self.offset = Some(n);
+        self.offset = Some(Ord::min(n, i64::MAX as u64));
         self
     }
 

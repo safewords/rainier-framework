@@ -526,6 +526,18 @@ impl SessionStore for ForeignSessionStore {
         }
     }
 
+    fn encode_lasting(
+        &self,
+        id: &str,
+        data: &SessionData,
+        lifetime: std::time::Duration,
+    ) -> Result<String> {
+        match Self::foreign(id) {
+            Some(php_id) => Ok(self.derived_id(php_id)),
+            None => self.inner.encode_lasting(id, data, lifetime),
+        }
+    }
+
     fn decode(&self, value: &str) -> Result<(String, Option<SessionData>)> {
         if let Ok(decoded) = self.inner.decode(value) {
             return Ok(decoded);

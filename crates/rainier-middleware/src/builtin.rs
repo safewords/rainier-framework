@@ -566,14 +566,14 @@ impl ThrottleRequests {
     /// The key a request is counted under, namespaced.
     fn key(&self, request: &Request) -> Option<String> {
         let key = match &self.key_by {
-            Some(key_by) => key_by(request)?,
+            Some(key_by) => storable_key(key_by(request)?),
             // The address, not the bearer token: this runs before anything
             // has checked the token, so a client sending a different made-up
             // one each time would get a fresh allowance each time. Key by the
             // authenticated caller with `keyed_by`, in a throttle placed
             // after the guard.
             None => match request.ip() {
-                Some(ip) => format!("ip:{ip}"),
+                Some(ip) => format!("ip:{}", rate_limit_address(ip)),
                 None => "anonymous".to_string(),
             },
         };
@@ -604,7 +604,7 @@ impl ThrottleRequests {
         };
 
         let address = match request.ip() {
-            Some(ip) => format!("ip:{ip}:bearers"),
+            Some(ip) => format!("ip:{}:bearers", rate_limit_address(ip)),
             None => "anonymous:bearers".to_string(),
         };
         // The digest, not the token: a counter's key is written to a cache
@@ -1136,5 +1136,77 @@ mod tests {
         )
         .into_response();
         assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    }
+}
+
+/// A caller-chosen throttle key in a form every store accepts.
+///
+/// `keyed_by` is usually given request input (an email, a username), and a
+/// store may refuse a key that is long or holds a space or control character.
+/// A refused key is an error from the store, and a throttle that cannot count
+/// lets the request through, so input shaped to be refused would be input
+/// that is never limited. Such a key is counted under its digest instead.
+fn storable_key(key: String) -> String {
+    let plain = key.len() <= 120 && key.bytes().all(|b| b.is_ascii_graphic());
+    if plain {
+        return key;
+    }
+    use sha2::Digest as _;
+    let digest: String =
+        sha2::Sha256::digest(key.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+    format!("sha256:{digest}")
+}
+
+/// The address a request is rate limited under.
+///
+/// An IPv6 client is counted by its /64, not its full address: a single
+/// subscriber is normally handed the whole /64, so counting each address
+/// separately gives one client 2^64 allowances. An IPv4-mapped address is
+/// counted as the IPv4 address it stands for, so the same client is one
+/// bucket whichever form the listener reports.
+fn rate_limit_address(ip: std::net::IpAddr) -> String {
+    match ip {
+        std::net::IpAddr::V4(v4) => v4.to_string(),
+        std::net::IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => v4.to_string(),
+            None => {
+                let network = u128::from(v6) & (u128::MAX << 64);
+                format!("{}/64", std::net::Ipv6Addr::from(network))
+            }
+        },
+    }
+}
+
+#[cfg(test)]
+mod rate_limit_address_tests {
+    use super::{rate_limit_address, storable_key};
+
+    #[test]
+    fn a_key_a_store_might_refuse_is_counted_under_its_digest() {
+        assert_eq!(storable_key("someone@example.com".into()), "someone@example.com");
+
+        let spaced = storable_key("someone@example.com ".into());
+        assert!(spaced.starts_with("sha256:") && spaced.len() == 71, "{spaced}");
+        assert_ne!(spaced, storable_key("someone@example.com  ".into()));
+        assert!(storable_key("x".repeat(500)).starts_with("sha256:"));
+    }
+
+    #[test]
+    fn ipv4_is_counted_by_the_address() {
+        assert_eq!(rate_limit_address("203.0.113.7".parse().unwrap()), "203.0.113.7");
+    }
+
+    #[test]
+    fn ipv6_addresses_in_one_slash_64_share_a_bucket() {
+        let a = rate_limit_address("2001:db8:1:2:aaaa::1".parse().unwrap());
+        let b = rate_limit_address("2001:db8:1:2:ffff:ffff:ffff:ffff".parse().unwrap());
+        assert_eq!(a, "2001:db8:1:2::/64");
+        assert_eq!(a, b);
+        assert_ne!(a, rate_limit_address("2001:db8:1:3::1".parse().unwrap()));
+    }
+
+    #[test]
+    fn an_ipv4_mapped_address_is_its_ipv4_address() {
+        assert_eq!(rate_limit_address("::ffff:203.0.113.7".parse().unwrap()), "203.0.113.7");
     }
 }

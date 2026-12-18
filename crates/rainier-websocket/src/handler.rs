@@ -306,6 +306,24 @@ impl Rooms {
         self.lock().get(room).map_or(0, Vec::len)
     }
 
+    /// Whether `socket` is in `room`.
+    pub fn contains(&self, room: &str, socket: crate::socket::SocketId) -> bool {
+        self.lock()
+            .get(room)
+            .is_some_and(|room| room.iter().any(|existing| existing.id() == socket))
+    }
+
+    /// How many rooms `socket` is in.
+    ///
+    /// For a handler that lets a client choose its rooms, to cap how many one
+    /// connection may hold.
+    pub fn joined(&self, socket: crate::socket::SocketId) -> usize {
+        self.lock()
+            .values()
+            .filter(|room| room.iter().any(|existing| existing.id() == socket))
+            .count()
+    }
+
     /// The rooms that have anyone in them.
     pub fn rooms(&self) -> Vec<String> {
         self.lock().keys().cloned().collect()

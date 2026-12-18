@@ -487,7 +487,12 @@ fn is_email(value: &str) -> bool {
     let Some((local, domain)) = value.split_once('@') else {
         return false;
     };
-    if local.is_empty() || domain.is_empty() || value.contains(' ') {
+    // No whitespace or control characters anywhere: an address ends up in a
+    // mail header, and a line break in one is a second header.
+    if local.is_empty()
+        || domain.is_empty()
+        || value.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
         return false;
     }
     if domain.contains('@') || domain.starts_with('.') || domain.ends_with('.') {
@@ -751,5 +756,18 @@ mod tests {
             message(&Rule::Required, "email_address", json!(null)),
             "The email address field is required."
         );
+    }
+}
+
+#[cfg(test)]
+mod email_control_character_tests {
+    use super::is_email;
+
+    #[test]
+    fn an_address_with_a_line_break_or_control_character_is_not_an_email() {
+        assert!(is_email("someone@example.com"));
+        assert!(!is_email("someone@example.com\r\nBcc: other@example.com"));
+        assert!(!is_email("some\tone@example.com"));
+        assert!(!is_email("someone@exam\u{0}ple.com"));
     }
 }

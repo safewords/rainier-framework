@@ -106,6 +106,27 @@ impl Request {
         &self.method
     }
 
+    /// The method as a label for metrics and diagnostics: one of the nine
+    /// standard methods, or `_OTHER`.
+    ///
+    /// A client may send any token as a method. Recorded as sent, each
+    /// invented one would be a new series or a new row, so what is counted
+    /// is a closed set.
+    pub fn method_label(&self) -> &'static str {
+        match self.method.as_str() {
+            "GET" => "GET",
+            "HEAD" => "HEAD",
+            "POST" => "POST",
+            "PUT" => "PUT",
+            "PATCH" => "PATCH",
+            "DELETE" => "DELETE",
+            "OPTIONS" => "OPTIONS",
+            "CONNECT" => "CONNECT",
+            "TRACE" => "TRACE",
+            _ => "_OTHER",
+        }
+    }
+
     /// The full request URI.
     pub fn uri(&self) -> &Uri {
         &self.uri

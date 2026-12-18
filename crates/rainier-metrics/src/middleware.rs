@@ -77,7 +77,7 @@ impl RecordMetrics {
 impl Middleware for RecordMetrics {
     async fn handle(&self, request: Request, next: Next) -> Response {
         // Both read before `next`, because it takes the request.
-        let method = request.method().to_string();
+        let method = request.method_label().to_string();
         let route = Self::route_of(&request);
 
         self.metrics.add(IN_FLIGHT, Labels::new(), 1.0);

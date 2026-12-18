@@ -574,11 +574,16 @@ impl Jwt {
             validation.required_spec_claims.insert("nbf".to_string());
         }
 
+        // Required, not only compared: `jsonwebtoken` checks the value of a
+        // claim that is there and says nothing about one that is not, so a
+        // token with no `aud` at all would pass a verifier that asked for one.
         if let Some(issuer) = &self.issuer {
             validation.set_issuer(&[issuer]);
+            validation.required_spec_claims.insert("iss".to_string());
         }
         if !self.audience.is_empty() {
             validation.set_audience(&self.audience);
+            validation.required_spec_claims.insert("aud".to_string());
         } else {
             // Otherwise `jsonwebtoken` refuses a token carrying an `aud` this
             // service did not ask about, which is not what "no audience
@@ -832,6 +837,19 @@ mod tests {
             .sign(&Claims { iss: Some("https://evil.example.com".into()), ..claims() })
             .unwrap();
         assert!(signer.verify::<Claims>(&impostor).is_err());
+    }
+
+    #[test]
+    fn a_token_missing_a_configured_issuer_or_audience_is_refused() {
+        // Absent is not the same as matching: a token that simply leaves the
+        // claim out must not pass a verifier that asked for it.
+        let wants_issuer = rsa_jwt().issued_by("https://id.example.com");
+        let bare = wants_issuer.sign(&Claims { iss: None, ..claims() }).unwrap();
+        assert!(wants_issuer.verify::<Claims>(&bare).is_err());
+
+        let wants_audience = rsa_jwt().for_audience("api");
+        let bare = wants_audience.sign(&Claims { aud: None, ..claims() }).unwrap();
+        assert!(wants_audience.verify::<Claims>(&bare).is_err());
     }
 
     #[test]

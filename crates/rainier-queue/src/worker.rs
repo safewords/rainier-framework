@@ -1625,6 +1625,15 @@ impl Worker {
     async fn release_uniqueness(&self, job: &QueuedJob) {
         let (Some(key), Some(locks)) = (&job.unique_key, &self.locks) else { return };
 
+        // The key comes out of the envelope, and the release below is forced.
+        // Only this job's own uniqueness lock may be named: anything else is
+        // somebody's lock (a scheduler overlap, an application mutex) that a
+        // crafted envelope would be asking this worker to break.
+        if !key.starts_with(&format!("queue:unique:{}:", job.name)) {
+            tracing::warn!(job = %job.name, key = %key, "ignored a uniqueness key that is not this job's");
+            return;
+        }
+
         // `force_release`, because the token belongs to the process that
         // dispatched this — long gone, and it never handed it over. Nothing
         // else takes this key.

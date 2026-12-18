@@ -10,6 +10,19 @@ the release as a whole and names the crate it landed in.
 
 ## [Unreleased]
 
+### Security
+
+- **A token with no `iss` or `aud` is refused by a verifier that asked for one** (`rainier-crypt`): `Jwt::issued_by` and `for_audience` compared the claim when it was there and accepted a token that left it out. A token signed by the right key but minted for no audience passed every audience check. Both claims are now required when configured.
+- **A cookie session always carries a server-side expiry** (`rainier-session`): `CookieSessionStore` sealed an expiry only when `.lasting()` was called, so without it a copied cookie was a session until the application key changed. The session middleware now passes its configured lifetime to the store (`SessionStore::encode_lasting`), and the cookie store seals it in unless it has a lifetime of its own. A cookie written before this carries no expiry and is still read once; the response re-seals it with one, but a copy taken before the upgrade stays valid until the key is rotated.
+- **IPv6 clients are rate limited by their /64** (`rainier-middleware`): `ThrottleRequests` counted each IPv6 address separately, and one subscriber normally holds a whole /64, so rotating the address gave a fresh allowance every request. IPv4-mapped addresses are counted as their IPv4 address.
+- **A throttle key a store would refuse is counted under its digest** (`rainier-middleware`): a `keyed_by` value that is long, or holds a space or control character, is refused by Memcached, and a throttle that cannot count lets the request through; an email padded or given a trailing space was never limited. Such keys are now hashed. Plain keys are unchanged.
+- **The Pusher-protocol server caps channel names and channels per connection** (`rainier-broadcast`): a public channel needs no signature, so one anonymous socket could subscribe to any number of names of up to a megabyte each and hold that memory while it stayed connected. Names over 200 bytes are refused, and a socket holds at most 100 channels. `Rooms::contains` and `Rooms::joined` (`rainier-websocket`) are what it counts with.
+- **Request methods are recorded from a closed set** (`rainier-http`, `rainier-lookout`, `rainier-metrics`): a client can send any token as a method, and each one became a new Lookout family and a new metrics series. `Request::method_label` answers one of the nine standard methods or `_OTHER`, and both recorders use it.
+- **A queue worker only force-releases a job's own uniqueness lock** (`rainier-queue`): the key came from the envelope, so anyone able to write to the queue could name any lock in the shared lock store and have a worker break it.
+- **`Compress` keeps an existing `Vary`** (`rainier-middleware`): it replaced the header, dropping the CORS middleware's `Vary: Origin` when it sat outside it.
+- **`email` validation refuses control characters and all whitespace** (`rainier-validation`), and a mail attachment's content type is stripped of line breaks like every other header (`rainier-mail`).
+- **`limit` and `offset` above `i64::MAX` are clamped in every builder** (`rainier-orm`, `rainier-database`): two of the three panicked in the binder on Postgres and SQLite.
+
 ### Fixed
 
 - **A request's failure heard before the request is no longer recorded apart from it** (`rainier-lookout`): Lookout records on several threads, each unit of work on one, and a failure the HTTP kernel reports after its unit is on none of them. Handled first, it became a batch of its own while the request's batch waited for a failure that had already come, then was written without it. Such a report is now kept for the same quarter of a second a closed batch waits, and the request's batch takes it when it closes; one no batch comes for is still written as its own. The test for it failed about one run in ten.

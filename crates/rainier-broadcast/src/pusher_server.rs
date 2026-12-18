@@ -77,6 +77,14 @@ const ACTIVITY_TIMEOUT_SECONDS: u64 = 120;
 /// to expect, so a browser never has to be the one to break the silence.
 const KEEPALIVE_SECONDS: u64 = 15;
 
+/// The longest channel name a socket may subscribe to, in bytes. Pusher's own
+/// limit is 164 characters; this leaves room for a prefix.
+const MAX_CHANNEL_NAME_BYTES: usize = 200;
+
+/// How many channels one socket may hold at once. A page subscribes to a
+/// handful; this is far above that and far below what would cost memory.
+const MAX_SUBSCRIPTIONS_PER_SOCKET: usize = 100;
+
 /// A Pusher-protocol server holding its own sockets.
 ///
 /// Mount it on the path `pusher-js` connects to — `/app/{key}` — and give it
@@ -363,6 +371,30 @@ impl PusherServer {
                 &json!({ "code": 4009, "message": "no channel named" }),
             )));
         };
+
+        // A public channel needs no signature, so without these two limits an
+        // anonymous socket could hold as many room names as it liked, each as
+        // long as a frame may be, for as long as it stayed connected.
+        if name.len() > MAX_CHANNEL_NAME_BYTES {
+            return socket.send(Message::text(Self::frame(
+                "pusher:error",
+                None,
+                &json!({ "code": 4009, "message": "channel name is too long" }),
+            )));
+        }
+        if !self.rooms.contains(&name, socket.id())
+            && self.rooms.joined(socket.id()) >= MAX_SUBSCRIPTIONS_PER_SOCKET
+        {
+            tracing::warn!(
+                limit = MAX_SUBSCRIPTIONS_PER_SOCKET,
+                "refused a subscription: the socket is at its channel limit"
+            );
+            return socket.send(Message::text(Self::frame(
+                "pusher:error",
+                None,
+                &json!({ "code": 4100, "message": "too many channels on this connection" }),
+            )));
+        }
 
         let channel = Channel::from_wire_name(&name);
 
@@ -726,5 +758,40 @@ mod tests {
         assert!(!constant_time_eq(b"abc", b"abd"));
         assert!(!constant_time_eq(b"abc", b"ab"));
         assert!(constant_time_eq(b"", b""));
+    }
+
+    fn anonymous_socket(
+    ) -> (Socket, tokio::sync::mpsc::UnboundedReceiver<rainier_websocket::Outbound>) {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        (Socket::new(rainier_websocket::SocketId::next(), "/app/key", Vec::new(), tx), rx)
+    }
+
+    #[test]
+    fn a_channel_name_longer_than_the_limit_is_not_joined() {
+        let server = PusherServer::new(auth());
+        let (socket, _rx) = anonymous_socket();
+        let name = "x".repeat(MAX_CHANNEL_NAME_BYTES + 1);
+
+        server.subscribe(&socket, Some(&json!({ "channel": name }))).unwrap();
+
+        assert_eq!(server.rooms().joined(socket.id()), 0);
+    }
+
+    #[test]
+    fn a_socket_cannot_hold_more_channels_than_the_limit() {
+        let server = PusherServer::new(auth());
+        let (socket, _rx) = anonymous_socket();
+
+        for n in 0..MAX_SUBSCRIPTIONS_PER_SOCKET + 5 {
+            server.subscribe(&socket, Some(&json!({ "channel": format!("public.{n}") }))).unwrap();
+        }
+        assert_eq!(server.rooms().joined(socket.id()), MAX_SUBSCRIPTIONS_PER_SOCKET);
+
+        // Subscribing again to one it already holds is not a new channel, and
+        // leaving one makes room for another.
+        server.subscribe(&socket, Some(&json!({ "channel": "public.0" }))).unwrap();
+        server.rooms().leave("public.0", socket.id());
+        server.subscribe(&socket, Some(&json!({ "channel": "public.new" }))).unwrap();
+        assert!(server.rooms().contains("public.new", socket.id()));
     }
 }

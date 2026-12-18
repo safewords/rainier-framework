@@ -384,7 +384,8 @@ error re-rendering.
 
 #### What it counts against
 
-The default key is the client IP — which is why
+The default key is the client address, with an IPv6 client counted by its
+/64 since that is what one subscriber is given — which is why
 [`TrustProxies`](#trustproxies) matters, because without it configured
 correctly a client can forge the very thing the limiter counts. It is not the
 bearer token: the limiter runs before anything has checked the token, so a

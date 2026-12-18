@@ -261,7 +261,7 @@ impl StartSession {
 
         // Encoded after ageing, so the cookie carries what the next request
         // should see rather than what this one did.
-        self.store.encode(&id, &data)
+        self.store.encode_lasting(&id, &data, self.config.lifetime.to_std().unwrap_or_default())
     }
 }
 
@@ -305,7 +305,11 @@ impl Middleware for StartSession {
             // Touched under an interval ago by this process: the expiry is
             // already about as far out as this touch would put it.
             if !self.touches.due(&id) {
-                return match self.store.encode(&id, &SessionData::default()) {
+                return match self.store.encode_lasting(
+                    &id,
+                    &SessionData::default(),
+                    self.config.lifetime.to_std().unwrap_or_default(),
+                ) {
                     Ok(value) => response.with_cookie(&self.cookie(&value)),
                     Err(_) => response,
                 };
@@ -315,7 +319,11 @@ impl Middleware for StartSession {
                 report(SessionFailed::new(e, "touch")).await;
                 return response;
             }
-            return match self.store.encode(&id, &SessionData::default()) {
+            return match self.store.encode_lasting(
+                &id,
+                &SessionData::default(),
+                self.config.lifetime.to_std().unwrap_or_default(),
+            ) {
                 Ok(value) => response.with_cookie(&self.cookie(&value)),
                 Err(_) => response,
             };

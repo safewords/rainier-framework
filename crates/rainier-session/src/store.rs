@@ -100,6 +100,23 @@ pub trait SessionStore: Send + Sync + 'static {
         Ok(id.to_string())
     }
 
+    /// The cookie value carrying this session, for a cookie that lives
+    /// `lifetime`.
+    ///
+    /// What the middleware calls, with the session lifetime it is configured
+    /// with. A client-side store seals that expiry into the value, so a copy
+    /// of the cookie stops working when the cookie itself would have. The
+    /// default ignores it: a server-side store expires what it holds.
+    fn encode_lasting(
+        &self,
+        id: &str,
+        data: &SessionData,
+        lifetime: std::time::Duration,
+    ) -> Result<String> {
+        let _ = lifetime;
+        self.encode(id, data)
+    }
+
     /// Recover a session id — and, for a client-side store, its data — from a
     /// cookie value.
     ///

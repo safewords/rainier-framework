@@ -345,12 +345,15 @@ instances. That is the entire appeal, and every limitation follows from it:
 - **No revocation.** A session you cannot see is a session you cannot end. There
   is no "log out all my devices", no invalidating everything when a password
   changes, and a stolen cookie works until it expires.
-- **It expires only if you say when.** The cookie's `Max-Age` is the
-  browser's to honour; a copy of the value is not bound by it. Give the store
-  the session lifetime, `CookieSessionStore::new(crypt).lasting(lifetime)`,
-  and the expiry is sealed inside the value and checked on every request,
-  moving forward each time the cookie is re-sent. Without `lasting`, a copied
-  cookie is a session until the application key changes.
+- **Its expiry is sealed inside it.** The cookie's `Max-Age` is the
+  browser's to honour; a copy of the value is not bound by it. So the
+  session middleware hands the store its configured lifetime, and the expiry
+  is sealed inside the value and checked on every request, moving forward
+  each time the cookie is re-sent. `CookieSessionStore::new(crypt).lasting(lifetime)`
+  sets a different one. A cookie written before the store sealed one (an
+  older framework version without `lasting`) carries none: it is read, and
+  re-sealed on the way out, but a copy of it stays good until the
+  application key is rotated.
 - **Nothing in it is single-use.** An older cookie restores whatever it held,
   a consumed challenge or nonce included. Keep those in the cache.
 - **~3.5 KB, hard.** Browsers guarantee 4096 bytes per cookie *including* its

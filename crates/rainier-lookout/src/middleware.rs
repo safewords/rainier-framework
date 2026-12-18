@@ -65,7 +65,7 @@ impl Middleware for LookoutMiddleware {
 
         // No unit around us: open the request's, so it has a batch.
         let Some(events) = inner.events() else { return next.run(request).await };
-        let method = request.method().as_str().to_string();
+        let method = request.method_label().to_string();
         let path = request.path().to_string();
         let unit = Unit::on(&events, UnitKind::Request, None, Some(path.clone()));
         let lookout = self.lookout.clone();

@@ -129,6 +129,35 @@ impl CookieSessionStore {
     }
 }
 
+impl CookieSessionStore {
+    fn seal(
+        &self,
+        id: &str,
+        data: &SessionData,
+        lifetime: Option<std::time::Duration>,
+    ) -> Result<String> {
+        let exp = lifetime.map(|lifetime| {
+            now().saturating_add(i64::try_from(lifetime.as_secs()).unwrap_or(i64::MAX))
+        });
+        let envelope = Envelope { id: id.to_string(), data: data.clone(), exp };
+        let sealed = self.crypt.encrypt_json(&envelope)?;
+
+        if sealed.len() > self.max_bytes {
+            // Refused rather than truncated or sent anyway: an over-long cookie
+            // is dropped by the browser without a word, and the symptom is a
+            // session that mysteriously does not persist for some users.
+            return Err(Error::internal(format!(
+                "this session is {} bytes encrypted, over the {} the cookie driver allows. \
+                 Move the large values to a server-side store, or switch the session driver.",
+                sealed.len(),
+                self.max_bytes
+            )));
+        }
+
+        Ok(sealed)
+    }
+}
+
 impl SessionStore for CookieSessionStore {
     fn name(&self) -> &str {
         "cookie"
@@ -161,25 +190,19 @@ impl SessionStore for CookieSessionStore {
     }
 
     fn encode(&self, id: &str, data: &SessionData) -> Result<String> {
-        let exp = self.lifetime.map(|lifetime| {
-            now().saturating_add(i64::try_from(lifetime.as_secs()).unwrap_or(i64::MAX))
-        });
-        let envelope = Envelope { id: id.to_string(), data: data.clone(), exp };
-        let sealed = self.crypt.encrypt_json(&envelope)?;
+        self.seal(id, data, self.lifetime)
+    }
 
-        if sealed.len() > self.max_bytes {
-            // Refused rather than truncated or sent anyway: an over-long cookie
-            // is dropped by the browser without a word, and the symptom is a
-            // session that mysteriously does not persist for some users.
-            return Err(Error::internal(format!(
-                "this session is {} bytes encrypted, over the {} the cookie driver allows. \
-                 Move the large values to a server-side store, or switch the session driver.",
-                sealed.len(),
-                self.max_bytes
-            )));
-        }
-
-        Ok(sealed)
+    /// The store's own [`lasting`](Self::lasting) wins; without one, the
+    /// lifetime the middleware is configured with is sealed in, so a session
+    /// cookie is never without a server-side expiry.
+    fn encode_lasting(
+        &self,
+        id: &str,
+        data: &SessionData,
+        lifetime: std::time::Duration,
+    ) -> Result<String> {
+        self.seal(id, data, Some(self.lifetime.unwrap_or(lifetime)))
     }
 
     fn decode(&self, value: &str) -> Result<(String, Option<SessionData>)> {
@@ -250,6 +273,28 @@ mod tests {
         // is still read; the next response seals one in.
         let unstamped = CookieSessionStore::new(crypt).encode(&id, &data(7)).unwrap();
         assert_eq!(store.decode(&unstamped).unwrap().1.unwrap().values["user_id"], 7);
+    }
+
+    #[test]
+    fn the_middleware_lifetime_is_sealed_in_when_the_store_has_none() {
+        let crypt = Encryption::from_keys(KeyRing::new(Key::generate()));
+        let store = CookieSessionStore::new(crypt.clone());
+        let id = generate_session_id();
+
+        let cookie =
+            store.encode_lasting(&id, &data(7), std::time::Duration::from_secs(60)).unwrap();
+        let envelope: Envelope = crypt.decrypt_json(&cookie).unwrap();
+
+        let exp = envelope.exp.expect("an expiry is sealed in");
+        assert!(exp > now() && exp <= now() + 60, "{exp}");
+
+        // The store's own lifetime, when it has one, is the one used.
+        let own = CookieSessionStore::new(crypt.clone())
+            .lasting(std::time::Duration::from_secs(3600))
+            .encode_lasting(&id, &data(7), std::time::Duration::from_secs(60))
+            .unwrap();
+        let envelope: Envelope = crypt.decrypt_json(&own).unwrap();
+        assert!(envelope.exp.unwrap() > now() + 60);
     }
 
     #[test]
