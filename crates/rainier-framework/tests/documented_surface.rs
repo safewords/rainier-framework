@@ -457,10 +457,11 @@ fn tokens() -> Result<()> {
 #[cfg(feature = "fpe")]
 #[allow(dead_code, reason = "compiling is the point")]
 fn format_preserving() -> Result<()> {
-    use rainier_crypt::fpe::Ff1;
-    use rainier_crypt::Key;
+    use rainier_framework::crypt::fpe::Ff1;
+    use rainier_framework::crypt::Key;
 
-    let ff1 = Ff1::new(&Key::generate(), 10)?;
+    let ff1 = Ff1::new(&Key::generate(), 16)?;
+    let _ = Ff1::with_raw_key(&[0u8; 32], 2)?;
     let order = ff1.encrypt_number(b"orders", 1_048_576, 12)?;
     let _ = ff1.decrypt_number(b"orders", order, 12)?;
     let digits = ff1.encrypt(b"orders", &[4, 1, 1, 1, 1, 1, 1])?;

@@ -1,13 +1,20 @@
 //! Format-preserving encryption: FF1 (NIST SP 800-38G) with AES-256.
+//!
+//! Only power-of-two radixes are accepted.
 
 use aes::Aes256;
 use fpe::ff1::{FlexibleNumeralString, FF1};
+use hkdf::Hkdf;
 use rainier_support::{Error, Result};
+use sha2::Sha256;
 
-use crate::Key;
+use crate::key::{Key, KEY_LEN};
 
 /// The largest radix FF1 accepts here: numerals are `u16`.
 pub const MAX_RADIX: u32 = 1 << 16;
+
+/// The smallest domain, `radix^length`, SP 800-38G Rev. 1 allows.
+pub const MIN_DOMAIN: u128 = 1_000_000;
 
 /// An FF1 permutation of numeral strings in one radix, under one [`Key`].
 pub struct Ff1 {
@@ -16,14 +23,26 @@ pub struct Ff1 {
 }
 
 impl Ff1 {
-    /// FF1 over numerals `0..radix`, `2 <= radix <= 65536`.
+    /// FF1 over numerals `0..radix`, where `radix` is a power of two from 2 to
+    /// 65536 (see the module docs), under an AES-256
+    /// key derived from `key` for FF1 alone.
     pub fn new(key: &Key, radix: u32) -> Result<Self> {
-        if !(2..=MAX_RADIX).contains(&radix) {
+        let hkdf = Hkdf::<Sha256>::new(Some(b"rainier-ff1"), key.bytes());
+        let mut derived = [0u8; KEY_LEN];
+        hkdf.expand(b"ff1-aes256", &mut derived)
+            .map_err(|_| Error::internal("could not derive an FF1 key"))?;
+        Self::with_raw_key(&derived, radix)
+    }
+
+    /// FF1 with `key` used directly as the AES-256 key, for interoperating
+    /// with another implementation or checking published test vectors.
+    pub fn with_raw_key(key: &[u8; KEY_LEN], radix: u32) -> Result<Self> {
+        if !(2..=MAX_RADIX).contains(&radix) || !radix.is_power_of_two() {
             return Err(Error::internal(format!(
-                "FF1 radix {radix} is not between 2 and {MAX_RADIX}"
+                "FF1 radix {radix} is not a power of two from 2 to {MAX_RADIX}"
             )));
         }
-        let cipher = FF1::<Aes256>::new(key.bytes(), radix)
+        let cipher = FF1::<Aes256>::new(key, radix)
             .map_err(|_| Error::internal(format!("FF1 refused radix {radix}")))?;
         Ok(Self { cipher, radix })
     }
@@ -78,17 +97,20 @@ impl Ff1 {
 
     fn numerals_of(&self, mut value: u128, digits: u32) -> Result<Vec<u16>> {
         let radix = u128::from(self.radix);
-        let limit = radix.checked_pow(digits).ok_or_else(|| {
-            Error::internal(format!(
-                "radix {} to {digits} digits does not fit in 128 bits",
-                self.radix
-            ))
-        })?;
-        if value >= limit {
-            return Err(Error::bad_request(format!(
-                "the value does not fit in {digits} digits of radix {}",
-                self.radix
-            )));
+        match self.domain(digits)? {
+            Domain::Below(limit) if limit < MIN_DOMAIN => {
+                return Err(Error::internal(format!(
+                    "{digits} digits of radix {} is a domain below {MIN_DOMAIN}",
+                    self.radix
+                )));
+            }
+            Domain::Below(limit) if value >= limit => {
+                return Err(Error::bad_request(format!(
+                    "the value does not fit in {digits} digits of radix {}",
+                    self.radix
+                )));
+            }
+            _ => {}
         }
         let mut numerals = vec![0u16; digits as usize];
         for numeral in numerals.iter_mut().rev() {
@@ -96,6 +118,21 @@ impl Ff1 {
             value /= radix;
         }
         Ok(numerals)
+    }
+
+    fn domain(&self, digits: u32) -> Result<Domain> {
+        let radix = u128::from(self.radix);
+        if let Some(limit) = radix.checked_pow(digits) {
+            return Ok(Domain::Below(limit));
+        }
+        let exactly_2_to_128 = digits.checked_mul(self.radix.trailing_zeros()) == Some(128);
+        if exactly_2_to_128 {
+            return Ok(Domain::EveryU128);
+        }
+        Err(Error::internal(format!(
+            "radix {} to {digits} digits does not fit in 128 bits",
+            self.radix
+        )))
     }
 
     fn number_of(&self, numerals: &[u16]) -> Result<u128> {
@@ -107,6 +144,11 @@ impl Ff1 {
                 .ok_or_else(|| Error::internal("FF1 output does not fit in 128 bits"))
         })
     }
+}
+
+enum Domain {
+    Below(u128),
+    EveryU128,
 }
 
 impl std::fmt::Debug for Ff1 {

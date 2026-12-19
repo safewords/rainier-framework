@@ -34,35 +34,63 @@ fn another_key_gives_another_permutation() {
 }
 
 #[test]
-fn a_number_in_radix_10_keeps_its_digit_count() {
-    let ff1 = ff1(10);
-    let sealed = ff1.encrypt_number(b"", 4_111_111_111_111_111, 16).unwrap();
-    assert!(sealed < 10u128.pow(16));
-    assert_eq!(ff1.decrypt_number(b"", sealed, 16).unwrap(), 4_111_111_111_111_111);
+fn a_number_in_radix_16_keeps_its_digit_count() {
+    let ff1 = ff1(16);
+    let sealed = ff1.encrypt_number(b"", 0x4111_1111_1111, 12).unwrap();
+    assert!(sealed < 16u128.pow(12));
+    assert_eq!(ff1.decrypt_number(b"", sealed, 12).unwrap(), 0x4111_1111_1111);
 }
 
 #[test]
 fn a_number_too_wide_for_its_digits_is_refused() {
     assert!(ff1(2).encrypt_number(b"", 1 << 64, 64).is_err());
-    assert!(ff1(10).encrypt_number(b"", 1_000_000, 6).is_err());
+    assert!(ff1(16).encrypt_number(b"", 1 << 24, 6).is_err());
 }
 
 #[test]
 fn a_width_beyond_128_bits_is_refused() {
     assert!(ff1(2).encrypt_number(b"", 1, 129).is_err());
-    assert!(ff1(10).encrypt_number(b"", 1, 40).is_err());
+    assert!(ff1(16).encrypt_number(b"", 1, 33).is_err());
 }
 
 #[test]
-fn a_domain_smaller_than_a_million_is_refused() {
-    assert!(ff1(10).encrypt_number(b"", 1, 5).is_err());
-    assert!(ff1(2).encrypt_number(b"", 1, 19).is_err());
+fn a_domain_smaller_than_a_million_is_a_programming_error() {
+    assert_eq!(ff1(16).encrypt_number(b"", 1, 4).unwrap_err().status(), 500);
+    assert!(ff1(16).encrypt_number(b"", 1, 5).is_ok());
+    assert_eq!(ff1(2).encrypt_number(b"", 1, 19).unwrap_err().status(), 500);
     assert!(ff1(2).encrypt_number(b"", 1, 20).is_ok());
 }
 
 #[test]
+fn a_value_too_wide_for_its_digits_is_a_bad_request() {
+    assert_eq!(ff1(16).encrypt_number(b"", 1 << 24, 6).unwrap_err().status(), 400);
+}
+
+#[test]
+fn a_domain_of_exactly_2_to_the_128_holds_every_u128() {
+    for (radix, digits) in [(2, 128), (16, 32), (256, 16), (65_536, 8)] {
+        let ff1 = ff1(radix);
+        for value in [0, 1, u128::MAX] {
+            let sealed = ff1.encrypt_number(b"ids", value, digits).unwrap();
+            assert_eq!(ff1.decrypt_number(b"ids", sealed, digits).unwrap(), value, "radix {radix}");
+        }
+    }
+}
+
+#[test]
 fn a_numeral_outside_the_radix_is_refused() {
-    assert!(ff1(10).encrypt(b"", &[0, 1, 2, 3, 4, 5, 10]).is_err());
+    assert!(ff1(8).encrypt(b"", &[0, 1, 2, 3, 4, 5, 6, 8]).is_err());
+}
+
+#[test]
+fn a_radix_that_is_not_a_power_of_two_is_refused() {
+    for radix in [3, 10, 36, 62, 65_535] {
+        let refused = Ff1::new(&Key::from_bytes([7; 32]), radix).unwrap_err();
+        assert_eq!(refused.status(), 500, "radix {radix}");
+    }
+    for radix in [2, 4, 8, 16, 32, 64, 256, 65_536] {
+        assert!(Ff1::new(&Key::from_bytes([7; 32]), radix).is_ok(), "radix {radix}");
+    }
 }
 
 #[test]
