@@ -519,6 +519,77 @@ The result is already run through HKDF, so it is usable with any `Cipher`.
 Raw X25519 output is **not** uniformly random and must not be used as a key
 directly — that is the classic mistake, and this API does not let you make it.
 
+## Format-preserving encryption (FF1)
+
+Sometimes the ciphertext has to look like the plaintext: an identifier that
+must stay twelve hex digits, or one that must fit in a short link. The
+envelope from `encrypt` is far too long for that. FF1 (NIST SP 800-38G) is a
+keyed permutation: it turns a string of digits into another string of the
+same length in the same base, and only the key holder can turn it back.
+
+It is behind the `fpe` feature:
+
+```toml
+rainier-framework = { version = "2", features = ["fpe"] }
+```
+
+```rust
+use rainier_framework::crypt::fpe::Ff1;
+use rainier_framework::crypt::Key;
+
+let ff1 = Ff1::new(&key, 16)?;
+
+// 1048576 as twelve hex digits, permuted; the result is still below 16^12.
+let order = ff1.encrypt_number(b"orders", 1_048_576, 12)?;
+assert_eq!(ff1.decrypt_number(b"orders", order, 12)?, 1_048_576);
+
+// Or numerals directly.
+let digits = ff1.encrypt(b"orders", &[4, 1, 1, 1, 1, 1, 1])?;
+```
+
+What to know before using it:
+
+- **The radix must be a power of two**, from 2 to 65536: binary, hex,
+  base 32, base 64, bytes. SP 800-38G Rev. 1 forbids floating-point arithmetic
+  in FF1, and the implementation underneath uses it for every other radix, so
+  `Ff1::new` refuses them. A decimal or base-62 format can still carry an FF1
+  value: encrypt in binary and write the result out in the base you need,
+  allowing for the wider range that gives.
+
+- **It hides, it does not authenticate.** Every string of the right length
+  decrypts to *something*. If a forged value must be detectable, reserve some
+  digits for a known value (zeros, say) and check them after decrypting. With
+  `r` reserved digits, one guess passes one time in `radix^r`, so an attacker
+  who can try `q` values gets `q / radix^r`: rate-limit whatever accepts them,
+  and keep the digits left for the real value a large domain.
+- **It is deterministic.** The same key, tweak and value always give the same
+  output, so equal inputs are visibly equal. That is what keeps an encrypted
+  identifier stable; if it must not be, put something that varies in the
+  value.
+- **Use the most specific tweak you will still know when you decrypt.**
+  SP 800-38G recommends data tied to the value, so that fewer values share a
+  tweak: the record an identifier sits in, the unencrypted digits around an
+  encrypted field. At the least, use a purpose, as `b"orders"` is here, so
+  identifiers for different purposes do not decrypt as each other. It must be
+  the same every time that value is encrypted, never random.
+- **Small domains are weak.** SP 800-38G Rev. 1 requires `radix^digits` of at
+  least a million, and `encrypt_number` refuses less. Near that floor, an
+  attacker who sees many encryptions can learn about the plaintexts; give the
+  value as many digits as the format allows. `encrypt_number` also needs
+  `radix^digits` to be at most 2^128, so a 128-bit identifier fits.
+- **Keys.** `Ff1::new` derives FF1's AES-256 key from the [`Key`](#key-rotation)
+  you pass (HKDF-SHA256), so even the application key is never used as an AES
+  key in two modes. A dedicated key is still the better choice, so that
+  rotating the application key does not change every identifier.
+  `Ff1::with_raw_key` uses 32 bytes as the AES key directly, for working with
+  another FF1 implementation. Nothing in the output says which key made it:
+  to rotate, carry a key version in digits you do not encrypt, and pick the
+  key by it when decrypting.
+
+The implementation is the [`fpe`](https://crates.io/crates/fpe) crate.
+Rainier's tests check it against Zcash's published radix-2 FF1 vectors for
+AES-256; NIST's own samples are all in radix 10 or 36.
+
 ## Your own primitive
 
 Implement `Encrypter` or `Signer` — it is two methods and one respectively:

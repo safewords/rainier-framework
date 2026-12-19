@@ -35,6 +35,8 @@ the release as a whole and names the crate it landed in.
 
 ### Added
 
+- **Format-preserving encryption: FF1 with AES-256** (`rainier-crypt`, feature `fpe`; `rainier-framework` feature `fpe`): `rainier_crypt::fpe::Ff1` encrypts a numeral string to another of the same length and radix under a `Key` and a tweak, and `encrypt_number` / `decrypt_number` do the same for an integer written as a fixed number of digits. For an identifier that must stay short or keep its format, such as an opaque identifier in a short link. The radix must be a power of two from 2 to 65536: for any other the implementation uses floating point, which SP 800-38G Rev. 1 forbids. `Ff1::new` derives its AES-256 key from the `Key` with HKDF; `Ff1::with_raw_key` takes one as is. It does not authenticate, and domains below a million values are refused. Zcash's radix-2 AES-256 vectors are its known-answer tests. Built on the `fpe` crate.
+
 - **A request says when its session could not be read** (`rainier-session`):
   `SessionRequestExt::session_unavailable` is true on a request that
   `StartSession` served **detached**, because the session store was
