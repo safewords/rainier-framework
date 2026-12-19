@@ -519,6 +519,57 @@ The result is already run through HKDF, so it is usable with any `Cipher`.
 Raw X25519 output is **not** uniformly random and must not be used as a key
 directly — that is the classic mistake, and this API does not let you make it.
 
+## Format-preserving encryption (FF1)
+
+Sometimes the ciphertext has to look like the plaintext: an order number that
+must stay twelve digits, or an identifier that must fit in a short link. The
+envelope from `encrypt` is far too long for that. FF1 (NIST SP 800-38G) is a
+keyed permutation: it turns a string of digits into another string of the
+same length in the same base, and only the key holder can turn it back.
+
+It is behind the `fpe` feature:
+
+```toml
+rainier-framework = { version = "2", features = ["fpe"] }
+```
+
+```rust
+use rainier_crypt::fpe::Ff1;
+use rainier_crypt::Key;
+
+let ff1 = Ff1::new(&key, 10)?;
+
+// 1048576 as twelve decimal digits, permuted; the result is still below 10^12.
+let order = ff1.encrypt_number(b"orders", 1_048_576, 12)?;
+assert_eq!(ff1.decrypt_number(b"orders", order, 12)?, 1_048_576);
+
+// Or numerals directly, in any radix from 2 to 65536.
+let digits = ff1.encrypt(b"orders", &[4, 1, 1, 1, 1, 1, 1])?;
+```
+
+What to know before using it:
+
+- **It hides, it does not authenticate.** Every string of the right length
+  decrypts to *something*. If a forged value must be detectable, reserve some
+  digits for a known value (zeros, say) and check them after decrypting: with
+  `k` reserved bits, a guess passes one time in `2^k`.
+- **It is deterministic.** The same key, tweak and value always give the same
+  output, so equal inputs are visibly equal. That is what keeps an encrypted
+  identifier stable; if it must not be, put something that varies in the
+  value.
+- **The tweak binds the output to a context.** A value encrypted under one
+  tweak decrypts to noise under another. Use it for what the value belongs to,
+  such as the record it identifies.
+- **The domain must be at least a million values** (`radix^digits >=
+  1_000_000`), as SP 800-38G requires, and `encrypt_number` needs
+  `radix^digits` to fit in a `u128`.
+- **Keys are 256-bit [`Key`](#key-rotation)s, and FF1 is AES-256.** Nothing in
+  the output says which key made it. To rotate, carry a key version in digits
+  you do not encrypt.
+
+The implementation is the [`fpe`](https://crates.io/crates/fpe) crate;
+Rainier's tests check it against NIST's published samples 7, 8 and 9.
+
 ## Your own primitive
 
 Implement `Encrypter` or `Signer` — it is two methods and one respectively:

@@ -105,6 +105,7 @@ cloudflare-kv = ["rainier-cache/cloudflare-kv"]
 # RS256/ES256 tokens and a JWKS document, for an application that issues or
 # verifies them.
 jwt = ["rainier-crypt/jwt"]
+fpe = ["rainier-crypt/fpe"]
 # A real transport for `Http::`. Off by default: the client API and its fake
 # are always there, and only the socket costs a TLS stack.
 http-client = ["rainier-http-client/reqwest-transport"]

@@ -67,6 +67,8 @@
 pub mod asymmetric;
 pub mod cipher;
 pub mod encrypter;
+#[cfg(feature = "fpe")]
+pub mod fpe;
 pub mod hash;
 #[cfg(feature = "jwt")]
 pub mod jwt;
