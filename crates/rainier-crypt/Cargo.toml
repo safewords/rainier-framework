@@ -32,6 +32,7 @@ p256 = { workspace = true, optional = true }
 argon2 = { workspace = true }
 password-hash = { workspace = true }
 bcrypt = { workspace = true, optional = true }
+fpe = { workspace = true, optional = true }
 hmac = { workspace = true }
 rand = { workspace = true }
 serde = { workspace = true }
@@ -52,6 +53,7 @@ serde = { workspace = true }
 jwt = ["dep:jsonwebtoken", "dep:rsa", "dep:p256"]
 # The bcrypt hash driver, and the legacy verifier for inherited tables.
 bcrypt = ["dep:bcrypt"]
+fpe = ["dep:fpe"]
 
 [lints]
 workspace = true

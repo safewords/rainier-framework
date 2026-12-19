@@ -1859,6 +1859,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "fpe"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5045d51a6a5e85e0a18d909eedd270c4d82ad634fee57ba707692fb3b1add5a7"
+dependencies = [
+ "cbc",
+ "cipher",
+ "libm",
+ "num-bigint 0.5.1",
+ "num-integer",
+ "num-traits",
+]
+
+[[package]]
 name = "futures"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3811,6 +3825,7 @@ dependencies = [
  "cbc",
  "chacha20poly1305",
  "ed25519-dalek",
+ "fpe",
  "hkdf",
  "hmac 0.13.0",
  "jsonwebtoken",
