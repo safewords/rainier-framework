@@ -13,7 +13,8 @@ use crate::key::{Key, KEY_LEN};
 /// The largest radix FF1 accepts here: numerals are `u16`.
 pub const MAX_RADIX: u32 = 1 << 16;
 
-/// The smallest domain, `radix^length`, SP 800-38G Rev. 1 allows.
+/// The smallest domain, `radix^length`, the SP 800-38G Rev. 1 draft allows.
+/// The published 2016 standard allows 100; this follows the stricter draft.
 pub const MIN_DOMAIN: u128 = 1_000_000;
 
 /// An FF1 permutation of numeral strings in one radix, under one [`Key`].
@@ -53,7 +54,21 @@ impl Ff1 {
     }
 
     /// Encrypt `numerals` under `tweak`. The result has the same length and radix.
+    ///
+    /// Too few numerals for [`MIN_DOMAIN`] is an internal error: the width is
+    /// the application's choice. [`decrypt`](Self::decrypt) reports it as a
+    /// bad request instead, since what it is given usually came from outside.
     pub fn encrypt(&self, tweak: &[u8], numerals: &[u16]) -> Result<Vec<u16>> {
+        let domain = u32::try_from(numerals.len())
+            .ok()
+            .and_then(|length| u128::from(self.radix).checked_pow(length));
+        if domain.is_some_and(|domain| domain < MIN_DOMAIN) {
+            return Err(Error::internal(format!(
+                "{} numerals of radix {} is a domain below {MIN_DOMAIN}",
+                numerals.len(),
+                self.radix
+            )));
+        }
         let input = self.numeral_string(numerals)?;
         let output = self
             .cipher

@@ -62,6 +62,14 @@ fn a_domain_smaller_than_a_million_is_a_programming_error() {
 }
 
 #[test]
+fn too_few_numerals_to_encrypt_is_a_programming_error() {
+    assert_eq!(ff1(16).encrypt(b"", &[1, 2, 3, 4]).unwrap_err().status(), 500);
+    assert!(ff1(16).encrypt(b"", &[1, 2, 3, 4, 5]).is_ok());
+    // What is decrypted usually came from outside, so its length is the sender's fault.
+    assert_eq!(ff1(16).decrypt(b"", &[1, 2, 3, 4]).unwrap_err().status(), 400);
+}
+
+#[test]
 fn a_value_too_wide_for_its_digits_is_a_bad_request() {
     assert_eq!(ff1(16).encrypt_number(b"", 1 << 24, 6).unwrap_err().status(), 400);
 }

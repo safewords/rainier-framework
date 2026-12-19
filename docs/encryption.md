@@ -550,9 +550,9 @@ let digits = ff1.encrypt(b"orders", &[4, 1, 1, 1, 1, 1, 1])?;
 What to know before using it:
 
 - **The radix must be a power of two**, from 2 to 65536: binary, hex,
-  base 32, base 64, bytes. SP 800-38G Rev. 1 forbids floating-point arithmetic
-  in FF1, and the implementation underneath uses it for every other radix, so
-  `Ff1::new` refuses them. A decimal or base-62 format can still carry an FF1
+  base 32, base 64, bytes. The Rev. 1 draft of SP 800-38G forbids
+  floating-point arithmetic in FF1, and the implementation underneath uses it
+  for every other radix, so `Ff1::new` refuses them. A decimal or base-62 format can still carry an FF1
   value: encrypt in binary and write the result out in the base you need,
   allowing for the wider range that gives.
 
@@ -572,8 +572,9 @@ What to know before using it:
   encrypted field. At the least, use a purpose, as `b"orders"` is here, so
   identifiers for different purposes do not decrypt as each other. It must be
   the same every time that value is encrypted, never random.
-- **Small domains are weak.** SP 800-38G Rev. 1 requires `radix^digits` of at
-  least a million, and `encrypt_number` refuses less. Near that floor, an
+- **Small domains are weak.** The Rev. 1 draft of SP 800-38G requires
+  `radix^digits` of at least a million (the published 2016 standard says 100),
+  and `encrypt` and `encrypt_number` refuse less. Near that floor, an
   attacker who sees many encryptions can learn about the plaintexts; give the
   value as many digits as the format allows. `encrypt_number` also needs
   `radix^digits` to be at most 2^128, so a 128-bit identifier fits.
