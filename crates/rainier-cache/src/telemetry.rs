@@ -21,12 +21,14 @@
 //! the bus once and returns the store's own future: no clock read, no
 //! allocation, no extra future.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 use rainier_support::{BoxFuture, Result};
 
 use crate::cache::Cache;
+use crate::OnCacheFailure;
 
 /// A store, observed: an event per call, and a span with `telemetry`.
 ///
@@ -39,6 +41,9 @@ use crate::cache::Cache;
 pub struct TracedCache {
     inner: Arc<dyn Cache>,
     label: String,
+    /// Whether a cached read halts on a failure: `OnCacheFailure::Halt`. Here
+    /// because every store in a `CacheManager` is one of these.
+    halts: AtomicBool,
 }
 
 /// The name a store has when nobody named it.
@@ -57,7 +62,8 @@ impl TracedCache {
         if inner.is_traced() {
             return inner;
         }
-        let traced = Arc::new(Self { inner, label: name.to_string() });
+        let halts = AtomicBool::new(inner.on_failure() == OnCacheFailure::Halt);
+        let traced = Arc::new(Self { inner, label: name.to_string(), halts });
         let gauge: Arc<dyn crate::inventory::CacheGauge> = Arc::clone(&traced) as _;
         crate::inventory::register(name, &gauge);
         traced
@@ -237,6 +243,17 @@ impl Cache for TracedCache {
             Some(key),
             self.inner.forget_if(key, expected)
         )
+    }
+
+    fn on_failure(&self) -> OnCacheFailure {
+        match self.halts.load(Ordering::Relaxed) {
+            true => OnCacheFailure::Halt,
+            false => OnCacheFailure::Bypass,
+        }
+    }
+
+    fn set_on_failure(&self, setting: OnCacheFailure) {
+        self.halts.store(setting == OnCacheFailure::Halt, Ordering::Relaxed);
     }
 
     fn is_traced(&self) -> bool {

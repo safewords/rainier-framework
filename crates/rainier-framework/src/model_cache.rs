@@ -50,7 +50,10 @@
 //!
 //! A cache that is down, slow to answer, or holding something that does not
 //! decode is a miss: the row comes from the database. Nothing here makes a read
-//! fail that would have succeeded without it.
+//! fail that would have succeeded without it — unless the application set
+//! `cache.on_failure` to [`OnCacheFailure::Halt`], and then a hot read whose
+//! store fails returns that error. An invalidation follows a write that has
+//! already happened, so a failed one is reported under either setting.
 //!
 //! Each failure worked around — a read, a write, an invalidation, a generation
 //! that could not be read or advanced, a cached row that did not decode — is
@@ -66,12 +69,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use rainier_cache::Cache;
+use rainier_cache::{Cache, OnCacheFailure};
 use rainier_database::{ChangeKind, ChangedKeys, Database, RowChange};
 use rainier_events::report::{CacheFailed, FailureEvent as _};
 use rainier_events::Exception;
 use rainier_orm::Entity;
-use rainier_support::Result;
+use rainier_support::{Error, Result};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 
@@ -242,7 +245,7 @@ where
     ///
     /// # Errors
     ///
-    /// Only `load`'s. The cache never fails a read.
+    /// `load`'s, and the store's under [`OnCacheFailure::Halt`].
     pub async fn get<F, Fut>(&self, key: &str, load: F) -> Result<Option<M>>
     where
         F: FnOnce() -> Fut,
@@ -271,8 +274,8 @@ where
             },
             Ok(None) => {}
             Err(e) => {
-                tracing::debug!(error = %e.message(), table = inner.table, "model cache unreachable; reading the database");
-                report(inner.table, Some(key), "get", e).await;
+                tracing::debug!(error = %e.message(), table = inner.table, "model cache unreachable");
+                inner.bypass(key, "get", e).await?;
                 return load().await;
             }
         }
@@ -284,7 +287,7 @@ where
                 // Set-if-absent: a tombstone written since this read began
                 // wins, and the row this read saw is not put back.
                 if let Err(e) = inner.cache.add(&entry, &bytes, Some(inner.config.ttl)).await {
-                    report(inner.table, Some(key), "fill", e).await;
+                    inner.bypass(key, "fill", e).await?;
                 }
             }
         }
@@ -319,7 +322,14 @@ where
         }
 
         let pointer = inner.entry_key(inner.generation(false).await, &index_key);
-        if let Ok(Some(bytes)) = inner.cache.get(&pointer).await {
+        let pointed = match inner.cache.get(&pointer).await {
+            Ok(pointed) => pointed,
+            Err(e) => {
+                inner.bypass(&index_key, "get_index", e).await?;
+                None
+            }
+        };
+        if let Some(bytes) = pointed {
             if let Ok(key) = String::from_utf8(bytes) {
                 // The row by its key is hot whenever its index is.
                 inner.mark_hot(&key);
@@ -338,13 +348,13 @@ where
             // A plain put: the pointer is checked on every use, so a stale one
             // costs a miss, never a wrong row.
             if let Err(e) = inner.cache.put(&pointer, key.as_bytes(), ttl).await {
-                report(inner.table, Some(index_key.as_str()), "fill_index", e).await;
+                inner.bypass(&index_key, "fill_index", e).await?;
             }
             inner.mark_hot(&key);
             let entry = inner.entry_key(inner.generation(false).await, &key);
             if let Ok(bytes) = serde_json::to_vec(row) {
                 if let Err(e) = inner.cache.add(&entry, &bytes, ttl).await {
-                    report(inner.table, Some(key.as_str()), "fill", e).await;
+                    inner.bypass(&key, "fill", e).await?;
                 }
             }
         }
@@ -377,6 +387,16 @@ where
 }
 
 impl Inner {
+    /// The store failed under a read: its error when the application halts on
+    /// one, else reported and worked around.
+    async fn bypass(&self, key: &str, operation: &str, error: Error) -> Result<()> {
+        if self.cache.on_failure() == OnCacheFailure::Halt {
+            return Err(error);
+        }
+        report(self.table, Some(key), operation, error).await;
+        Ok(())
+    }
+
     fn generation_key(&self) -> String {
         format!("model-cache:{}:generation", self.table)
     }
@@ -506,13 +526,14 @@ async fn report(table: &str, key: Option<&str>, operation: &str, exception: impl
 }
 
 #[cfg(all(test, feature = "sea-orm-executor"))]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use rainier_cache::MemoryCache;
     use rainier_database::criteria::Assignment;
     use rainier_database::{statement, Criteria, EntityRepository, Repository};
     use rainier_drivers::sql::SeaOrmExecutor;
     use rainier_orm::{Dialect, Executor, PoolConfig};
+    use rainier_support::BoxFuture;
 
     #[derive(Debug, Clone, PartialEq, rainier_orm::Entity, Serialize, serde::Deserialize)]
     #[orm(table = "members")]
@@ -543,6 +564,88 @@ mod tests {
             ModelCacheConfig { hot_threshold: 2, ..ModelCacheConfig::default() },
         );
         (db, cache)
+    }
+
+    /// A shared store whose server is gone.
+    pub(crate) struct Down;
+
+    fn down<T: Send + 'static>() -> BoxFuture<'static, Result<T>> {
+        Box::pin(async { Err(Error::internal("the store is down")) })
+    }
+
+    impl Cache for Down {
+        fn name(&self) -> &str {
+            "down"
+        }
+        fn get<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<Option<Vec<u8>>>> {
+            down()
+        }
+        fn put<'a>(
+            &'a self,
+            _: &'a str,
+            _: &'a [u8],
+            _: Option<Duration>,
+        ) -> BoxFuture<'a, Result<()>> {
+            down()
+        }
+        fn forget<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<bool>> {
+            down()
+        }
+        fn flush(&self) -> BoxFuture<'_, Result<()>> {
+            down()
+        }
+        fn increment<'a>(&'a self, _: &'a str, _: i64) -> BoxFuture<'a, Result<i64>> {
+            down()
+        }
+        fn add<'a>(
+            &'a self,
+            _: &'a str,
+            _: &'a [u8],
+            _: Option<Duration>,
+        ) -> BoxFuture<'a, Result<bool>> {
+            down()
+        }
+        fn forget_if<'a>(&'a self, _: &'a str, _: &'a [u8]) -> BoxFuture<'a, Result<bool>> {
+            down()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_store_that_is_down_is_bypassed_or_halts_as_the_application_chose() {
+        for setting in [OnCacheFailure::Bypass, OnCacheFailure::Halt] {
+            let (db, _) = world().await;
+            let manager = rainier_cache::CacheManager::new(Arc::new(Down)).on_failure(setting);
+            let cache = ModelCache::<Member>::with_config(
+                Arc::clone(manager.store()),
+                &db,
+                ModelCacheConfig { hot_threshold: 1, ..ModelCacheConfig::default() },
+            );
+            let repo = EntityRepository::<Member>::new(db.clone());
+
+            let by_key = cache.get("1", || repo.find(1_i64.into())).await;
+            let by_name = cache
+                .get_by(
+                    "username",
+                    "ana",
+                    |m| m.id.to_string(),
+                    |_| true,
+                    || repo.find(1_i64.into()),
+                )
+                .await;
+            for read in [by_key, by_name] {
+                match setting {
+                    OnCacheFailure::Bypass => assert_eq!(read.unwrap().unwrap().username, "ana"),
+                    OnCacheFailure::Halt => {
+                        assert_eq!(read.unwrap_err().message(), "the store is down")
+                    }
+                }
+            }
+
+            // The write has happened by the time its invalidation fails.
+            repo.update(&Member { id: 1, username: "ana".into(), followers: 5 })
+                .await
+                .expect("a write is not failed by either setting");
+        }
     }
 
     async fn read(db: &Database, cache: &ModelCache<Member>, id: i64) -> Option<Member> {

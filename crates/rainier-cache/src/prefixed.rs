@@ -80,6 +80,14 @@ impl Cache for PrefixedCache {
         self.inner.is_shared()
     }
 
+    fn on_failure(&self) -> crate::OnCacheFailure {
+        self.inner.on_failure()
+    }
+
+    fn set_on_failure(&self, setting: crate::OnCacheFailure) {
+        self.inner.set_on_failure(setting);
+    }
+
     fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<Option<Vec<u8>>>> {
         Box::pin(async move {
             let key = self.key(key);

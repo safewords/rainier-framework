@@ -1048,6 +1048,13 @@ impl Rainier {
             .await?
             .unwrap_or_else(CacheManager::memory),
         };
+        // Whoever built it, so the setting means the same thing for a store
+        // the application handed over as for one it declared.
+        let config = app.resolve::<Config>()?;
+        let cache = match config.has(keys::CACHE_ON_FAILURE) {
+            true => cache.on_failure(config.setting(keys::CACHE_ON_FAILURE)?),
+            false => cache,
+        };
 
         // The locks behind `without_overlapping` and `on_one_server` — and
         // anything else that needs one. Bound from the same cache the
@@ -1581,6 +1588,11 @@ fn default_config(env: &Env, base_path: &std::path::Path) -> Result<Config> {
     config.set(keys::CACHE_DRIVER, env.setting("CACHE_DRIVER")?)?;
     config.set(keys::CACHE_REDIS_URL, env.string("REDIS_URL", "redis://127.0.0.1:6379/"))?;
     config.set(keys::CACHE_MEMCACHED_URL, env.string("MEMCACHED_URL", "127.0.0.1:11211"))?;
+    // Only when it is said: unset has to stay distinguishable from `bypass`,
+    // so it does not override what a manager built by hand chose.
+    if env.get("CACHE_ON_FAILURE").is_some() {
+        config.set(keys::CACHE_ON_FAILURE, env.setting("CACHE_ON_FAILURE")?)?;
+    }
 
     config.set(keys::SESSION_DRIVER, env.setting("SESSION_DRIVER")?)?;
     config.set(keys::SESSION_LIFETIME, env.int("SESSION_LIFETIME", 7200))?;
@@ -2266,6 +2278,20 @@ mod tests {
     }
 
     #[test]
+    fn the_cache_failure_setting_is_only_set_when_the_environment_says_it() {
+        let read = |text: &str| default_config(&Env::parse(text), std::path::Path::new("."));
+
+        assert!(!read("").unwrap().has(keys::CACHE_ON_FAILURE));
+        let halt = read("CACHE_ON_FAILURE=halt").unwrap();
+        assert_eq!(
+            halt.setting(keys::CACHE_ON_FAILURE).unwrap(),
+            rainier_cache::OnCacheFailure::Halt
+        );
+        let error = read("CACHE_ON_FAILURE=stop").unwrap_err();
+        assert!(error.message().contains("CACHE_ON_FAILURE"), "{}", error.message());
+    }
+
+    #[test]
     fn a_misspelled_driver_is_a_configuration_error_not_a_fallback() {
         // The bug this whole layer exists to prevent: `redys` used to boot on
         // an in-process cache and stay that way until someone noticed the rate
@@ -2583,6 +2609,34 @@ mod storage_tests {
 
         cache.put_string("k", "v", None).await.unwrap();
         assert_eq!(cache.get_string("k").await.unwrap().as_deref(), Some("v"));
+    }
+
+    #[tokio::test]
+    async fn the_cache_failure_setting_reaches_a_store_the_application_built() {
+        use rainier_cache::OnCacheFailure::{self, Bypass, Halt};
+
+        async fn booted(set: Option<OnCacheFailure>, cache: CacheManager) -> OnCacheFailure {
+            let app = Rainier::new(".")
+                .without_facades()
+                .without_tracing()
+                .configure(|config| {
+                    if let Some(setting) = set {
+                        config.set(keys::CACHE_ON_FAILURE, setting).unwrap();
+                    }
+                })
+                .with_cache(cache)
+                .boot()
+                .await
+                .unwrap();
+            let cache = app.resolve::<CacheManager>().unwrap();
+            cache.store().on_failure()
+        }
+
+        assert_eq!(booted(None, CacheManager::memory()).await, Bypass);
+        assert_eq!(booted(Some(Halt), CacheManager::memory()).await, Halt);
+        // Unset leaves the application's own choice; set overrides it.
+        assert_eq!(booted(None, CacheManager::memory().on_failure(Halt)).await, Halt);
+        assert_eq!(booted(Some(Bypass), CacheManager::memory().on_failure(Halt)).await, Bypass);
     }
 
     #[tokio::test]

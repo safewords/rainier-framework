@@ -1724,63 +1724,113 @@ impl std::fmt::Debug for RedisClient {
     }
 }
 
+/// The real servers the live tests run against, each with its name: the one at
+/// `REDIS_URL` (`redis://127.0.0.1/` when unset), and a cluster seeded from
+/// the comma-separated `REDIS_CLUSTER_URL` when that is set.
+///
+/// A server that does not answer is left out and the skip is printed, so a
+/// contributor without Redis still gets a green suite. `REDIS_REQUIRED` and
+/// `REDIS_CLUSTER_REQUIRED` make its absence a failure; CI sets both. The
+/// tests share the server with whatever else is on it: use keys of their own,
+/// and never flush.
+#[cfg(test)]
+pub(crate) async fn live_servers(test: &str) -> Vec<(&'static str, RedisConnector)> {
+    use std::io::Write as _;
+
+    let url = std::env::var("REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1/".to_string());
+    let seeds = std::env::var("REDIS_CLUSTER_URL").unwrap_or_default();
+    let mut servers = Vec::new();
+    for (name, required, connector) in [
+        ("standalone", "REDIS_REQUIRED", RedisConnector::open(&url)),
+        (
+            "cluster",
+            "REDIS_CLUSTER_REQUIRED",
+            RedisConnector::open_cluster(seeds.split(',').filter(|s| !s.is_empty())),
+        ),
+    ] {
+        let answered = match connector {
+            Ok(connector) => connector.connect().await.map(|_| connector),
+            Err(e) => Err(e),
+        };
+        match answered {
+            Ok(connector) => servers.push((name, connector)),
+            Err(e) if std::env::var(required).is_ok_and(|v| !v.is_empty()) => {
+                panic!("{required} is set and no {name} Redis answered: {}", e.message())
+            }
+            // Past the test harness's capture, which hides a passing test's
+            // `eprintln!` and with it the only sign that nothing ran.
+            Err(_) => {
+                let _ = writeln!(std::io::stderr(), "SKIPPED `{test}` on {name}: no Redis there");
+            }
+        }
+    }
+    servers
+}
+
 #[cfg(test)]
 mod client_tests {
     use super::*;
 
-    /// These need a live server. Run them with
-    /// `cargo test -p rainier-drivers --features redis-driver -- --ignored`
-    /// against a Redis on 6379 whose database 15 is expendable.
-    async fn client() -> RedisClient {
-        RedisClient::connect(&RedisConnector::open("redis://127.0.0.1:6379/15").unwrap())
-            .await
-            .unwrap()
+    /// A client on each server [`live_servers`] finds.
+    async fn live(test: &str) -> Vec<(&'static str, RedisClient)> {
+        let mut clients = Vec::new();
+        for (name, connector) in live_servers(test).await {
+            clients.push((name, RedisClient::connect(&connector).await.unwrap()));
+        }
+        clients
     }
 
     #[tokio::test]
-    #[ignore = "needs a live Redis"]
     async fn a_value_round_trips() {
-        let client = client().await;
-        client.flushdb().await.unwrap();
+        for (server, client) in live("a_value_round_trips").await {
+            let key = "rainier-drivers-test:round-trip";
+            client.del(key).await.unwrap();
 
-        client.set("k", b"v", None).await.unwrap();
-        assert_eq!(client.get("k").await.unwrap(), Some(b"v".to_vec()));
-        assert!(client.exists("k").await.unwrap());
-        assert!(client.del("k").await.unwrap());
-        assert!(!client.del("k").await.unwrap());
+            client.set(key, b"v", None).await.unwrap();
+            assert_eq!(client.get(key).await.unwrap(), Some(b"v".to_vec()), "{server}");
+            assert!(client.exists(key).await.unwrap());
+            assert!(client.del(key).await.unwrap());
+            assert!(!client.del(key).await.unwrap());
+        }
     }
 
     #[tokio::test]
-    #[ignore = "needs a live Redis"]
     async fn a_sub_second_ttl_expires_rather_than_never() {
         // Seconds-based EX would round 1ms to 0, which Redis reads as no expiry.
-        let client = client().await;
-        client.set("brief", b"v", Some(Duration::from_millis(1))).await.unwrap();
+        for (server, client) in live("a_sub_second_ttl_expires_rather_than_never").await {
+            let key = "rainier-drivers-test:brief";
+            client.set(key, b"v", Some(Duration::from_millis(1))).await.unwrap();
 
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        assert!(!client.exists("brief").await.unwrap());
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            assert!(!client.exists(key).await.unwrap(), "{server}");
+        }
     }
 
     #[tokio::test]
-    #[ignore = "needs a live Redis"]
     async fn set_nx_lets_exactly_one_caller_win() {
-        let client = client().await;
-        client.del("lock").await.unwrap();
+        for (server, client) in live("set_nx_lets_exactly_one_caller_win").await {
+            let key = "rainier-drivers-test:lock";
+            let ttl = Some(Duration::from_secs(5));
+            client.del(key).await.unwrap();
 
-        assert!(client.set_nx("lock", b"mine", Some(Duration::from_secs(5))).await.unwrap());
-        assert!(!client.set_nx("lock", b"theirs", Some(Duration::from_secs(5))).await.unwrap());
-        assert_eq!(client.get("lock").await.unwrap(), Some(b"mine".to_vec()));
+            assert!(client.set_nx(key, b"mine", ttl).await.unwrap(), "{server}");
+            assert!(!client.set_nx(key, b"theirs", ttl).await.unwrap(), "{server}");
+            assert_eq!(client.get(key).await.unwrap(), Some(b"mine".to_vec()));
+            client.del(key).await.unwrap();
+        }
     }
 
     #[tokio::test]
-    #[ignore = "needs a live Redis"]
     async fn incr_by_starts_at_zero_and_accumulates() {
-        let client = client().await;
-        client.del("hits").await.unwrap();
+        for (server, client) in live("incr_by_starts_at_zero_and_accumulates").await {
+            let key = "rainier-drivers-test:hits";
+            client.del(key).await.unwrap();
 
-        assert_eq!(client.incr_by("hits", 1).await.unwrap(), 1);
-        assert_eq!(client.incr_by("hits", 4).await.unwrap(), 5);
-        assert_eq!(client.incr_by("hits", -2).await.unwrap(), 3);
+            assert_eq!(client.incr_by(key, 1).await.unwrap(), 1, "{server}");
+            assert_eq!(client.incr_by(key, 4).await.unwrap(), 5, "{server}");
+            assert_eq!(client.incr_by(key, -2).await.unwrap(), 3, "{server}");
+            client.del(key).await.unwrap();
+        }
     }
 }
 

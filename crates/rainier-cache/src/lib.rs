@@ -123,6 +123,7 @@
 pub mod cache;
 pub mod driver;
 pub mod events;
+pub mod failure;
 pub mod inventory;
 #[cfg(feature = "cloudflare-kv")]
 pub mod kv;
@@ -143,6 +144,7 @@ pub mod redis;
 pub use cache::{Cache, CacheExt};
 pub use driver::CacheDriver;
 pub use events::CacheOperation;
+pub use failure::OnCacheFailure;
 #[cfg(feature = "cloudflare-kv")]
 pub use kv::{KvCache, KvTransport, MIN_TTL as KV_MIN_TTL};
 pub use lock::{Lock, LockGuard, LockManager};
@@ -220,6 +222,19 @@ impl CacheManager {
         let store = crate::telemetry::TracedCache::wrap_named(store, &name);
 
         self.stores.insert(name, store);
+        self
+    }
+
+    /// What a cached read does when one of these stores fails — see
+    /// [`OnCacheFailure`]. Applies to the default store and every named one,
+    /// including handles to them already given out.
+    ///
+    /// The framework calls this with `cache.on_failure` when that is set
+    /// (`CACHE_ON_FAILURE`), whoever built the manager.
+    pub fn on_failure(self, setting: OnCacheFailure) -> Self {
+        for store in self.stores.values().chain([&self.store]) {
+            store.set_on_failure(setting);
+        }
         self
     }
 

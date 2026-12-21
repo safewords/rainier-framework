@@ -319,33 +319,70 @@ impl std::fmt::Debug for RedisCache {
     }
 }
 
+/// The real servers the live tests run against, each with its name: the one at
+/// `REDIS_URL` (`redis://127.0.0.1/` when unset), and a cluster seeded from
+/// the comma-separated `REDIS_CLUSTER_URL` when that is set.
+///
+/// A server that does not answer is left out and the skip is printed, so a
+/// contributor without Redis still gets a green suite. `REDIS_REQUIRED` and
+/// `REDIS_CLUSTER_REQUIRED` make its absence a failure; CI sets both. The
+/// tests share the server with whatever else is on it: use keys of their own,
+/// and never flush.
+#[cfg(test)]
+async fn live_servers(test: &str) -> Vec<(&'static str, RedisConnector)> {
+    use std::io::Write as _;
+
+    let url = std::env::var("REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1/".to_string());
+    let seeds = std::env::var("REDIS_CLUSTER_URL").unwrap_or_default();
+    let mut servers = Vec::new();
+    for (name, required, connector) in [
+        ("standalone", "REDIS_REQUIRED", RedisConnector::open(&url)),
+        (
+            "cluster",
+            "REDIS_CLUSTER_REQUIRED",
+            RedisConnector::open_cluster(seeds.split(',').filter(|s| !s.is_empty())),
+        ),
+    ] {
+        let answered = match connector {
+            Ok(connector) => connector.connect().await.map(|_| connector),
+            Err(e) => Err(e),
+        };
+        match answered {
+            Ok(connector) => servers.push((name, connector)),
+            Err(e) if std::env::var(required).is_ok_and(|v| !v.is_empty()) => {
+                panic!("{required} is set and no {name} Redis answered: {}", e.message())
+            }
+            // Past the test harness's capture, which hides a passing test's
+            // `eprintln!` and with it the only sign that nothing ran.
+            Err(_) => {
+                let _ = writeln!(std::io::stderr(), "SKIPPED `{test}` on {name}: no Redis there");
+            }
+        }
+    }
+    servers
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// `PEXPIRE` against a real server. Ignored unless asked for:
-    ///
-    /// ```text
-    /// docker run -d --rm -p 6390:6379 valkey/valkey:alpine
-    /// RAINIER_REDIS_TEST_URL=redis://127.0.0.1:6390/ cargo test -p rainier-cache touch -- --ignored
-    /// ```
+    /// `PEXPIRE` against a real server.
     #[tokio::test]
-    #[ignore = "needs a Redis at RAINIER_REDIS_TEST_URL"]
     async fn touch_extends_in_place_and_never_creates_a_key() {
-        let url = std::env::var("RAINIER_REDIS_TEST_URL").expect("RAINIER_REDIS_TEST_URL is set");
-        let cache = RedisCache::connect(&RedisConnector::open(&url).expect("url")).await.unwrap();
-        cache.forget("touch:live").await.unwrap();
-        cache.forget("touch:gone").await.unwrap();
+        for (server, cache) in live("touch_extends_in_place_and_never_creates_a_key").await {
+            cache.forget("touch:live").await.unwrap();
+            cache.forget("touch:gone").await.unwrap();
 
-        cache.put("touch:live", b"v", Some(Duration::from_millis(200))).await.unwrap();
-        assert!(cache.touch("touch:live", Some(Duration::from_secs(60))).await.unwrap());
-        tokio::time::sleep(Duration::from_millis(400)).await;
-        assert_eq!(cache.get("touch:live").await.unwrap(), Some(b"v".to_vec()));
+            cache.put("touch:live", b"v", Some(Duration::from_millis(200))).await.unwrap();
+            assert!(cache.touch("touch:live", Some(Duration::from_secs(60))).await.unwrap());
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            assert_eq!(cache.get("touch:live").await.unwrap(), Some(b"v".to_vec()), "{server}");
 
-        assert!(!cache.touch("touch:gone", Some(Duration::from_secs(60))).await.unwrap());
-        assert_eq!(cache.get("touch:gone").await.unwrap(), None, "a logged-out key stays gone");
-        assert!(cache.touches_in_place());
-        cache.forget("touch:live").await.unwrap();
+            assert!(!cache.touch("touch:gone", Some(Duration::from_secs(60))).await.unwrap());
+            assert_eq!(cache.get("touch:gone").await.unwrap(), None, "a logged-out key stays gone");
+            assert!(cache.touches_in_place());
+            cache.forget("touch:live").await.unwrap();
+        }
     }
 
     /// `CLUSTER INFO` as a healthy three-master cluster prints it, trimmed to
@@ -396,13 +433,13 @@ mod tests {
         .is_err());
     }
 
-    /// Needs a live server. Run with
-    /// `cargo test -p rainier-cache --features redis-driver -- --ignored`
-    /// against a Redis on 6379 whose database 15 is expendable.
-    async fn cache() -> RedisCache {
-        RedisCache::connect(&RedisConnector::open("redis://127.0.0.1:6379/15").unwrap())
-            .await
-            .unwrap()
+    /// A cache on each server [`live_servers`] finds.
+    async fn live(test: &str) -> Vec<(&'static str, RedisCache)> {
+        let mut caches = Vec::new();
+        for (name, connector) in live_servers(test).await {
+            caches.push((name, RedisCache::connect(&connector).await.unwrap()));
+        }
+        caches
     }
 
     #[test]
@@ -469,41 +506,49 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "needs a live Redis"]
     async fn a_value_round_trips() {
-        let cache = cache().await;
-        cache.flush().await.unwrap();
+        for (server, cache) in live("a_value_round_trips").await {
+            let key = "rainier-cache-test:round-trip";
+            cache.forget(key).await.unwrap();
 
-        cache.put("k", b"v", None).await.unwrap();
-        assert_eq!(cache.get("k").await.unwrap(), Some(b"v".to_vec()));
-        assert!(cache.has("k").await.unwrap());
-        assert!(cache.forget("k").await.unwrap());
-        assert!(!cache.has("k").await.unwrap());
+            cache.put(key, b"v", None).await.unwrap();
+            assert_eq!(cache.get(key).await.unwrap(), Some(b"v".to_vec()), "{server}");
+            assert!(cache.has(key).await.unwrap());
+            assert!(cache.forget(key).await.unwrap());
+            assert!(!cache.has(key).await.unwrap());
+        }
     }
 
     #[tokio::test]
-    #[ignore = "needs a live Redis"]
     async fn a_miss_is_none() {
-        assert_eq!(cache().await.get("definitely-absent").await.unwrap(), None);
+        for (server, cache) in live("a_miss_is_none").await {
+            let key = "rainier-cache-test:definitely-absent";
+            assert_eq!(cache.get(key).await.unwrap(), None, "{server}");
+        }
     }
 
     #[tokio::test]
-    #[ignore = "needs a live Redis"]
     async fn increment_starts_at_zero() {
-        let cache = cache().await;
-        cache.forget("hits").await.unwrap();
+        for (server, cache) in live("increment_starts_at_zero").await {
+            let key = "rainier-cache-test:hits";
+            cache.forget(key).await.unwrap();
 
-        assert_eq!(cache.increment("hits", 1).await.unwrap(), 1);
-        assert_eq!(cache.increment("hits", 4).await.unwrap(), 5);
+            assert_eq!(cache.increment(key, 1).await.unwrap(), 1, "{server}");
+            assert_eq!(cache.increment(key, 4).await.unwrap(), 5, "{server}");
+            cache.forget(key).await.unwrap();
+        }
     }
 
     #[tokio::test]
-    #[ignore = "needs a live Redis"]
     async fn add_atomic_lets_exactly_one_caller_win() {
-        let cache = cache().await;
-        cache.forget("lock").await.unwrap();
+        for (server, cache) in live("add_atomic_lets_exactly_one_caller_win").await {
+            let key = "rainier-cache-test:lock";
+            let ttl = Some(Duration::from_secs(5));
+            cache.forget(key).await.unwrap();
 
-        assert!(cache.add_atomic("lock", b"mine", Some(Duration::from_secs(5))).await.unwrap());
-        assert!(!cache.add_atomic("lock", b"theirs", Some(Duration::from_secs(5))).await.unwrap());
+            assert!(cache.add_atomic(key, b"mine", ttl).await.unwrap(), "{server}");
+            assert!(!cache.add_atomic(key, b"theirs", ttl).await.unwrap(), "{server}");
+            cache.forget(key).await.unwrap();
+        }
     }
 }

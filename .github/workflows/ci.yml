@@ -136,6 +136,20 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+      # What production runs: Valkey, in cluster mode, where a command across
+      # two slots is refused. One node that will own every slot — a step below
+      # gives them to it, because a service container takes no command.
+      valkey-cluster:
+        image: valkey/valkey:9.1.4
+        ports:
+          - 7000:7000
+        env:
+          VALKEY_EXTRA_FLAGS: "--port 7000 --cluster-enabled yes --cluster-announce-ip 127.0.0.1"
+        options: >-
+          --health-cmd "valkey-cli -p 7000 ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
       # And a Kafka, for the same reason: the queue driver's interesting
       # properties are properties of the log — that acknowledging is a cursor
       # moving, that a retry is a new record — and none of them can be checked
@@ -220,9 +234,21 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.name }}
+      - name: give the Valkey node every slot
+        run: |
+          cli() { docker exec "${{ job.services.valkey-cluster.id }}" valkey-cli -p 7000 "$@"; }
+          cli cluster addslotsrange 0 16383
+          for _ in $(seq 30); do
+            cli cluster info | grep -q '^cluster_state:ok' && exit 0
+            sleep 1
+          done
+          cli cluster info
+          exit 1
       - run: cargo test --workspace ${{ matrix.flags }}
         env:
           REDIS_URL: redis://127.0.0.1/
+          REDIS_CLUSTER_URL: redis://127.0.0.1:7000/
+          REDIS_CLUSTER_REQUIRED: "1"
           # Turns "no Redis, so skip" into a failure here, which is the only
           # place that absence means something is wrong.
           REDIS_REQUIRED: "1"

@@ -74,7 +74,7 @@
 //! ```
 
 use rainier_broadcast::BroadcasterConfig;
-use rainier_cache::{CacheDriver, Stores as CacheStores};
+use rainier_cache::{CacheDriver, OnCacheFailure, Stores as CacheStores};
 use rainier_config::{config_keys, AppEnv};
 use rainier_crypt::{CryptScheme, HashDriver};
 use rainier_database::Databases;
@@ -390,6 +390,14 @@ config_keys! {
     /// Prepended to every cache key, so two applications can share a server.
     pub CACHE_PREFIX: String = "cache.prefix";
 
+    /// What a cached read does when the cache fails: `bypass` it and answer
+    /// from the source, or `halt` with the error — `CACHE_ON_FAILURE`.
+    ///
+    /// Unset, a manager handed to `Rainier::with_cache` keeps its own setting
+    /// and every other one bypasses. Cached reads only: see
+    /// [`OnCacheFailure`].
+    pub CACHE_ON_FAILURE: OnCacheFailure = "cache.on_failure";
+
     /// Every cache store the application declares, and which of them is the
     /// default.
     ///
@@ -694,6 +702,7 @@ mod tests {
             ("CACHE", CACHE_MEMCACHED_URL.path()),
             ("CACHE", CACHE_PREFIX.path()),
             ("CACHE", CACHE_STORES.path()),
+            ("CACHE", CACHE_ON_FAILURE.path()),
             ("SESSION", SESSION_DRIVER.path()),
             ("SESSION", SESSION_LIFETIME.path()),
             ("SESSION", SESSION_COOKIE.path()),
@@ -759,6 +768,7 @@ mod tests {
             CACHE_MEMCACHED_URL.path(),
             CACHE_PREFIX.path(),
             CACHE_STORES.path(),
+            CACHE_ON_FAILURE.path(),
             SESSION_DRIVER.path(),
             SESSION_LIFETIME.path(),
             SESSION_COOKIE.path(),

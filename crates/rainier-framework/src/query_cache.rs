@@ -67,7 +67,10 @@
 //!
 //! # Failure
 //!
-//! The shared store being unreachable never fails a read. A generation that
+//! The shared store being unreachable never fails a read, unless the
+//! application set `cache.on_failure` to [`OnCacheFailure::Halt`]: then a read
+//! that cannot learn of other replicas' writes returns the store's error. A
+//! generation that
 //! cannot be advanced is reported as a [`CacheFailed`] with store
 //! `query_cache`; the writer's own replica is still correct, and the others
 //! fall back to the TTL until the store answers again.
@@ -79,7 +82,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock, Weak};
 use std::time::{Duration, Instant};
 
-use rainier_cache::Cache;
+use rainier_cache::{Cache, OnCacheFailure};
 use rainier_database::{Database, RowChange};
 use rainier_events::report::{CacheFailed, FailureEvent as _};
 use rainier_support::Result;
@@ -283,7 +286,8 @@ impl QueryCache {
     ///
     /// # Errors
     ///
-    /// Only `load`'s. A failed load caches nothing.
+    /// `load`'s, and the shared store's under [`OnCacheFailure::Halt`]. A
+    /// failed load caches nothing.
     pub async fn remember<T, F, Fut>(
         &self,
         key: &str,
@@ -299,7 +303,7 @@ impl QueryCache {
         let inner = &self.inner;
         let generations: Vec<Arc<TableGeneration>> =
             tables.iter().map(|table| inner.table(table)).collect();
-        inner.refresh_if_behind(&generations).await;
+        inner.refresh_if_behind(&generations).await?;
 
         if let Some(value) = inner.lookup::<T>(key) {
             inner.stats.hits.fetch_add(1, Ordering::Relaxed);
@@ -460,10 +464,8 @@ impl Inner {
     /// Read the shared generations of `generations` back if the background
     /// refresh has fallen behind — or never ran, outside a runtime that could
     /// keep it.
-    async fn refresh_if_behind(&self, generations: &[Arc<TableGeneration>]) {
-        if self.shared.is_none() {
-            return;
-        }
+    async fn refresh_if_behind(&self, generations: &[Arc<TableGeneration>]) -> Result<()> {
+        let Some(shared) = &self.shared else { return Ok(()) };
         let limit = self.config.generation_refresh * 2;
         for generation in generations {
             let behind = generation
@@ -472,9 +474,14 @@ impl Inner {
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .is_none_or(|at| at.elapsed() > limit);
             if behind {
-                self.refresh_one(generation).await;
+                match self.refresh_one(generation).await {
+                    Err(e) if shared.on_failure() == OnCacheFailure::Halt => return Err(e),
+                    Err(e) => report_failure(&generation.table, "refresh", e).await,
+                    Ok(()) => {}
+                }
             }
         }
+        Ok(())
     }
 
     async fn refresh_all(&self) {
@@ -486,28 +493,26 @@ impl Inner {
             .cloned()
             .collect();
         for generation in &generations {
-            self.refresh_one(generation).await;
+            if let Err(e) = self.refresh_one(generation).await {
+                report_failure(&generation.table, "refresh", e).await;
+            }
         }
     }
 
-    async fn refresh_one(&self, generation: &TableGeneration) {
-        let Some(shared) = &self.shared else { return };
-        let key = format!("{GENERATION_PREFIX}{}", generation.table);
-        match shared.get(&key).await {
-            Ok(value) => {
-                let seen = value
-                    .and_then(|bytes| String::from_utf8(bytes).ok())
-                    .and_then(|text| text.trim().parse::<u64>().ok())
-                    .unwrap_or(0);
-                generation.shared.fetch_max(seen, Ordering::AcqRel);
-                *generation.refreshed.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) =
-                    Some(Instant::now());
-            }
-            // Left as it was, and not marked refreshed: the next read tries
-            // again. Entries stay valid for this replica's own writes and
-            // their TTL.
-            Err(e) => report_failure(&generation.table, "refresh", e).await,
-        }
+    async fn refresh_one(&self, generation: &TableGeneration) -> Result<()> {
+        let Some(shared) = &self.shared else { return Ok(()) };
+        // On an error the generation is left as it was, and not marked
+        // refreshed: the next read tries again. Entries stay valid for this
+        // replica's own writes and their TTL.
+        let value = shared.get(&format!("{GENERATION_PREFIX}{}", generation.table)).await?;
+        let seen = value
+            .and_then(|bytes| String::from_utf8(bytes).ok())
+            .and_then(|text| text.trim().parse::<u64>().ok())
+            .unwrap_or(0);
+        generation.shared.fetch_max(seen, Ordering::AcqRel);
+        *generation.refreshed.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) =
+            Some(Instant::now());
+        Ok(())
     }
 
     /// Keep the shared generations current in the background, so a read
@@ -654,6 +659,25 @@ mod tests {
     }
 
     const HOUR: Duration = Duration::from_secs(3600);
+
+    #[tokio::test]
+    async fn a_shared_store_that_is_down_is_bypassed_or_halts_as_the_application_chose() {
+        for setting in [OnCacheFailure::Bypass, OnCacheFailure::Halt] {
+            let db = db().await;
+            insert(&db, 1, "a").await;
+            let down = Arc::new(crate::model_cache::tests::Down);
+            let manager = rainier_cache::CacheManager::new(down).on_failure(setting);
+            let cache = QueryCache::new(&db, Some(Arc::clone(manager.store())));
+
+            let read = cache.remember("genders", &["genders"], HOUR, || names(&db)).await;
+            match setting {
+                OnCacheFailure::Bypass => assert_eq!(*read.unwrap(), vec!["a"]),
+                OnCacheFailure::Halt => {
+                    assert_eq!(read.unwrap_err().message(), "the store is down")
+                }
+            }
+        }
+    }
 
     #[tokio::test]
     async fn a_second_read_is_served_without_loading() {

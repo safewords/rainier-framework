@@ -75,12 +75,15 @@ let settings: Settings = cache
     .await?;
 ```
 
-Two properties worth stating:
+Three properties worth stating:
 
 **A failure is never cached.** If the closure returns an error, the error is
 returned and nothing is stored. Caching a failure for five minutes turns one
 bad second into five bad minutes, and the request that would have succeeded
 never gets to try.
+
+**An unreachable cache is bypassed**, unless you say otherwise: see
+[When the cache fails](#when-the-cache-fails).
 
 **It is not a lock.** Ten simultaneous misses run the closure ten times and the
 last write wins. That is the right trade for a cache: serialising them would
@@ -91,6 +94,38 @@ it explicitly.
 `remember_forever` is the same thing with no expiry — for something that
 changes only when the application says so, and which therefore needs a
 `forget` somewhere or it is a leak with a nice name.
+
+### When the cache fails
+
+A cached read has somewhere else to get its answer, so what an outage does to it
+is a choice. One setting makes it, for `remember`, `remember_forever`,
+[`ModelCache`](#hot-rows-modelcache) and `QueryCache`:
+
+```sh
+CACHE_ON_FAILURE=bypass   # the default
+CACHE_ON_FAILURE=halt
+```
+
+| | the store cannot be read | the store will not take the value |
+|---|---|---|
+| `bypass` | reported, and the closure runs | reported, and the value is returned |
+| `halt` | the error is returned, and the closure does not run | the error is returned |
+
+`bypass` makes an outage slow rather than broken. Choose `halt` when the source
+could not take the traffic the cache absorbs. In code it is
+`config.set(keys::CACHE_ON_FAILURE, OnCacheFailure::Halt)`, or
+`CacheManager::on_failure` on a manager you build yourself; the configuration,
+when set, wins.
+
+**It covers cached reads and nothing else.** `get`, `put`, `add` and the rest
+return their error under either setting, so a lock, a session or a one-time code
+kept in the cache fails as it always did. Redis used as something other than a
+cache — [queues](queues.md), [broadcasting](broadcasting.md), the
+[WebSocket](websockets.md) relay — never reads it: a failure there is something
+not delivered, and it is an error.
+
+An invalidation that fails is reported under both, because the write it follows
+has already been made.
 
 ## Atomic locks
 
@@ -494,8 +529,9 @@ let user = users
   cached row; other replicas see it within a second.
 - **A TTL as the backstop** (five minutes) for SQL written as a string, which
   nothing hears.
-- **Never fails a read.** An unreachable cache, or an entry that does not
-  decode, is a miss.
+- **Never fails a read**, by default. An unreachable cache, or an entry that
+  does not decode, is a miss. [`CACHE_ON_FAILURE=halt`](#when-the-cache-fails)
+  makes the unreachable one an error.
 
 Use a shared store (Redis) in production: the tombstones and generation are
 what every replica agrees on. `ModelCacheConfig` sets the threshold, window and

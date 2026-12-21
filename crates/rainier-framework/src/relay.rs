@@ -364,9 +364,9 @@ mod published_tests {
         assert_eq!(fan_out.deliver_published("news", "not json"), 0);
     }
 
-    /// Two relays over a real Redis. Skipped unless `RAINIER_REDIS_TEST_URL`
-    /// names a server; `redis-server --port 6390` and
-    /// `RAINIER_REDIS_TEST_URL=redis://127.0.0.1:6390` runs it.
+    /// Two relays over a real Redis. Skipped when none answers at
+    /// `REDIS_URL` (`redis://127.0.0.1/` when unset), and a failure then if
+    /// `REDIS_REQUIRED` is set, as CI sets it.
     #[cfg(feature = "redis")]
     #[tokio::test]
     async fn a_broadcast_reaches_both_replicas_rooms_over_redis() {
@@ -374,7 +374,16 @@ mod published_tests {
         use rainier_broadcast::{Broadcast, Broadcaster, Channel, RedisBroadcaster};
         use rainier_drivers::redis::{RedisClient, RedisConnector};
 
-        let Ok(url) = std::env::var("RAINIER_REDIS_TEST_URL") else { return };
+        let url = std::env::var("REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1/".into());
+        if let Err(e) = RedisConnector::open(&url).unwrap().connect().await {
+            use std::io::Write as _;
+            let required = std::env::var("REDIS_REQUIRED").is_ok_and(|v| !v.is_empty());
+            assert!(!required, "REDIS_REQUIRED is set and no Redis answered: {}", e.message());
+            // Past the harness's capture, which hides a passing test's output.
+            let test = "a_broadcast_reaches_both_replicas_rooms_over_redis";
+            let _ = writeln!(std::io::stderr(), "SKIPPED `{test}`: no Redis at REDIS_URL");
+            return;
+        }
         let (rooms_a, rooms_b) = (Arc::new(Rooms::new()), Arc::new(Rooms::new()));
         let (a, mut a_rx) = socket();
         let (b, mut b_rx) = socket();

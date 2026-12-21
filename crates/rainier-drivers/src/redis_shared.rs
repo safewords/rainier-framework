@@ -307,6 +307,7 @@ impl std::fmt::Debug for SharedRedis {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::redis::live_servers;
 
     /// Nothing listens on port 1.
     fn unreachable() -> SharedRedis {
@@ -340,56 +341,62 @@ mod tests {
         assert!(!redis.is_connected());
     }
 
-    /// Needs a live Redis on 6379 whose database 15 is expendable:
-    /// `cargo test -p rainier-drivers --features redis-driver -- --ignored`.
+    /// `CLIENT KILL` of our own connection. Standalone only: a cluster client
+    /// holds one connection per node, and an id names one on one node.
     #[tokio::test]
-    #[ignore = "needs a live Redis"]
     async fn a_dropped_connection_is_replaced_on_the_next_call() {
-        let redis = SharedRedis::new(RedisConnector::open("redis://127.0.0.1:6379/15").unwrap());
-        let mut set = redis::cmd("SET");
-        set.arg("shared:k").arg("v");
-        redis.run(&set).await.unwrap();
-        assert!(redis.is_connected());
+        let servers = live_servers("a_dropped_connection_is_replaced_on_the_next_call").await;
+        for (_, connector) in servers.into_iter().filter(|(name, _)| *name == "standalone") {
+            let redis = SharedRedis::new(connector);
+            let mut set = redis::cmd("SET");
+            set.arg("rainier-drivers-test:shared").arg("v");
+            redis.run(&set).await.unwrap();
+            assert!(redis.is_connected());
 
-        // Kill our own connection, by its id, so a test running alongside
-        // keeps its own.
-        let id: i64 = redis.query(&redis::cmd("CLIENT").arg("ID").clone()).await.unwrap();
-        let mut kill = redis::cmd("CLIENT");
-        kill.arg("KILL").arg("ID").arg(id).arg("SKIPME").arg("no");
-        let _ = redis.run(&kill).await;
+            // Kill our own connection, by its id, so a test running alongside
+            // keeps its own.
+            let id: i64 = redis.query(&redis::cmd("CLIENT").arg("ID").clone()).await.unwrap();
+            let mut kill = redis::cmd("CLIENT");
+            kill.arg("KILL").arg("ID").arg(id).arg("SKIPME").arg("no");
+            let _ = redis.run(&kill).await;
 
-        // The first call after may fail on the dead socket; it must not take
-        // the handle with it.
-        let mut get = redis::cmd("GET");
-        get.arg("shared:k");
-        let mut answered = None;
-        for _ in 0..3 {
-            if let Ok(value) = redis.query::<Option<String>>(&get).await {
-                answered = Some(value);
-                break;
+            // The first call after may fail on the dead socket; it must not
+            // take the handle with it.
+            let mut get = redis::cmd("GET");
+            get.arg("rainier-drivers-test:shared");
+            let mut answered = None;
+            for _ in 0..3 {
+                if let Ok(value) = redis.query::<Option<String>>(&get).await {
+                    answered = Some(value);
+                    break;
+                }
             }
+            assert_eq!(answered, Some(Some("v".to_string())));
         }
-        assert_eq!(answered, Some(Some("v".to_string())));
     }
 
     #[tokio::test]
-    #[ignore = "needs a live Redis"]
     async fn a_script_runs_by_hash_and_a_refused_command_keeps_the_connection() {
-        let redis = SharedRedis::new(RedisConnector::open("redis://127.0.0.1:6379/15").unwrap());
-        let script = RedisScript::new("return redis.call('INCRBY', KEYS[1], ARGV[1])");
-        let mut del = redis::cmd("DEL");
-        del.arg("{s}:n");
-        redis.run(&del).await.unwrap();
+        let test = "a_script_runs_by_hash_and_a_refused_command_keeps_the_connection";
+        for (server, connector) in live_servers(test).await {
+            let redis = SharedRedis::new(connector);
+            let script = RedisScript::new("return redis.call('INCRBY', KEYS[1], ARGV[1])");
+            let key = "{rainier-drivers-test:script}:n";
+            let mut del = redis::cmd("DEL");
+            del.arg(key);
+            redis.run(&del).await.unwrap();
 
-        // Twice: the first loads it, the second runs by hash.
-        let _: i64 = redis.eval(&script, &["{s}:n"], &[2]).await.unwrap();
-        let total: i64 = redis.eval(&script, &["{s}:n"], &[3]).await.unwrap();
-        assert_eq!(total, 5);
+            // Twice: the first loads it, the second runs by hash.
+            let _: i64 = redis.eval(&script, &[key], &[2]).await.unwrap();
+            let total: i64 = redis.eval(&script, &[key], &[3]).await.unwrap();
+            assert_eq!(total, 5, "{server}");
 
-        // A wrong-type error is the command's, not the connection's.
-        let mut hget = redis::cmd("HGET");
-        hget.arg("{s}:n").arg("f");
-        assert!(redis.query::<Option<String>>(&hget).await.is_err());
-        assert!(redis.is_connected());
+            // A wrong-type error is the command's, not the connection's.
+            let mut hget = redis::cmd("HGET");
+            hget.arg(key).arg("f");
+            assert!(redis.query::<Option<String>>(&hget).await.is_err());
+            assert!(redis.is_connected(), "{server}");
+            redis.run(&del).await.unwrap();
+        }
     }
 }

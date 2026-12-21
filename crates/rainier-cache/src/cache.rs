@@ -7,6 +7,8 @@ use rainier_support::{BoxFuture, Error, Result};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 
+use crate::OnCacheFailure;
+
 /// A key/value store with expiry.
 ///
 /// Bytes rather than strings, because the interesting things to cache — a
@@ -171,6 +173,21 @@ pub trait Cache: Send + Sync + 'static {
     /// Also required, and for the same reason as [`add`](Self::add).
     fn forget_if<'a>(&'a self, key: &'a str, expected: &'a [u8]) -> BoxFuture<'a, Result<bool>>;
 
+    /// What a cached read over this store does when the store fails:
+    /// [`remember`](CacheExt::remember) and its kind, never the methods of
+    /// this trait, which always return their error.
+    ///
+    /// [`CacheManager::on_failure`](crate::CacheManager::on_failure) sets it.
+    /// A wrapper forwards both this and its setter.
+    fn on_failure(&self) -> OnCacheFailure {
+        OnCacheFailure::Bypass
+    }
+
+    /// Change [`on_failure`](Self::on_failure). A store that is not in a
+    /// [`CacheManager`](crate::CacheManager) ignores it.
+    #[doc(hidden)]
+    fn set_on_failure(&self, _: OnCacheFailure) {}
+
     /// Whether this store is already the observing wrapper
     /// ([`TracedCache`](crate::telemetry::TracedCache)), so wrapping it again
     /// would report everything twice.
@@ -284,9 +301,15 @@ pub trait CacheExt: Cache {
     /// A cached value that will not deserialise is treated as a miss and
     /// recomputed — see [`get_json`](Self::get_json).
     ///
-    /// A computed value the cache will not take is still returned; the failed
-    /// write is logged and reported as a [`CacheFailed`] with the operation
-    /// `"put"`.
+    /// # When the cache itself fails
+    ///
+    /// [`OnCacheFailure`] decides, and by default the cache is bypassed: a
+    /// store that cannot be read is a miss, so `compute` runs, and a computed
+    /// value the store will not take is still returned. Each is logged and
+    /// reported as a [`CacheFailed`], with the operation `"get"` or `"put"`.
+    ///
+    /// Under [`OnCacheFailure::Halt`] either is this call's error, and a
+    /// failed read never runs `compute`.
     ///
     /// # It is not a lock
     ///
@@ -301,15 +324,25 @@ pub trait CacheExt: Cache {
         F: FnOnce() -> Fut + Send,
         Fut: std::future::Future<Output = Result<T>> + Send,
     {
-        if let Some(cached) = self.get_json::<T>(key).await? {
-            return Ok(cached);
+        match self.get_json::<T>(key).await {
+            Ok(Some(cached)) => return Ok(cached),
+            Ok(None) => {}
+            Err(e) if self.on_failure() == OnCacheFailure::Halt => return Err(e),
+            Err(e) => {
+                tracing::warn!(key, error = %e.message(), "could not read the cache; computing");
+                report(CacheFailed::new(e, "cache", Some(key.to_string()), "get")).await;
+            }
         }
 
         let value = compute().await?;
 
         // A cache that cannot be written to is a slow application, not a
-        // broken one — the value in hand is still the right answer.
+        // broken one — the value in hand is still the right answer, unless
+        // the application asked to be told.
         if let Err(e) = self.put_json(key, &value, ttl).await {
+            if self.on_failure() == OnCacheFailure::Halt {
+                return Err(e);
+            }
             tracing::warn!(key, error = %e.message(), "could not cache a computed value");
             report(CacheFailed::new(e, "cache", Some(key.to_string()), "put")).await;
         }
@@ -484,6 +517,52 @@ mod tests {
         }
     }
 
+    /// A cache whose server is gone: nothing answers.
+    struct Gone;
+
+    impl Gone {
+        fn error<T: Send + 'static>() -> BoxFuture<'static, Result<T>> {
+            Box::pin(async { Err(Error::internal("cache-test: unreachable")) })
+        }
+    }
+
+    impl Cache for Gone {
+        fn name(&self) -> &str {
+            "gone"
+        }
+        fn get<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<Option<Vec<u8>>>> {
+            Self::error()
+        }
+        fn put<'a>(
+            &'a self,
+            _: &'a str,
+            _: &'a [u8],
+            _: Option<Duration>,
+        ) -> BoxFuture<'a, Result<()>> {
+            Self::error()
+        }
+        fn forget<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<bool>> {
+            Self::error()
+        }
+        fn flush(&self) -> BoxFuture<'_, Result<()>> {
+            Self::error()
+        }
+        fn increment<'a>(&'a self, _: &'a str, _: i64) -> BoxFuture<'a, Result<i64>> {
+            Self::error()
+        }
+        fn add<'a>(
+            &'a self,
+            _: &'a str,
+            _: &'a [u8],
+            _: Option<Duration>,
+        ) -> BoxFuture<'a, Result<bool>> {
+            Self::error()
+        }
+        fn forget_if<'a>(&'a self, _: &'a str, _: &'a [u8]) -> BoxFuture<'a, Result<bool>> {
+            Self::error()
+        }
+    }
+
     fn cache_failures(
         capture: &rainier_events::report::Capture,
         key: &str,
@@ -530,5 +609,79 @@ mod tests {
         assert_eq!(failures.len(), 1);
         assert_eq!(failures[0].operation, "put");
         assert_eq!(failures[0].exception.message, "cache-test: out of memory");
+    }
+
+    #[tokio::test]
+    async fn an_unreachable_cache_is_a_miss_and_the_value_is_computed() {
+        let capture = rainier_events::report::capture();
+        let key = "cache-test:gone";
+
+        let value: u32 = Gone.remember(key, None, || async { Ok(7) }).await.unwrap();
+        assert_eq!(value, 7);
+        let value: u32 = Gone.remember_forever(key, || async { Ok(8) }).await.unwrap();
+        assert_eq!(value, 8);
+
+        let operations: Vec<_> =
+            cache_failures(&capture, key).into_iter().map(|f| f.operation.to_string()).collect();
+        assert_eq!(operations, ["get", "put", "get", "put"]);
+    }
+
+    #[tokio::test]
+    async fn an_application_can_choose_to_halt_instead() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+
+        let ran = Arc::new(AtomicBool::new(false));
+        let compute = || {
+            let ran = Arc::clone(&ran);
+            || async move {
+                ran.store(true, Ordering::SeqCst);
+                Ok(7u32)
+            }
+        };
+
+        let gone = crate::CacheManager::new(Arc::new(Gone));
+        // A handle taken before the setting still follows it, prefixed or not.
+        let store = Arc::clone(gone.store());
+        let prefixed = crate::PrefixedCache::new(Arc::clone(&store), "app");
+        let _gone = gone.on_failure(OnCacheFailure::Halt);
+
+        for error in [
+            store.remember("k", None, compute()).await.unwrap_err(),
+            prefixed.remember("k", None, compute()).await.unwrap_err(),
+        ] {
+            assert_eq!(error.message(), "cache-test: unreachable");
+        }
+        assert!(!ran.load(Ordering::SeqCst), "the source is not asked");
+
+        // Readable but not writable: also the caller's error.
+        let full = crate::CacheManager::new(Arc::new(Full(crate::MemoryCache::new())))
+            .on_failure(OnCacheFailure::Halt);
+        let error = full.store().remember("k", None, compute()).await.unwrap_err();
+        assert_eq!(error.message(), "cache-test: out of memory");
+    }
+
+    #[tokio::test]
+    async fn the_setting_never_hides_a_plain_operation_s_error() {
+        // A lock, a session or a limiter reads these, and has no source to
+        // fall back to: bypassing would be a lock everybody holds.
+        use std::sync::Arc;
+
+        for setting in [OnCacheFailure::Bypass, OnCacheFailure::Halt] {
+            let gone = crate::CacheManager::new(Arc::new(Gone)).on_failure(setting);
+            assert!(gone.get("k").await.is_err());
+            assert!(gone.put("k", b"v", None).await.is_err());
+            assert!(gone.add("k", b"v", None).await.is_err());
+            assert!(gone.increment("k", 1).await.is_err());
+            assert!(gone.get_json::<u32>("k").await.is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn an_unreachable_cache_does_not_hide_that_computing_failed() {
+        let failed: Result<u32> = Gone
+            .remember("gone", None, || async { Err(Error::internal("upstream is down")) })
+            .await;
+        assert_eq!(failed.unwrap_err().message(), "upstream is down");
     }
 }
