@@ -1051,8 +1051,8 @@ impl Rainier {
         // Whoever built it, so the setting means the same thing for a store
         // the application handed over as for one it declared.
         let config = app.resolve::<Config>()?;
-        let cache = match config.has(keys::CACHE_ON_FAILURE) {
-            true => cache.on_failure(config.setting(keys::CACHE_ON_FAILURE)?),
+        let cache = match config.has(keys::CACHE_FAILURE_MODE) {
+            true => cache.on_failure(config.setting(keys::CACHE_FAILURE_MODE)?),
             false => cache,
         };
 
@@ -1590,8 +1590,8 @@ fn default_config(env: &Env, base_path: &std::path::Path) -> Result<Config> {
     config.set(keys::CACHE_MEMCACHED_URL, env.string("MEMCACHED_URL", "127.0.0.1:11211"))?;
     // Only when it is said: unset has to stay distinguishable from `bypass`,
     // so it does not override what a manager built by hand chose.
-    if env.get("CACHE_ON_FAILURE").is_some() {
-        config.set(keys::CACHE_ON_FAILURE, env.setting("CACHE_ON_FAILURE")?)?;
+    if env.get("CACHE_FAILURE_MODE").is_some() {
+        config.set(keys::CACHE_FAILURE_MODE, env.setting("CACHE_FAILURE_MODE")?)?;
     }
 
     config.set(keys::SESSION_DRIVER, env.setting("SESSION_DRIVER")?)?;
@@ -2281,14 +2281,14 @@ mod tests {
     fn the_cache_failure_setting_is_only_set_when_the_environment_says_it() {
         let read = |text: &str| default_config(&Env::parse(text), std::path::Path::new("."));
 
-        assert!(!read("").unwrap().has(keys::CACHE_ON_FAILURE));
-        let halt = read("CACHE_ON_FAILURE=halt").unwrap();
+        assert!(!read("").unwrap().has(keys::CACHE_FAILURE_MODE));
+        let halt = read("CACHE_FAILURE_MODE=halt").unwrap();
         assert_eq!(
-            halt.setting(keys::CACHE_ON_FAILURE).unwrap(),
+            halt.setting(keys::CACHE_FAILURE_MODE).unwrap(),
             rainier_cache::OnCacheFailure::Halt
         );
-        let error = read("CACHE_ON_FAILURE=stop").unwrap_err();
-        assert!(error.message().contains("CACHE_ON_FAILURE"), "{}", error.message());
+        let error = read("CACHE_FAILURE_MODE=stop").unwrap_err();
+        assert!(error.message().contains("CACHE_FAILURE_MODE"), "{}", error.message());
     }
 
     #[test]
@@ -2621,7 +2621,7 @@ mod storage_tests {
                 .without_tracing()
                 .configure(|config| {
                     if let Some(setting) = set {
-                        config.set(keys::CACHE_ON_FAILURE, setting).unwrap();
+                        config.set(keys::CACHE_FAILURE_MODE, setting).unwrap();
                     }
                 })
                 .with_cache(cache)

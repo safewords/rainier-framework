@@ -391,12 +391,12 @@ config_keys! {
     pub CACHE_PREFIX: String = "cache.prefix";
 
     /// What a cached read does when the cache fails: `bypass` it and answer
-    /// from the source, or `halt` with the error — `CACHE_ON_FAILURE`.
+    /// from the source, or `halt` with the error — `CACHE_FAILURE_MODE`.
     ///
     /// Unset, a manager handed to `Rainier::with_cache` keeps its own setting
     /// and every other one bypasses. Cached reads only: see
     /// [`OnCacheFailure`].
-    pub CACHE_ON_FAILURE: OnCacheFailure = "cache.on_failure";
+    pub CACHE_FAILURE_MODE: OnCacheFailure = "cache.failure_mode";
 
     /// Every cache store the application declares, and which of them is the
     /// default.
@@ -702,7 +702,7 @@ mod tests {
             ("CACHE", CACHE_MEMCACHED_URL.path()),
             ("CACHE", CACHE_PREFIX.path()),
             ("CACHE", CACHE_STORES.path()),
-            ("CACHE", CACHE_ON_FAILURE.path()),
+            ("CACHE", CACHE_FAILURE_MODE.path()),
             ("SESSION", SESSION_DRIVER.path()),
             ("SESSION", SESSION_LIFETIME.path()),
             ("SESSION", SESSION_COOKIE.path()),
@@ -768,7 +768,7 @@ mod tests {
             CACHE_MEMCACHED_URL.path(),
             CACHE_PREFIX.path(),
             CACHE_STORES.path(),
-            CACHE_ON_FAILURE.path(),
+            CACHE_FAILURE_MODE.path(),
             SESSION_DRIVER.path(),
             SESSION_LIFETIME.path(),
             SESSION_COOKIE.path(),

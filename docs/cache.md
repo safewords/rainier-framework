@@ -102,8 +102,8 @@ is a choice. One setting makes it, for `remember`, `remember_forever`,
 [`ModelCache`](#hot-rows-modelcache) and `QueryCache`:
 
 ```sh
-CACHE_ON_FAILURE=bypass   # the default
-CACHE_ON_FAILURE=halt
+CACHE_FAILURE_MODE=bypass   # the default
+CACHE_FAILURE_MODE=halt
 ```
 
 | | the store cannot be read | the store will not take the value |
@@ -113,7 +113,7 @@ CACHE_ON_FAILURE=halt
 
 `bypass` makes an outage slow rather than broken. Choose `halt` when the source
 could not take the traffic the cache absorbs. In code it is
-`config.set(keys::CACHE_ON_FAILURE, OnCacheFailure::Halt)`, or
+`config.set(keys::CACHE_FAILURE_MODE, OnCacheFailure::Halt)`, or
 `CacheManager::on_failure` on a manager you build yourself; the configuration,
 when set, wins.
 
@@ -530,7 +530,7 @@ let user = users
 - **A TTL as the backstop** (five minutes) for SQL written as a string, which
   nothing hears.
 - **Never fails a read**, by default. An unreachable cache, or an entry that
-  does not decode, is a miss. [`CACHE_ON_FAILURE=halt`](#when-the-cache-fails)
+  does not decode, is a miss. [`CACHE_FAILURE_MODE=halt`](#when-the-cache-fails)
   makes the unreachable one an error.
 
 Use a shared store (Redis) in production: the tombstones and generation are

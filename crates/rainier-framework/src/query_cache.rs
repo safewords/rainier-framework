@@ -68,7 +68,7 @@
 //! # Failure
 //!
 //! The shared store being unreachable never fails a read, unless the
-//! application set `cache.on_failure` to [`OnCacheFailure::Halt`]: then a read
+//! application set `cache.failure_mode` to [`OnCacheFailure::Halt`]: then a read
 //! that cannot learn of other replicas' writes returns the store's error. A
 //! generation that
 //! cannot be advanced is reported as a [`CacheFailed`] with store

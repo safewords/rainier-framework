@@ -229,8 +229,8 @@ impl CacheManager {
     /// [`OnCacheFailure`]. Applies to the default store and every named one,
     /// including handles to them already given out.
     ///
-    /// The framework calls this with `cache.on_failure` when that is set
-    /// (`CACHE_ON_FAILURE`), whoever built the manager.
+    /// The framework calls this with `cache.failure_mode` when that is set
+    /// (`CACHE_FAILURE_MODE`), whoever built the manager.
     pub fn on_failure(self, setting: OnCacheFailure) -> Self {
         for store in self.stores.values().chain([&self.store]) {
             store.set_on_failure(setting);

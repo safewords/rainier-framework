@@ -51,7 +51,7 @@
 //! A cache that is down, slow to answer, or holding something that does not
 //! decode is a miss: the row comes from the database. Nothing here makes a read
 //! fail that would have succeeded without it — unless the application set
-//! `cache.on_failure` to [`OnCacheFailure::Halt`], and then a hot read whose
+//! `cache.failure_mode` to [`OnCacheFailure::Halt`], and then a hot read whose
 //! store fails returns that error. An invalidation follows a write that has
 //! already happened, so a failed one is reported under either setting.
 //!
