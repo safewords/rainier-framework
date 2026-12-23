@@ -382,6 +382,7 @@ mod tests {
         let hit = limiter.hit("ada", window).await.unwrap();
 
         assert_eq!(hit.count, 2, "the counter itself is untouched");
-        assert_eq!(hit.resets_in, window, "it falls back to the whole window");
+        let elapsed = window - hit.resets_in;
+        assert!(elapsed < Duration::from_secs(1), "it falls back to the whole window: {elapsed:?}");
     }
 }

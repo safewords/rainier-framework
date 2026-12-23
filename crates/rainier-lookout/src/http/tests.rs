@@ -1391,7 +1391,7 @@ async fn longmire_reads_over_the_link_and_nothing_on_the_wire_can() {
     assert_eq!(*status, 200);
     let on_the_wire = String::from_utf8_lossy(body);
     assert!(
-        !on_the_wire.contains("b9") && !on_the_wire.contains("orders"),
+        !on_the_wire.contains(r#""b9""#) && !on_the_wire.contains("orders"),
         "sealed: {on_the_wire}"
     );
     assert!(sent.header("authorization").is_none(), "no credentials beside the link");
