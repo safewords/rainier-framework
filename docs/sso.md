@@ -163,6 +163,7 @@ person who clicks the button.
 | `timeout_seconds` | how long each call to the provider may take; 30 when absent |
 | `tenant` | `microsoft`: a tenant id or domain, or `common` / `organizations` / `consumers` |
 | `base_url` | `github` / `gitlab`: a self-hosted instance |
+| `state_prefix` | what every `state` begins with, to tell one kind of callback from another |
 | `basic_auth` | authenticate to the token endpoint with HTTP Basic |
 
 Okta, Auth0, Keycloak, Authentik, Zitadel and any other OpenID Connect provider are all
@@ -341,6 +342,14 @@ the callback carries `error=login_required`, and `user` answers `401`. Read
 `error` from the request first if that should land the person back where they were
 rather than on an error page, and remember that you asked, or the next page load
 asks again.
+
+### A desktop app that signs in through the browser
+
+The browser that finishes the sign-in is not the one whose session started it,
+so its callback has to be passed on to the app rather than completed. Declare a
+second entry with the same registration and a `state_prefix`, start the app's
+sign-ins with it, and look at the callback's `state` before calling `user`. The
+prefix is only a label; `user` still checks the whole `state`.
 
 ### Signing out
 

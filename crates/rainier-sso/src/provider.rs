@@ -256,6 +256,7 @@ pub struct OAuth2Provider {
     scope_separator: String,
     parameters: Vec<(String, String)>,
     client_auth: ClientAuth,
+    state_prefix: String,
     source: Arc<dyn ProfileSource>,
     api: Api,
 }
@@ -275,6 +276,7 @@ impl OAuth2Provider {
             scope_separator: " ".into(),
             parameters: Vec::new(),
             client_auth: ClientAuth::Post,
+            state_prefix: String::new(),
             source: Arc::new(source),
             api,
         }
@@ -334,6 +336,18 @@ impl OAuth2Provider {
         self
     }
 
+    /// Begin every `state` with `prefix`, so a callback can be told apart
+    /// before its session is looked at — a desktop app's sign-in that came back
+    /// in the browser, and has to be handed to the app.
+    ///
+    /// The prefix is public and proves nothing. The random part after it is as
+    /// long as without one, and [`user`](Provider::user) checks the whole.
+    #[must_use]
+    pub fn state_prefix(mut self, prefix: impl Into<String>) -> Self {
+        self.state_prefix = prefix.into();
+        self
+    }
+
     /// The registration this provider was built with.
     pub fn credentials(&self) -> &ClientCredentials {
         &self.credentials
@@ -372,7 +386,7 @@ impl OAuth2Provider {
 
         let endpoints = self.source.endpoints(&self.api).await?;
         let pending = Pending {
-            state: random_token(),
+            state: format!("{}{}", self.state_prefix, random_token()),
             verifier: random_token(),
             nonce: self.source.uses_nonce().then(random_token),
         };
