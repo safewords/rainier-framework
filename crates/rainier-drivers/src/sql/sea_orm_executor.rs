@@ -123,7 +123,7 @@ impl SeaOrmExecutor {
             if let Some(life) = pool.max_lifetime {
                 opts.max_lifetime(life);
             }
-            let db = Database::connect(opts).await.map_err(Error::from)?;
+            let db = Database::connect(opts).await.map_err(|e| connect_error(e, url))?;
             return Ok(Self::new(db).sized(pool));
         }
 
@@ -531,6 +531,23 @@ impl Row for SeaOrmRow {
     }
 }
 
+fn connect_error(error: sea_orm::DbErr, url: &str) -> Error {
+    let message = error.to_string();
+    if url.is_empty() || !message.contains(url) {
+        return Error::from(error);
+    }
+    Error::msg(message.replace(url, &scheme_only(url)))
+}
+
+fn scheme_only(url: &str) -> String {
+    match url.split_once("://") {
+        Some((scheme, _)) if scheme.chars().all(|c| c.is_ascii_alphanumeric()) => {
+            format!("{scheme}://…")
+        }
+        _ => "…".to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -566,6 +583,25 @@ mod tests {
         )));
         assert!(!is_dead_connection(&protocol));
         assert!(!is_dead_connection(&DbErr::RecordNotFound("posts".into())));
+    }
+
+    #[tokio::test]
+    async fn a_connection_error_never_repeats_the_password() {
+        for url in [
+            "mysql://reader:fixture@pass@db.example.test:not-a-port/app",
+            "postgres://reader:fixture@pass@db.example.test:not-a-port/app",
+            "unknown://reader:fixture@pass@db.example.test/app",
+            "reader:fixture@pass@db.example.test/app",
+        ] {
+            let Err(refused) = SeaOrmExecutor::connect(url, &PoolConfig::default()).await else {
+                panic!("nothing opens {url}")
+            };
+
+            let shown = format!("{refused} {refused:?}");
+            assert!(!shown.contains("fixture"), "{shown}");
+            assert!(!shown.contains("pass@"), "{shown}");
+            assert!(shown.contains("connection string"), "{shown}");
+        }
     }
 
     #[tokio::test]
