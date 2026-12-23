@@ -153,6 +153,7 @@ person who clicks the button.
 | `scopes` | replaces the driver's default scopes |
 | `parameters` | extra authorize-URL parameters (`prompt`, `hd`, `login_hint`, `access_type`) |
 | `issuer` | `oidc`: the issuer to discover |
+| `internal_url` | `oidc`: where this server reaches the issuer, when that is not its public URL |
 | `tenant` | `microsoft`: a tenant id or domain, or `common` / `organizations` / `consumers` |
 | `base_url` | `github` / `gitlab`: a self-hosted instance |
 | `basic_auth` | authenticate to the token endpoint with HTTP Basic |
@@ -306,6 +307,29 @@ getting plain OAuth back is not something to quietly accept.
 Multi-tenant Microsoft (`common`, `organizations`) lets **any** tenant's users
 in. If that is not what you meant, use your tenant id; if it is, check
 `social.raw["tid"]` against the tenants you serve.
+
+### An issuer on your own network
+
+When the issuer is a sibling service, set `internal_url` to its address inside
+the network. Discovery, the token endpoint, the keys and userinfo are called
+there; the browser is still sent to the public pages, and the discovery document
+and every ID token must still name the public `issuer`.
+
+### Signing in silently
+
+`provider.redirect_with(&request, &[("prompt", "none")])` asks the issuer whether
+the browser is already signed in, without showing anybody a page. When it is not,
+the callback carries `error=login_required`, and `user` answers `401`. Read
+`error` from the request first if that should land the person back where they were
+rather than on an error page, and remember that you asked, or the next page load
+asks again.
+
+### Signing out
+
+`provider.logout_url(return_to, sid)` is the issuer's `end_session_endpoint` with
+this client's id, where to come back to, and the sign-in to end (`logout_hint`).
+It is `None` for a provider that publishes no such page. End your own session
+first, then redirect there. `return_to` has to be registered with the issuer.
 
 ## Tokens from elsewhere
 

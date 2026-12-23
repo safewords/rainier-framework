@@ -42,12 +42,14 @@ struct Discovery {
     authorize: String,
     token: String,
     userinfo: Option<String>,
+    end_session: Option<String>,
     jwks_uri: String,
 }
 
 /// Who an OpenID Connect sign-in belongs to.
 pub struct Oidc {
     issuer: String,
+    internal_url: Option<String>,
     client_id: String,
     also_accept: Vec<String>,
     multi_tenant: bool,
@@ -61,12 +63,35 @@ impl Oidc {
     pub fn new(issuer: impl Into<String>, client_id: impl Into<String>) -> Self {
         Self {
             issuer: issuer.into().trim_end_matches('/').to_string(),
+            internal_url: None,
             client_id: client_id.into(),
             also_accept: Vec::new(),
             multi_tenant: false,
             trust_email_verified: true,
             discovery: OnceCell::new(),
             keys: RwLock::new(None),
+        }
+    }
+
+    /// Reach the issuer at `url` for the calls this server makes — discovery,
+    /// the token endpoint, the keys and userinfo — when it is a sibling with
+    /// an address inside the network. The browser is still sent to the
+    /// issuer's public pages, and the document and every ID token must still
+    /// name the public issuer.
+    ///
+    /// Only endpoints under the issuer's own URL move; one on another host is
+    /// called where the document says.
+    #[must_use]
+    pub fn reached_at(mut self, url: impl Into<String>) -> Self {
+        self.internal_url = Some(url.into().trim_end_matches('/').to_string());
+        self
+    }
+
+    fn reachable(&self, url: String) -> String {
+        let Some(internal) = &self.internal_url else { return url };
+        match url.strip_prefix(&self.issuer) {
+            Some(path) if path.starts_with('/') => format!("{internal}{path}"),
+            _ => url,
         }
     }
 
@@ -97,7 +122,8 @@ impl Oidc {
     async fn discovery(&self, api: &Api) -> Result<&Discovery> {
         self.discovery
             .get_or_try_init(|| async {
-                let url = format!("{}/.well-known/openid-configuration", self.issuer);
+                let url =
+                    self.reachable(format!("{}/.well-known/openid-configuration", self.issuer));
                 let document = api.get_json(&self.issuer, &url, None).await?;
 
                 let field = |name: &str| {
@@ -119,9 +145,10 @@ impl Oidc {
                 Ok(Discovery {
                     issuer,
                     authorize: field("authorization_endpoint")?,
-                    token: field("token_endpoint")?,
-                    userinfo: text(&document, "userinfo_endpoint"),
-                    jwks_uri: field("jwks_uri")?,
+                    token: self.reachable(field("token_endpoint")?),
+                    userinfo: text(&document, "userinfo_endpoint").map(|url| self.reachable(url)),
+                    end_session: text(&document, "end_session_endpoint"),
+                    jwks_uri: self.reachable(field("jwks_uri")?),
                 })
             })
             .await
@@ -213,6 +240,7 @@ impl std::fmt::Debug for Oidc {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Oidc")
             .field("issuer", &self.issuer)
+            .field("internal_url", &self.internal_url)
             .field("client_id", &self.client_id)
             .field("multi_tenant", &self.multi_tenant)
             .finish()
@@ -228,6 +256,10 @@ impl ProfileSource for Oidc {
 
     fn uses_nonce(&self) -> bool {
         true
+    }
+
+    async fn end_session(&self, api: &Api) -> Result<Option<String>> {
+        Ok(self.discovery(api).await?.end_session.clone())
     }
 
     async fn profile(

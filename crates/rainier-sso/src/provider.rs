@@ -65,6 +65,44 @@ pub trait Provider: Send + Sync + 'static {
     /// and the callback could not check it.
     async fn redirect(&self, request: &Request) -> Result<Response>;
 
+    /// [`redirect`](Self::redirect), with `parameters` on this one authorize
+    /// URL — `[("prompt", "none")]` to ask whether the browser is already
+    /// signed in without showing anybody a page. One replaces a configured
+    /// parameter of the same name; the flow's own cannot be set.
+    ///
+    /// # Errors
+    ///
+    /// As [`redirect`](Self::redirect), and for a provider that takes none.
+    async fn redirect_with(
+        &self,
+        request: &Request,
+        parameters: &[(&str, &str)],
+    ) -> Result<Response> {
+        if parameters.is_empty() {
+            return self.redirect(request).await;
+        }
+        Err(Error::internal(format!(
+            "the {} sign-in provider takes no per-request parameters",
+            self.name()
+        )))
+    }
+
+    /// Where to send the browser so that the provider's own session ends too,
+    /// returning to `return_to` — OpenID Connect RP-initiated logout. `None`
+    /// when the provider publishes no such page.
+    ///
+    /// `return_to` must be registered with the provider. `session_hint` says
+    /// which sign-in to end, for a browser holding several: the
+    /// [`sid`](AccessToken::sid) it came with, sent as `logout_hint`.
+    async fn logout_url(
+        &self,
+        return_to: &str,
+        session_hint: Option<&str>,
+    ) -> Result<Option<String>> {
+        let _ = (return_to, session_hint);
+        Ok(None)
+    }
+
     /// Finish a sign-in from the callback request.
     ///
     /// # Errors
@@ -111,6 +149,12 @@ pub trait ProfileSource: Send + Sync + 'static {
     /// Whether the authorize request carries a `nonce` the ID token must echo.
     fn uses_nonce(&self) -> bool {
         false
+    }
+
+    /// The page that ends the provider's own session, if it has one.
+    async fn end_session(&self, api: &Api) -> Result<Option<String>> {
+        let _ = api;
+        Ok(None)
     }
 
     /// The person behind `token`.
@@ -171,6 +215,17 @@ pub enum ClientAuth {
     /// what the RFC says every server must support, and some require.
     Basic,
 }
+
+/// The authorize parameters the flow writes itself.
+const FLOW_PARAMETERS: &[&str] = &[
+    "client_id",
+    "redirect_uri",
+    "response_type",
+    "state",
+    "code_challenge",
+    "code_challenge_method",
+    "nonce",
+];
 
 /// What [`redirect`](Provider::redirect) leaves in the session for the
 /// callback.
@@ -256,7 +311,7 @@ impl OAuth2Provider {
     /// `hd=example.com`, `access_type=offline`.
     ///
     /// The flow's own parameters (`state`, `code_challenge`, `nonce`, …)
-    /// cannot be overridden this way; they are written after these.
+    /// cannot be set this way; one that names them is left out.
     #[must_use]
     pub fn with_parameter(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
         self.parameters.push((key.into(), value.into()));
@@ -288,6 +343,16 @@ impl OAuth2Provider {
     /// browser is sent to. [`redirect`](Provider::redirect) is this and a
     /// `302`; call it directly to hand the URL to a front end instead.
     pub async fn authorization_url(&self, request: &Request) -> Result<String> {
+        self.authorization_url_with(request, &[]).await
+    }
+
+    /// [`authorization_url`](Self::authorization_url), with `parameters` on
+    /// this one URL. See [`redirect_with`](Provider::redirect_with).
+    pub async fn authorization_url_with(
+        &self,
+        request: &Request,
+        parameters: &[(&str, &str)],
+    ) -> Result<String> {
         let session = request.session().ok_or_else(|| {
             Error::internal(format!(
                 "signing in with {} needs the session middleware on this route: the state \
@@ -304,8 +369,15 @@ impl OAuth2Provider {
         };
 
         let mut query = form_urlencoded::Serializer::new(String::new());
-        for (key, value) in &self.parameters {
-            query.append_pair(key, value);
+        let configured = self
+            .parameters
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.as_str()))
+            .filter(|(key, _)| !parameters.iter().any(|(replaced, _)| replaced == key));
+        for (key, value) in configured.chain(parameters.iter().copied()) {
+            if !FLOW_PARAMETERS.contains(&key) {
+                query.append_pair(key, value);
+            }
         }
         query
             .append_pair("client_id", &self.credentials.client_id)
@@ -426,7 +498,34 @@ impl Provider for OAuth2Provider {
     }
 
     async fn redirect(&self, request: &Request) -> Result<Response> {
-        Ok(Redirect::to(self.authorization_url(request).await?).into_response())
+        self.redirect_with(request, &[]).await
+    }
+
+    async fn redirect_with(
+        &self,
+        request: &Request,
+        parameters: &[(&str, &str)],
+    ) -> Result<Response> {
+        Ok(Redirect::to(self.authorization_url_with(request, parameters).await?).into_response())
+    }
+
+    async fn logout_url(
+        &self,
+        return_to: &str,
+        session_hint: Option<&str>,
+    ) -> Result<Option<String>> {
+        let Some(page) = self.source.end_session(&self.api).await? else { return Ok(None) };
+
+        let mut query = form_urlencoded::Serializer::new(String::new());
+        query
+            .append_pair("client_id", &self.credentials.client_id)
+            .append_pair("post_logout_redirect_uri", return_to);
+        if let Some(hint) = session_hint {
+            query.append_pair("logout_hint", hint);
+        }
+
+        let joiner = if page.contains('?') { '&' } else { '?' };
+        Ok(Some(format!("{page}{joiner}{}", query.finish())))
     }
 
     async fn user(&self, request: &Request) -> Result<SocialUser> {

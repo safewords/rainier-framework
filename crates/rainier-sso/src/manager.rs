@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::api::Api;
 use crate::provider::{ClientAuth, ClientCredentials, OAuth2Provider, Provider};
-use crate::providers::{self, GitHub, GitLab};
+use crate::providers::{self, GitHub, GitLab, Oidc};
 
 /// One provider's declaration.
 ///
@@ -48,6 +48,10 @@ pub struct ProviderConfig {
     /// For `oidc`: the issuer to discover.
     #[serde(default)]
     pub issuer: Option<String>,
+    /// For `oidc`: where this server reaches the issuer, when that is not its
+    /// public URL. See [`Oidc::reached_at`](crate::providers::Oidc::reached_at).
+    #[serde(default)]
+    pub internal_url: Option<String>,
     /// For `microsoft`: the tenant. `common` when absent.
     #[serde(default)]
     pub tenant: Option<String>,
@@ -68,6 +72,7 @@ impl std::fmt::Debug for ProviderConfig {
             .field("client_secret", &"[redacted]")
             .field("redirect", &self.redirect)
             .field("issuer", &self.issuer)
+            .field("internal_url", &self.internal_url)
             .field("tenant", &self.tenant)
             .finish()
     }
@@ -114,7 +119,14 @@ pub fn build(name: &str, config: &ProviderConfig, api: Api) -> Result<OAuth2Prov
                     "the `{name}` sign-in provider is OIDC and names no `issuer`"
                 ))
             })?;
-            providers::oidc(name, issuer, credentials, api)
+            match config.internal_url.as_deref().filter(|url| !url.is_empty()) {
+                Some(url) => {
+                    let source = Oidc::new(issuer, &credentials.client_id).reached_at(url);
+                    OAuth2Provider::new(name, credentials, source, api)
+                        .scopes(["openid", "email", "profile"])
+                }
+                None => providers::oidc(name, issuer, credentials, api),
+            }
         }
         other => {
             return Err(Error::internal(format!(
