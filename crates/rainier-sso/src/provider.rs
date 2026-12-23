@@ -126,8 +126,9 @@ pub trait Provider: Send + Sync + 'static {
     /// # Errors
     ///
     /// `401` when the provider refused the token, so the person has to sign in
-    /// again. `503` when it did not judge it — it is down, or something else
-    /// answered — and the token may still be good.
+    /// again. `503` when it did not judge it — it is down, something else
+    /// answered, or it refused this app's own credentials — and the token may
+    /// still be good.
     async fn refresh(&self, refresh_token: &str) -> Result<AccessToken>;
 }
 
@@ -431,7 +432,7 @@ impl OAuth2Provider {
 
         let pairs: Vec<(&str, &str)> = form.iter().map(|(k, v)| (*k, v.as_str())).collect();
         let response = self.api.post_form(&endpoints.token, &pairs, &headers).await?;
-        let judged = is_a_token_endpoints_answer(&response);
+        let judged = is_a_judgement_on_the_grant(&response);
         crate::api::json_of(&self.name, &endpoints.token, response)
             .and_then(|body| self.read_token(&body))
             .map_err(|error| {
@@ -502,15 +503,28 @@ impl std::fmt::Debug for OAuth2Provider {
     }
 }
 
-/// Whether the token endpoint judged the grant, or something in front of it
-/// answered — a proxy's `404` or a maintenance page. Only the first means the
-/// code or the refresh token is no good.
-fn is_a_token_endpoints_answer(response: &RawResponse) -> bool {
+/// The token endpoint's errors that are about this app's registration — a
+/// rotated secret, a grant it was never given — and not about the person.
+const REGISTRATION_ERRORS: &[&str] = &[
+    "invalid_client",
+    "unauthorized_client",
+    "unsupported_grant_type",
+    "incorrect_client_credentials",
+];
+
+/// Whether the token endpoint judged the grant. It did not when something in
+/// front of it answered — a proxy's `404` or a maintenance page — or when it
+/// refused the app before looking. Only a judgement means the code or the
+/// refresh token is no good.
+fn is_a_judgement_on_the_grant(response: &RawResponse) -> bool {
     let error = crate::api::parse_body(&response.body).and_then(|body| text(&body, "error"));
+    if error.as_deref().is_some_and(|error| REGISTRATION_ERRORS.contains(&error)) {
+        return false;
+    }
+    let is_a_page = response.body.trim_ascii_start().starts_with(b"<");
     match response.status {
-        200..=299 => error.is_some(),
-        400 | 401 => true,
-        403 => error.is_some(),
+        200..=299 | 403 => error.is_some(),
+        400 | 401 => !is_a_page,
         _ => false,
     }
 }

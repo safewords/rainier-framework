@@ -16,12 +16,14 @@
 //!   filled from the token's `tid` for Microsoft's multi-tenant endpoints;
 //! - `nonce` is the value this session generated, compared in constant time.
 //!
-//! # Discovery is fetched once
+//! # Discovery is fetched once, or never
 //!
 //! The document at `/.well-known/openid-configuration` is fetched on first use
 //! and held for the life of the provider. Its `issuer` must equal the issuer
 //! this was configured with (OpenID Connect Discovery §4.3) — a document
 //! claiming to be some other issuer is refused rather than trusted.
+//! [`Oidc::at_known_endpoints`] names the endpoints instead, and nothing is
+//! fetched.
 
 use async_trait::async_trait;
 use rainier_crypt::{Jwt, JwtKeyRing};
@@ -34,6 +36,21 @@ use crate::api::Api;
 use crate::provider::{Endpoints, ProfileSource};
 use crate::secret::same;
 use crate::user::{flag, text, AccessToken, Profile};
+
+/// An issuer's endpoints, for an app that knows them without asking — the
+/// issuer is its own sibling, say.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KnownEndpoints {
+    /// The page the browser is sent to.
+    pub authorize: String,
+    /// Where a code or a refresh token is redeemed.
+    pub token: String,
+    /// The JWKS the ID token is verified against.
+    pub keys: String,
+    /// The userinfo endpoint. `None` never calls it: a sign-in is what the ID
+    /// token says, and a token from elsewhere cannot be identified.
+    pub userinfo: Option<String>,
+}
 
 /// What a discovery document says.
 #[derive(Debug, Clone)]
@@ -51,6 +68,7 @@ pub struct Oidc {
     issuer: String,
     internal_url: Option<String>,
     sign_out_page: Option<String>,
+    known: Option<KnownEndpoints>,
     client_id: String,
     also_accept: Vec<String>,
     multi_tenant: bool,
@@ -66,6 +84,7 @@ impl Oidc {
             issuer: issuer.into().trim_end_matches('/').to_string(),
             internal_url: None,
             sign_out_page: None,
+            known: None,
             client_id: client_id.into(),
             also_accept: Vec::new(),
             multi_tenant: false,
@@ -98,6 +117,27 @@ impl Oidc {
     pub fn signs_out_at(mut self, url: impl Into<String>) -> Self {
         self.sign_out_page = Some(url.into());
         self
+    }
+
+    /// Use `endpoints` instead of reading the discovery document, so a sign-in
+    /// or a refresh does not depend on that call. ID tokens must still name
+    /// this issuer. There is no sign-out page then unless
+    /// [`signs_out_at`](Self::signs_out_at) names it.
+    #[must_use]
+    pub fn at_known_endpoints(mut self, endpoints: KnownEndpoints) -> Self {
+        self.known = Some(endpoints);
+        self
+    }
+
+    fn without_asking(&self, known: &KnownEndpoints) -> Discovery {
+        Discovery {
+            issuer: self.issuer.clone(),
+            authorize: known.authorize.clone(),
+            token: self.reachable(known.token.clone()),
+            userinfo: known.userinfo.clone().map(|url| self.reachable(url)),
+            end_session: None,
+            jwks_uri: self.reachable(known.keys.clone()),
+        }
     }
 
     fn reachable(&self, url: String) -> String {
@@ -138,7 +178,10 @@ impl Oidc {
         }
         // Not under the cell's lock: callers waiting for one that hangs would
         // each start their own wait only when the one before gave up.
-        let discovered = self.discover(api).await?;
+        let discovered = match &self.known {
+            Some(known) => self.without_asking(known),
+            None => self.discover(api).await?,
+        };
         Ok(self.discovery.get_or_init(|| async { discovered }).await)
     }
 

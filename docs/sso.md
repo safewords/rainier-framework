@@ -158,6 +158,8 @@ person who clicks the button.
 | `issuer` | `oidc`: the issuer to discover |
 | `internal_url` | `oidc`: where this server reaches the issuer, when that is not its public URL |
 | `sign_out_url` | `oidc`: the issuer's sign-out page, so signing out needs no discovery |
+| `authorize_url`, `token_url`, `keys_url` | `oidc`: the issuer's endpoints by their public URLs, so nothing is discovered. All three or none |
+| `userinfo_url` | `oidc`, with the three above: where to ask for an email the ID token lacks. Without it userinfo is never called |
 | `timeout_seconds` | how long each call to the provider may take; 30 when absent |
 | `tenant` | `microsoft`: a tenant id or domain, or `common` / `organizations` / `consumers` |
 | `base_url` | `github` / `gitlab`: a self-hosted instance |
@@ -320,8 +322,14 @@ the network. Discovery, the token endpoint, the keys and userinfo are called
 there; the browser is still sent to the public pages, and the discovery document
 and every ID token must still name the public `issuer`.
 
-Set `timeout_seconds` too. A sign-in makes up to four calls and a refresh up to
-two, inside one of your requests, so 30 seconds each is as long as most servers
+You know a sibling's endpoints, so name them: `authorize_url`, `token_url` and
+`keys_url`, by their public URLs. The discovery document is then never read, so
+starting a sign-in makes no call and a refresh makes one. Leave `userinfo_url`
+out when you do not need an email the ID token lacks, and a sign-in makes two
+calls: the token endpoint and, once per process, the keys.
+
+Set `timeout_seconds` too. With discovery and userinfo a sign-in makes up to four
+calls and a refresh up to two, inside one of your requests, so 30 seconds each is as long as most servers
 allow the whole request: an issuer that hangs then ends it before your own
 error handling runs.
 
@@ -360,7 +368,8 @@ ID token passed in is discarded — no nonce of this server's is in it.
 `provider.refresh(&refresh_token)` trades a refresh token for a new access
 token, keeping the old refresh token when the provider does not rotate it. A
 `401` means the provider refused it and the person must sign in again; a `503`
-means nobody judged it (an outage, a proxy's error page), so keep it.
+means nobody judged it (an outage, a proxy's error page, or this app's own secret
+being wrong), so keep it.
 
 ## Safe by default
 

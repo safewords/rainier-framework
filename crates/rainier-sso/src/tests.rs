@@ -1286,7 +1286,7 @@ async fn refresh_answered(status: u16, body: &str) -> ErrorKind {
 async fn a_refresh_the_provider_refused_is_told_apart_from_one_it_never_judged() {
     for (status, body) in [
         (400, r#"{"error":"invalid_grant"}"#),
-        (401, r#"{"error":"invalid_client"}"#),
+        (401, r#"{"message":"That account is closed."}"#),
         (403, r#"{"error":"access_denied"}"#),
         (200, r#"{"error":"bad_refresh_token"}"#),
     ] {
@@ -1397,5 +1397,95 @@ async fn an_issuer_that_cannot_be_read_has_not_refused_anybody() {
         issuer.routes.answer(&format!("{ISSUER}/jwks"), status, "not here");
         let refused = oidc_sign_in(&work, &issuer, |_| {}).await.unwrap_err();
         assert_eq!(refused.kind(), ErrorKind::ServiceUnavailable, "keys {status}");
+    }
+}
+
+fn knowing_its_endpoints(userinfo: bool) -> ProviderConfig {
+    ProviderConfig {
+        authorize_url: Some(format!("{ISSUER}/authorize")),
+        token_url: Some(format!("{ISSUER}/token")),
+        keys_url: Some(format!("{ISSUER}/jwks")),
+        userinfo_url: userinfo.then(|| format!("{ISSUER}/userinfo")),
+        ..oidc_config(Some(INTERNAL))
+    }
+}
+
+#[tokio::test]
+async fn known_endpoints_need_no_discovery_and_no_userinfo() {
+    let issuer = issuer_reached_at(INTERNAL);
+    let work =
+        build("work", &knowing_its_endpoints(false), Api::new(issuer.routes.clone())).unwrap();
+
+    let (session, url) = start(&work).await;
+    assert!(url.starts_with(&format!("{ISSUER}/authorize?")), "{url}");
+    assert!(issuer.routes.recorded.lock().unwrap().is_empty());
+
+    let mut claims = issuer.claims(&nonce_of(&session, "work"));
+    claims.as_object_mut().unwrap().remove("email");
+    issuer.issue(&issuer.signer, claims);
+    let query = format!("code=c&state={}", state_of(&session, "work"));
+    let person = work.user(&callback(&session, &query)).await.unwrap();
+
+    assert_eq!(person.email, None);
+    let called: Vec<String> =
+        issuer.routes.recorded.lock().unwrap().iter().map(|call| call.url.clone()).collect();
+    assert_eq!(called, [format!("{INTERNAL}/token"), format!("{INTERNAL}/jwks")]);
+}
+
+#[tokio::test]
+async fn known_endpoints_still_hold_the_id_token_to_its_issuer() {
+    let issuer = issuer_reached_at(INTERNAL);
+    let work =
+        build("work", &knowing_its_endpoints(false), Api::new(issuer.routes.clone())).unwrap();
+
+    let refused = oidc_sign_in(&work, &issuer, |claims| claims["iss"] = json!("https://else.test"))
+        .await
+        .unwrap_err();
+
+    assert_eq!(refused.kind(), ErrorKind::Unauthenticated);
+}
+
+#[tokio::test]
+async fn a_known_userinfo_endpoint_is_asked_for_a_missing_email() {
+    let issuer = issuer_reached_at(INTERNAL);
+    issuer.routes.answer(
+        &format!("{INTERNAL}/userinfo"),
+        200,
+        json!({ "sub": issuer.claims("n")["sub"], "email": "from@userinfo.test" }).to_string(),
+    );
+    let work =
+        build("work", &knowing_its_endpoints(true), Api::new(issuer.routes.clone())).unwrap();
+
+    let person = oidc_sign_in(&work, &issuer, |claims| {
+        claims.as_object_mut().unwrap().remove("email");
+    })
+    .await
+    .unwrap();
+
+    assert_eq!(person.email.as_deref(), Some("from@userinfo.test"));
+}
+
+#[test]
+fn naming_only_some_endpoints_fails_at_boot() {
+    let config = ProviderConfig { token_url: None, ..knowing_its_endpoints(true) };
+    let refused = build("work", &config, Api::new(Arc::new(FakeTransport::new()))).unwrap_err();
+    assert!(refused.message().contains("keys_url"), "{}", refused.message());
+}
+
+#[tokio::test]
+async fn a_problem_with_the_apps_own_registration_does_not_refuse_the_person() {
+    for (status, body) in [
+        (401, r#"{"error":"invalid_client"}"#),
+        (400, r#"{"error":"unauthorized_client"}"#),
+        (400, r#"{"error":"unsupported_grant_type"}"#),
+        (200, r#"{"error":"incorrect_client_credentials"}"#),
+        (400, "<html>bad request</html>"),
+        (401, "\n<!doctype html><p>sign in to the proxy</p>"),
+    ] {
+        assert_eq!(
+            refresh_answered(status, body).await,
+            ErrorKind::ServiceUnavailable,
+            "{status} {body}"
+        );
     }
 }

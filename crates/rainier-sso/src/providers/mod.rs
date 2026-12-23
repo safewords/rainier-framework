@@ -42,7 +42,7 @@ mod x;
 pub use discord::Discord;
 pub use github::GitHub;
 pub use gitlab::GitLab;
-pub use oidc::Oidc;
+pub use oidc::{KnownEndpoints, Oidc};
 pub use x::X;
 
 /// Sign in with GitHub — `read:user` and `user:email`.
