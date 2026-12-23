@@ -398,6 +398,7 @@ impl OAuth2Provider {
                 .and_then(|life| Utc::now().checked_add_signed(life)),
             scopes,
             id_token: text(body, "id_token"),
+            sid: text(body, "sid"),
         })
     }
 }
@@ -469,7 +470,7 @@ impl Provider for OAuth2Provider {
             Error::bad_request(format!("the {} callback carried no code", self.name))
         })?;
 
-        let token = self
+        let mut token = self
             .grant(&mut vec![
                 ("grant_type", "authorization_code".into()),
                 ("code", code),
@@ -479,6 +480,9 @@ impl Provider for OAuth2Provider {
             .await?;
 
         let profile = self.source.profile(&self.api, &token, pending.nonce.as_deref()).await?;
+        if token.id_token.is_some() {
+            token.sid = text(&profile.raw, "sid").or(token.sid);
+        }
         Ok(profile.into_user(&self.name, token))
     }
 
@@ -486,7 +490,7 @@ impl Provider for OAuth2Provider {
         // Any ID token on a token handed in from outside is not one this
         // server asked for — no nonce of ours is in it — so it is set aside
         // rather than half-trusted.
-        let token = AccessToken { id_token: None, ..token };
+        let token = AccessToken { id_token: None, sid: None, ..token };
         let profile = self.source.profile(&self.api, &token, None).await?;
         Ok(profile.into_user(&self.name, token))
     }
