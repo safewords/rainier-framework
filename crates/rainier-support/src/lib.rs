@@ -28,12 +28,14 @@ pub mod setting;
 pub mod str;
 #[cfg(feature = "telemetry")]
 pub mod telemetry;
+mod url;
 
 pub use build_info::BuildInfo;
 pub use error::{Context, Error, ErrorKind, Result};
 pub use extensions::Extensions;
 pub use local_host::is_local_host;
 pub use setting::Setting;
+pub use url::without_credentials;
 
 /// What [`setting_enum!`] expands to. Not a stable API.
 ///

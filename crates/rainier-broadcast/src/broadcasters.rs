@@ -89,7 +89,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use rainier_events::report::{report, BroadcastFailed};
-use rainier_support::{Error, Result};
+use rainier_support::{without_credentials, Error, Result};
 
 use crate::broadcaster::{Broadcaster, LogBroadcaster, MemoryBroadcaster};
 use crate::manager::Broadcasting;
@@ -210,7 +210,7 @@ pub struct KafkaBroadcast {
 impl std::fmt::Debug for RedisBroadcast {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RedisBroadcast")
-            .field("url", &redacted_url(&self.url))
+            .field("url", &without_credentials(&self.url))
             .field("prefix", &self.prefix)
             .field("key", &self.key)
             .field("secret", &self.secret.as_ref().map(|_| "<redacted>"))
@@ -228,21 +228,6 @@ impl std::fmt::Debug for KafkaBroadcast {
             .field("key", &self.key)
             .field("secret", &self.secret.as_ref().map(|_| "<redacted>"))
             .finish()
-    }
-}
-
-/// A URL with any `user:password@` replaced.
-///
-/// String surgery rather than a URL parse, because this runs in `Debug` and a
-/// malformed URL must still print *something* — a panic or an empty string
-/// inside a diagnostic is worse than an imperfect redaction.
-fn redacted_url(url: &str) -> String {
-    let Some((scheme, rest)) = url.split_once("://") else {
-        return url.to_string();
-    };
-    match rest.split_once('@') {
-        Some((_, host)) => format!("{scheme}://<redacted>@{host}"),
-        None => url.to_string(),
     }
 }
 
@@ -646,10 +631,20 @@ mod tests {
     }
 
     #[test]
+    fn a_password_with_unencoded_url_syntax_in_it_is_never_shown() {
+        for password in ["sword/fish", "sword@fish", "sword?a@fish", "sword#a@fish", "6379/fish"] {
+            let url = format!("redis://reader:{password}@cache.example.test:6379/0");
+            let shown = format!("{:?}", BroadcasterConfig::redis(url));
+            assert!(!shown.contains("sword") && !shown.contains("fish"), "{password}: {shown}");
+            assert!(!shown.contains("reader"), "{password}: {shown}");
+        }
+    }
+
+    #[test]
     fn a_url_without_credentials_is_shown_whole() {
-        assert_eq!(redacted_url("redis://cache:6379"), "redis://cache:6379");
+        assert_eq!(without_credentials("redis://cache:6379"), "redis://cache:6379");
         // Malformed input still prints something rather than panicking.
-        assert_eq!(redacted_url("not a url"), "not a url");
+        assert_eq!(without_credentials("not a url"), "<redacted>");
     }
 
     #[test]
