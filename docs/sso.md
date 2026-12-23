@@ -302,9 +302,12 @@ verified before a claim is read:
 - `nonce` is the one this session generated.
 
 The discovery document is fetched once per provider and must name the issuer
-it was fetched from. The JWKS is cached, and refetched **once** when a token
-names a key the cache does not hold — which is what an issuer rotating its keys
-looks like, so rotation costs one request rather than an outage.
+it was fetched from. The JWKS is cached for an hour, so a key the issuer
+withdrew stops verifying within one, and refetched **once** when a token names a
+key the cache does not hold — which is what an issuer rotating its keys looks
+like, so rotation costs one request rather than an outage. If the keys cannot be
+fetched when the hour is up, the cached ones serve for one more hour and a
+warning is logged; after that, sign-in is refused until they can.
 
 If the ID token carries no email, the `userinfo` endpoint is asked and merged
 in — but only when it describes the same `sub`.

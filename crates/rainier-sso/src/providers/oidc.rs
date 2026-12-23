@@ -16,6 +16,15 @@
 //!   filled from the token's `tid` for Microsoft's multi-tenant endpoints;
 //! - `nonce` is the value this session generated, compared in constant time.
 //!
+//! # The keys are held for an hour
+//!
+//! Then the issuer is asked again, so a key it withdrew stops verifying. When
+//! it cannot be asked, the held keys serve for one more hour, retried at most
+//! once a minute, and after that sign-in is refused: a short outage of the
+//! keys does not stop sign-in, and a long one cannot keep a withdrawn key
+//! alive. The risk in that hour is small, because an ID token comes straight
+//! from the issuer's token endpoint, not from the browser.
+//!
 //! # Discovery is fetched once, or never
 //!
 //! The document at `/.well-known/openid-configuration` is fetched on first use
@@ -30,7 +39,9 @@ use rainier_crypt::{Jwt, JwtKeyRing};
 use rainier_support::{Error, ErrorKind, Result};
 use serde_json::Value;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::{OnceCell, RwLock};
+use tokio::time::Instant;
 
 use crate::api::Api;
 use crate::provider::{Endpoints, ProfileSource};
@@ -63,6 +74,31 @@ struct Discovery {
     jwks_uri: String,
 }
 
+const KEYS_LIFETIME: Duration = Duration::from_secs(60 * 60);
+const KEYS_LIFETIME_IN_AN_OUTAGE: Duration = Duration::from_secs(2 * 60 * 60);
+const OUTAGE_RETRY_INTERVAL: Duration = Duration::from_secs(60);
+
+#[derive(Clone)]
+struct HeldKeys {
+    jwt: Arc<Jwt>,
+    fetched: Instant,
+    last_failure: Option<Instant>,
+}
+
+impl HeldKeys {
+    fn are_current(&self) -> bool {
+        self.fetched.elapsed() < KEYS_LIFETIME
+    }
+
+    fn outlast_an_outage(&self) -> bool {
+        self.fetched.elapsed() < KEYS_LIFETIME_IN_AN_OUTAGE
+    }
+
+    fn just_failed_to_refresh(&self) -> bool {
+        self.last_failure.is_some_and(|at| at.elapsed() < OUTAGE_RETRY_INTERVAL)
+    }
+}
+
 /// Who an OpenID Connect sign-in belongs to.
 pub struct Oidc {
     issuer: String,
@@ -74,7 +110,7 @@ pub struct Oidc {
     multi_tenant: bool,
     trust_email_verified: bool,
     discovery: OnceCell<Discovery>,
-    keys: RwLock<Option<Arc<Jwt>>>,
+    keys: RwLock<Option<HeldKeys>>,
 }
 
 impl Oidc {
@@ -225,20 +261,40 @@ impl Oidc {
         })
     }
 
-    /// The verifier over the issuer's keys — refetched when `fresh`.
-    async fn verifier(&self, api: &Api, discovery: &Discovery, fresh: bool) -> Result<Arc<Jwt>> {
-        if !fresh {
-            if let Some(jwt) = self.keys.read().await.as_ref() {
-                return Ok(Arc::clone(jwt));
-            }
+    /// The verifier over the issuer's keys, as the module docs say they are
+    /// held.
+    async fn verifier(&self, api: &Api, discovery: &Discovery) -> Result<Arc<Jwt>> {
+        let Some(held) = self.keys.read().await.clone() else {
+            return self.fetch_keys(api, discovery).await;
+        };
+        if held.are_current() || (held.outlast_an_outage() && held.just_failed_to_refresh()) {
+            return Ok(held.jwt);
         }
 
+        match self.fetch_keys(api, discovery).await {
+            Err(error) if held.outlast_an_outage() => {
+                tracing::warn!(
+                    issuer = %self.issuer,
+                    %error,
+                    "could not refresh the issuer's signing keys; using the ones held"
+                );
+                if let Some(keys) = self.keys.write().await.as_mut() {
+                    keys.last_failure = Some(Instant::now());
+                }
+                Ok(held.jwt)
+            }
+            fetched => fetched,
+        }
+    }
+
+    async fn fetch_keys(&self, api: &Api, discovery: &Discovery) -> Result<Arc<Jwt>> {
         let mut document = self.published(api, &discovery.jwks_uri).await?;
         infer_algorithms(&mut document);
 
         let jwt =
             Arc::new(Jwt::new(JwtKeyRing::from_jwks(&document)?).for_audience(&self.client_id));
-        *self.keys.write().await = Some(Arc::clone(&jwt));
+        *self.keys.write().await =
+            Some(HeldKeys { jwt: Arc::clone(&jwt), fetched: Instant::now(), last_failure: None });
         Ok(jwt)
     }
 
@@ -248,11 +304,11 @@ impl Oidc {
 
         let kid = Jwt::kid_of(id_token)
             .ok_or_else(|| Error::unauthenticated("the ID token names no signing key"))?;
-        let mut jwt = self.verifier(api, discovery, false).await?;
+        let mut jwt = self.verifier(api, discovery).await?;
         if jwt.ring().find(&kid).is_none() {
             // The issuer rotated. One refetch, not a loop: a key that is not
             // in the fresh set either is a key the issuer does not hold.
-            jwt = self.verifier(api, discovery, true).await?;
+            jwt = self.fetch_keys(api, discovery).await?;
         }
 
         let claims: Value = jwt.verify(id_token)?;
