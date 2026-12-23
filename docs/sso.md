@@ -157,6 +157,8 @@ person who clicks the button.
 | `parameters` | extra authorize-URL parameters (`prompt`, `hd`, `login_hint`, `access_type`) |
 | `issuer` | `oidc`: the issuer to discover |
 | `internal_url` | `oidc`: where this server reaches the issuer, when that is not its public URL |
+| `sign_out_url` | `oidc`: the issuer's sign-out page, so signing out needs no discovery |
+| `timeout_seconds` | how long each call to the provider may take; 30 when absent |
 | `tenant` | `microsoft`: a tenant id or domain, or `common` / `organizations` / `consumers` |
 | `base_url` | `github` / `gitlab`: a self-hosted instance |
 | `basic_auth` | authenticate to the token endpoint with HTTP Basic |
@@ -318,6 +320,11 @@ the network. Discovery, the token endpoint, the keys and userinfo are called
 there; the browser is still sent to the public pages, and the discovery document
 and every ID token must still name the public `issuer`.
 
+Set `timeout_seconds` too. A sign-in makes up to four calls and a refresh up to
+two, inside one of your requests, so 30 seconds each is as long as most servers
+allow the whole request: an issuer that hangs then ends it before your own
+error handling runs.
+
 ### Signing in silently
 
 `provider.redirect_with(&request, &[("prompt", "none")])` asks the issuer whether
@@ -334,6 +341,10 @@ this client's id, where to come back to, and the sign-in to end (`logout_hint`).
 It is `None` for a provider that publishes no such page. End your own session
 first, then redirect there. `return_to` has to be registered with the issuer.
 
+A server that has not signed anybody in yet has to read the discovery document
+to know that page, so an issuer that is down or slow holds up signing out. Set
+`sign_out_url` when you know the page, and no call is made.
+
 ## Tokens from elsewhere
 
 A mobile app or SPA that ran the flow itself can hand the server its access
@@ -347,7 +358,9 @@ That asks the provider's API (or OIDC `userinfo`) who the token belongs to. Any
 ID token passed in is discarded — no nonce of this server's is in it.
 
 `provider.refresh(&refresh_token)` trades a refresh token for a new access
-token, keeping the old refresh token when the provider does not rotate it.
+token, keeping the old refresh token when the provider does not rotate it. A
+`401` means the provider refused it and the person must sign in again; a `503`
+means nobody judged it (an outage, a proxy's error page), so keep it.
 
 ## Safe by default
 

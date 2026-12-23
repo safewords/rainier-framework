@@ -14,6 +14,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use rainier_http_client::Transport;
 use rainier_support::{Error, Result};
@@ -52,6 +53,16 @@ pub struct ProviderConfig {
     /// public URL. See [`Oidc::reached_at`](crate::providers::Oidc::reached_at).
     #[serde(default)]
     pub internal_url: Option<String>,
+    /// For `oidc`: the issuer's sign-out page, to end its session without
+    /// reading its discovery document first. See
+    /// [`Oidc::signs_out_at`](crate::providers::Oidc::signs_out_at).
+    #[serde(default)]
+    pub sign_out_url: Option<String>,
+    /// How long each call to the provider may take, in seconds; 30 when
+    /// absent. A sign-in or a refresh makes several, so keep it well under the
+    /// server's own request timeout.
+    #[serde(default)]
+    pub timeout_seconds: Option<u64>,
     /// For `microsoft`: the tenant. `common` when absent.
     #[serde(default)]
     pub tenant: Option<String>,
@@ -73,6 +84,8 @@ impl std::fmt::Debug for ProviderConfig {
             .field("redirect", &self.redirect)
             .field("issuer", &self.issuer)
             .field("internal_url", &self.internal_url)
+            .field("sign_out_url", &self.sign_out_url)
+            .field("timeout_seconds", &self.timeout_seconds)
             .field("tenant", &self.tenant)
             .finish()
     }
@@ -94,6 +107,10 @@ pub fn build(name: &str, config: &ProviderConfig, api: Api) -> Result<OAuth2Prov
     let credentials =
         ClientCredentials::new(&config.client_id, &config.client_secret, &config.redirect);
     let driver = config.driver.as_deref().unwrap_or(name);
+    let api = match config.timeout_seconds {
+        Some(seconds) => api.timeout(Duration::from_secs(seconds)),
+        None => api,
+    };
 
     let provider = match driver {
         "github" => match &config.base_url {
@@ -119,14 +136,15 @@ pub fn build(name: &str, config: &ProviderConfig, api: Api) -> Result<OAuth2Prov
                     "the `{name}` sign-in provider is OIDC and names no `issuer`"
                 ))
             })?;
-            match config.internal_url.as_deref().filter(|url| !url.is_empty()) {
-                Some(url) => {
-                    let source = Oidc::new(issuer, &credentials.client_id).reached_at(url);
-                    OAuth2Provider::new(name, credentials, source, api)
-                        .scopes(["openid", "email", "profile"])
-                }
-                None => providers::oidc(name, issuer, credentials, api),
+            let mut source = Oidc::new(issuer, &credentials.client_id);
+            if let Some(url) = config.internal_url.as_deref().filter(|url| !url.is_empty()) {
+                source = source.reached_at(url);
             }
+            if let Some(url) = config.sign_out_url.as_deref().filter(|url| !url.is_empty()) {
+                source = source.signs_out_at(url);
+            }
+            OAuth2Provider::new(name, credentials, source, api)
+                .scopes(["openid", "email", "profile"])
         }
         other => {
             return Err(Error::internal(format!(

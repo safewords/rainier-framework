@@ -38,6 +38,7 @@ use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
 use chrono::Utc;
 use rainier_http::{IntoResponse, Redirect, Request, Response};
+use rainier_http_client::transport::RawResponse;
 use rainier_session::SessionRequestExt;
 use rainier_support::{Error, Result};
 use serde::{Deserialize, Serialize};
@@ -121,6 +122,12 @@ pub trait Provider: Send + Sync + 'static {
     async fn user_from_token(&self, token: AccessToken) -> Result<SocialUser>;
 
     /// Trade a refresh token for a new access token.
+    ///
+    /// # Errors
+    ///
+    /// `401` when the provider refused the token, so the person has to sign in
+    /// again. `503` when it did not judge it — it is down, or something else
+    /// answered — and the token may still be good.
     async fn refresh(&self, refresh_token: &str) -> Result<AccessToken>;
 }
 
@@ -221,6 +228,7 @@ const FLOW_PARAMETERS: &[&str] = &[
     "client_id",
     "redirect_uri",
     "response_type",
+    "scope",
     "state",
     "code_challenge",
     "code_challenge_method",
@@ -423,8 +431,16 @@ impl OAuth2Provider {
 
         let pairs: Vec<(&str, &str)> = form.iter().map(|(k, v)| (*k, v.as_str())).collect();
         let response = self.api.post_form(&endpoints.token, &pairs, &headers).await?;
-        let body = crate::api::json_of(&self.name, &endpoints.token, response)?;
-        self.read_token(&body)
+        let judged = is_a_token_endpoints_answer(&response);
+        crate::api::json_of(&self.name, &endpoints.token, response)
+            .and_then(|body| self.read_token(&body))
+            .map_err(|error| {
+                if judged {
+                    error
+                } else {
+                    Error::service_unavailable(error.message().to_string())
+                }
+            })
     }
 
     /// A token response, or the error it carries — GitHub answers a bad code
@@ -483,6 +499,19 @@ impl std::fmt::Debug for OAuth2Provider {
             .field("scopes", &self.scopes)
             .field("client_auth", &self.client_auth)
             .finish()
+    }
+}
+
+/// Whether the token endpoint judged the grant, or something in front of it
+/// answered — a proxy's `404` or a maintenance page. Only the first means the
+/// code or the refresh token is no good.
+fn is_a_token_endpoints_answer(response: &RawResponse) -> bool {
+    let error = crate::api::parse_body(&response.body).and_then(|body| text(&body, "error"));
+    match response.status {
+        200..=299 => error.is_some(),
+        400 | 401 => true,
+        403 => error.is_some(),
+        _ => false,
     }
 }
 

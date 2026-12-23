@@ -50,6 +50,7 @@ struct Discovery {
 pub struct Oidc {
     issuer: String,
     internal_url: Option<String>,
+    sign_out_page: Option<String>,
     client_id: String,
     also_accept: Vec<String>,
     multi_tenant: bool,
@@ -64,6 +65,7 @@ impl Oidc {
         Self {
             issuer: issuer.into().trim_end_matches('/').to_string(),
             internal_url: None,
+            sign_out_page: None,
             client_id: client_id.into(),
             also_accept: Vec::new(),
             multi_tenant: false,
@@ -84,6 +86,17 @@ impl Oidc {
     #[must_use]
     pub fn reached_at(mut self, url: impl Into<String>) -> Self {
         self.internal_url = Some(url.into().trim_end_matches('/').to_string());
+        self
+    }
+
+    /// The issuer's sign-out page, when it is known without asking. Without it
+    /// the page is the discovered `end_session_endpoint`, and a server that
+    /// has not read the discovery document yet has to before it can answer
+    /// [`logout_url`](crate::Provider::logout_url) — so an issuer that hangs
+    /// holds up signing out.
+    #[must_use]
+    pub fn signs_out_at(mut self, url: impl Into<String>) -> Self {
+        self.sign_out_page = Some(url.into());
         self
     }
 
@@ -120,38 +133,43 @@ impl Oidc {
     }
 
     async fn discovery(&self, api: &Api) -> Result<&Discovery> {
-        self.discovery
-            .get_or_try_init(|| async {
-                let url =
-                    self.reachable(format!("{}/.well-known/openid-configuration", self.issuer));
-                let document = api.get_json(&self.issuer, &url, None).await?;
+        if let Some(known) = self.discovery.get() {
+            return Ok(known);
+        }
+        // Not under the cell's lock: callers waiting for one that hangs would
+        // each start their own wait only when the one before gave up.
+        let discovered = self.discover(api).await?;
+        Ok(self.discovery.get_or_init(|| async { discovered }).await)
+    }
 
-                let field = |name: &str| {
-                    text(&document, name).ok_or_else(|| {
-                        Error::internal(format!(
-                            "{url} names no `{name}`, so it is not a discovery document"
-                        ))
-                    })
-                };
+    async fn discover(&self, api: &Api) -> Result<Discovery> {
+        let url = self.reachable(format!("{}/.well-known/openid-configuration", self.issuer));
+        let document = api.get_json(&self.issuer, &url, None).await?;
 
-                let issuer = field("issuer")?.trim_end_matches('/').to_string();
-                if !self.multi_tenant && issuer != self.issuer {
-                    return Err(Error::internal(format!(
-                        "{url} claims to be the issuer `{issuer}`, not `{}`",
-                        self.issuer
-                    )));
-                }
-
-                Ok(Discovery {
-                    issuer,
-                    authorize: field("authorization_endpoint")?,
-                    token: self.reachable(field("token_endpoint")?),
-                    userinfo: text(&document, "userinfo_endpoint").map(|url| self.reachable(url)),
-                    end_session: text(&document, "end_session_endpoint"),
-                    jwks_uri: self.reachable(field("jwks_uri")?),
-                })
+        let field = |name: &str| {
+            text(&document, name).ok_or_else(|| {
+                Error::internal(format!(
+                    "{url} names no `{name}`, so it is not a discovery document"
+                ))
             })
-            .await
+        };
+
+        let issuer = field("issuer")?.trim_end_matches('/').to_string();
+        if !self.multi_tenant && issuer != self.issuer {
+            return Err(Error::internal(format!(
+                "{url} claims to be the issuer `{issuer}`, not `{}`",
+                self.issuer
+            )));
+        }
+
+        Ok(Discovery {
+            issuer,
+            authorize: field("authorization_endpoint")?,
+            token: self.reachable(field("token_endpoint")?),
+            userinfo: text(&document, "userinfo_endpoint").map(|url| self.reachable(url)),
+            end_session: text(&document, "end_session_endpoint"),
+            jwks_uri: self.reachable(field("jwks_uri")?),
+        })
     }
 
     /// The verifier over the issuer's keys — refetched when `fresh`.
@@ -259,7 +277,10 @@ impl ProfileSource for Oidc {
     }
 
     async fn end_session(&self, api: &Api) -> Result<Option<String>> {
-        Ok(self.discovery(api).await?.end_session.clone())
+        match &self.sign_out_page {
+            Some(page) => Ok(Some(page.clone())),
+            None => Ok(self.discovery(api).await?.end_session.clone()),
+        }
     }
 
     async fn profile(
@@ -297,7 +318,9 @@ impl ProfileSource for Oidc {
                 let info = api.get_json(&self.issuer, url, Some(&token.access_token)).await?;
                 if text(&info, "sub") == text(&claims, "sub") {
                     if let (Some(into), Some(from)) = (claims.as_object_mut(), info.as_object()) {
-                        for (key, value) in from {
+                        // `sid` says which session a signed token belongs to;
+                        // userinfo is not signed and is not asked for one.
+                        for (key, value) in from.iter().filter(|(key, _)| *key != "sid") {
                             into.entry(key.clone()).or_insert_with(|| value.clone());
                         }
                     }
