@@ -1000,11 +1000,26 @@ impl ConnectionSettings {
 /// text protocol has no request ids, so replies are matched to requests by order
 /// and one connection serves one command at a time. Concurrency therefore needs
 /// more connections, which is exactly what is not true next door.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct MemcachedStore {
     url: String,
     prefix: Option<String>,
     pool_size: Option<usize>,
+}
+
+impl std::fmt::Debug for MemcachedStore {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let shown = if self.url.contains("://") {
+            without_credentials(&self.url)
+        } else {
+            without_credentials(&format!("tcp://{}", self.url)).replacen("tcp://", "", 1)
+        };
+        f.debug_struct("MemcachedStore")
+            .field("url", &shown)
+            .field("prefix", &self.prefix)
+            .field("pool_size", &self.pool_size)
+            .finish()
+    }
 }
 
 impl MemcachedStore {
@@ -1821,6 +1836,23 @@ mod tests {
             // And it names what to reach for instead, so the fix is one edit.
             assert!(err.contains("response_timeout_ms"), "{err}");
             assert!(err.contains("reconnect"), "{err}");
+        }
+    }
+
+    #[test]
+    fn memcached_shows_its_address_and_never_its_password() {
+        for url in [
+            "tcp://reader:swordfish@cache.test:11211",
+            "tcp://reader:sword/fish@cache.test:11211",
+            "reader:swordfish@cache.test:11211",
+            "cache.test:11211,password=swordfish",
+        ] {
+            let shown = format!("{:?}", MemcachedStore::new(url));
+            assert!(!shown.contains("sword") && !shown.contains("fish"), "{shown}");
+        }
+        for url in ["127.0.0.1:11211", "tcp://cache.test:11211"] {
+            let shown = format!("{:?}", MemcachedStore::new(url));
+            assert!(shown.contains(&format!("\"{url}\"")), "{shown}");
         }
     }
 

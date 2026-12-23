@@ -5,7 +5,9 @@
 /// inconvenience, and a password in a log is an incident. An `@` after the
 /// first `/`, `?` or `#` hides everything but the scheme for the same reason:
 /// it may be in a path or a query, or in a password somebody did not encode,
-/// and the two look alike. A redactor that gives up and prints the string
+/// and the two look alike. So does a host followed by a `:` and something other
+/// than a port number, which is a user and a password with nothing after them.
+/// A redactor that gives up and prints the string
 /// intact discloses the exact thing it exists to hide, because a DSN carries
 /// its password inline.
 ///
@@ -39,8 +41,18 @@ pub fn without_credentials(url: &str) -> String {
         None => authority,
     };
 
-    // A password can also arrive as `?password=…`, so the query goes too.
+    if !ends_in_a_port_or_none(host) {
+        return format!("{scheme}://<redacted>");
+    }
+
     format!("{scheme}://{host}{}", before_query(tail))
+}
+
+fn ends_in_a_port_or_none(host: &str) -> bool {
+    match host.rsplit_once(':') {
+        Some((_, end)) => end.is_empty() || end.ends_with(']') || end.parse::<u16>().is_ok(),
+        None => true,
+    }
 }
 
 fn before_query(url: &str) -> &str {
@@ -88,6 +100,24 @@ mod tests {
                 without_credentials(&format!("mysql://reader:{password}@db.example.test:3306/app")),
                 "mysql://db.example.test:3306/app"
             );
+        }
+    }
+
+    #[test]
+    fn an_authority_that_does_not_end_in_a_port_is_hidden() {
+        for url in [
+            "mysql://app:swordfish",
+            "mysql://app:swordfish/app",
+            "mysql://app:99swordfish",
+            "mysql://app:123456789",
+            "mysql://reader:secret@app:swordfish",
+        ] {
+            assert_eq!(without_credentials(url), "mysql://<redacted>", "{url}");
+        }
+        for url in
+            ["mysql://db:3306", "mysql://db/app", "mysql://[::1]:3306/app", "mysql://[::1]/app"]
+        {
+            assert_eq!(without_credentials(url), url);
         }
     }
 
