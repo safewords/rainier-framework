@@ -47,7 +47,7 @@ plain serde, so it can come from a configuration section
 here. A declaration that cannot work fails at this point, not on the first click.
 
 ```rust
-use rainier_framework::http_client::ReqwestTransport;
+use rainier_framework::http_client::Http;
 use rainier_framework::sso::{login_with, Sso, SsoConfig};
 
 let url = env.string("APP_URL", "http://localhost:8000");
@@ -65,8 +65,11 @@ let config: SsoConfig = serde_json::from_value(json!({
         "redirect": format!("{url}/auth/work/callback"),
     },
 }))?;
-let sso = Sso::from_config(&config, Arc::new(ReqwestTransport::new()))?;
+let sso = Sso::from_config(&config, Http::installed())?;
 ```
+
+`Http::installed()` is whatever transport the application installed, and a test's
+`Http::fake()`.
 
 **4. Mount the two routes** behind the session middleware:
 
