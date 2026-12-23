@@ -117,9 +117,11 @@ impl Session {
         serde_json::from_value(self.lock().values.get(key)?.clone()).ok()
     }
 
-    /// A value as a string, if it is one.
+    /// A value as a string: a number or a boolean as it would be written, and
+    /// nothing for a stored null.
     pub fn string(&self, key: &str) -> Option<String> {
         match self.lock().values.get(key)? {
+            Value::Null => None,
             Value::String(value) => Some(value.clone()),
             other => Some(other.to_string()),
         }
@@ -528,5 +530,15 @@ mod tests {
         let decoded: SessionData = serde_json::from_str(&encoded).unwrap();
 
         assert_eq!(decoded, data);
+    }
+
+    #[test]
+    fn a_stored_null_is_not_the_text_null() {
+        let session = Session::new();
+        session.put("email", None::<String>).unwrap();
+        session.put("count", 3).unwrap();
+
+        assert_eq!(session.string("email"), None);
+        assert_eq!(session.string("count").as_deref(), Some("3"));
     }
 }
