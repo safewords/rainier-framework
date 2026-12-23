@@ -25,7 +25,7 @@
 
 use async_trait::async_trait;
 use rainier_crypt::{Jwt, JwtKeyRing};
-use rainier_support::{Error, Result};
+use rainier_support::{Error, ErrorKind, Result};
 use serde_json::Value;
 use std::sync::Arc;
 use tokio::sync::{OnceCell, RwLock};
@@ -142,9 +142,19 @@ impl Oidc {
         Ok(self.discovery.get_or_init(|| async { discovered }).await)
     }
 
+    /// A document the issuer publishes to everybody. No credential is sent, so
+    /// a `403` or a `404` is a fault on the way there and never a verdict on
+    /// the person whose token is waiting.
+    async fn published(&self, api: &Api, url: &str) -> Result<Value> {
+        api.get_json(&self.issuer, url, None).await.map_err(|error| match error.kind() {
+            ErrorKind::Unauthenticated => Error::service_unavailable(error.message().to_string()),
+            _ => error,
+        })
+    }
+
     async fn discover(&self, api: &Api) -> Result<Discovery> {
         let url = self.reachable(format!("{}/.well-known/openid-configuration", self.issuer));
-        let document = api.get_json(&self.issuer, &url, None).await?;
+        let document = self.published(api, &url).await?;
 
         let field = |name: &str| {
             text(&document, name).ok_or_else(|| {
@@ -180,7 +190,7 @@ impl Oidc {
             }
         }
 
-        let mut document = api.get_json(&self.issuer, &discovery.jwks_uri, None).await?;
+        let mut document = self.published(api, &discovery.jwks_uri).await?;
         infer_algorithms(&mut document);
 
         let jwt =

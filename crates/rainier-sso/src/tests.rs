@@ -1378,3 +1378,24 @@ async fn oidc_sign_in_at_internal(work: &OAuth2Provider, issuer: &Issuer) {
         .await
         .unwrap();
 }
+
+#[tokio::test]
+async fn an_issuer_that_cannot_be_read_has_not_refused_anybody() {
+    for status in [401, 403, 404] {
+        let issuer = Issuer::new("k1");
+        let work = providers::oidc("work", ISSUER, credentials(), Api::new(issuer.routes.clone()));
+        issuer.routes.answer(
+            &format!("{ISSUER}/.well-known/openid-configuration"),
+            status,
+            "not here",
+        );
+        let refused = work.refresh("r").await.unwrap_err();
+        assert_eq!(refused.kind(), ErrorKind::ServiceUnavailable, "discovery {status}");
+
+        let issuer = Issuer::new("k1");
+        let work = providers::oidc("work", ISSUER, credentials(), Api::new(issuer.routes.clone()));
+        issuer.routes.answer(&format!("{ISSUER}/jwks"), status, "not here");
+        let refused = oidc_sign_in(&work, &issuer, |_| {}).await.unwrap_err();
+        assert_eq!(refused.kind(), ErrorKind::ServiceUnavailable, "keys {status}");
+    }
+}
