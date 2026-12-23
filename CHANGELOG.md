@@ -25,6 +25,7 @@ the release as a whole and names the crate it landed in.
 
 ### Fixed
 
+- **A shutdown waits for the requests still being answered** (`rainier-server`): `Server::run_until` returned as soon as it stopped accepting, so `serve` could exit in the middle of an answer. It now closes idle connections at once and waits for the rest, for up to the new `ServerOptions::shutdown_timeout` (`server.shutdown_timeout`, five seconds by default), so a stream that never ends cannot hold a deploy up. Open WebSockets are not waited for. A `ServerOptions` written out in full needs the new field.
 - **`remember` answers when the cache is down** (`rainier-cache`): a store that could not be read failed the call without running the closure, so a cache outage failed every request that used it. It is now a miss: the failure is logged and reported as a `CacheFailed` with the operation `"get"`, and the closure runs. `CACHE_FAILURE_MODE=halt` (below) returns the error instead.
 - **The cache and Redis drivers' live tests run in CI** (`rainier-cache`, `rainier-drivers`, `rainier-framework`): they were `#[ignore]`d, or returned early and were counted as passed, so CI's Redis was only ever used by the queue's. They now run wherever a Redis answers at `REDIS_URL`, print `SKIPPED` where none does, and fail then if `REDIS_REQUIRED` is set. They also run against a Valkey in cluster mode at `REDIS_CLUSTER_URL` (`REDIS_CLUSTER_REQUIRED`), and no longer flush the database they use.
 

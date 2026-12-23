@@ -85,6 +85,7 @@ struct Running {
     port: u16,
     rooms: Arc<Rooms>,
     shutdown: tokio::sync::watch::Sender<bool>,
+    stopped: tokio::task::JoinHandle<()>,
 }
 
 impl Drop for Running {
@@ -121,7 +122,7 @@ async fn start() -> Running {
         .with_websockets(Arc::new(routes));
 
     let (shutdown, rx) = tokio::sync::watch::channel(false);
-    tokio::spawn(async move {
+    let stopped = tokio::spawn(async move {
         let _ = server.run_until(rx).await;
     });
 
@@ -133,7 +134,7 @@ async fn start() -> Running {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 
-    Running { port, rooms, shutdown }
+    Running { port, rooms, shutdown, stopped }
 }
 
 type Client =
@@ -341,4 +342,16 @@ fn http_upgrade_request(
         );
     }
     request
+}
+
+#[tokio::test]
+async fn an_open_socket_does_not_hold_a_shutdown_up() {
+    let mut server = start().await;
+    let _open = connect(server.port, "/ws/echo").await;
+
+    server.shutdown.send(true).expect("running");
+    tokio::time::timeout(Duration::from_secs(1), &mut server.stopped)
+        .await
+        .expect("the shutdown waited for the socket")
+        .expect("stopped");
 }

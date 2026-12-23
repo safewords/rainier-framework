@@ -16,7 +16,7 @@ use rainier_http::{
     AbandonReason, Abandonment, ClientIp, IntoResponse, OriginalError, Request, Response,
 };
 use rainier_support::{Error, Result};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
 
 use crate::kernel::{read_body, Kernel};
@@ -52,6 +52,13 @@ pub struct ServerOptions {
     /// then send a request down a connection this server has just closed,
     /// and answer `502`. Facing clients directly, thirty seconds is right.
     pub header_read_timeout: Option<std::time::Duration>,
+    /// How long a shutdown waits for the requests still being answered. Five
+    /// seconds by default; zero does not wait.
+    ///
+    /// Bounded, because a streamed response may never end. Keep it, and what
+    /// runs after the server stops, inside the time the process is given
+    /// between being asked to stop and being killed.
+    pub shutdown_timeout: std::time::Duration,
 }
 
 impl Default for ServerOptions {
@@ -62,6 +69,7 @@ impl Default for ServerOptions {
             trust_forwarded_for: false,
             body_read_timeout: Some(std::time::Duration::from_secs(60)),
             header_read_timeout: None,
+            shutdown_timeout: std::time::Duration::from_secs(5),
         }
     }
 }
@@ -99,6 +107,12 @@ impl ServerOptions {
     /// proxy.
     pub fn header_read_timeout(mut self, timeout: Option<std::time::Duration>) -> Self {
         self.header_read_timeout = timeout;
+        self
+    }
+
+    /// How long a shutdown waits for the requests still being answered.
+    pub fn shutdown_timeout(mut self, timeout: std::time::Duration) -> Self {
+        self.shutdown_timeout = timeout;
         self
     }
 
@@ -192,8 +206,10 @@ impl Server {
 
     /// Serve until `shutdown` turns true.
     ///
-    /// In-flight requests are allowed to finish; new connections are not
-    /// accepted. Tests use this to stop a server deterministically.
+    /// In-flight requests are allowed to finish, for up to
+    /// [`shutdown_timeout`](ServerOptions::shutdown_timeout); new connections
+    /// are not accepted. An open WebSocket is not waited for. Tests use this
+    /// to stop a server deterministically.
     pub async fn run_until(self, mut shutdown: watch::Receiver<bool>) -> Result<()> {
         let listener = TcpListener::bind(self.options.address).await.map_err(|e| {
             Error::internal(format!("could not bind {}: {e}", self.options.address))
@@ -201,6 +217,8 @@ impl Server {
 
         let bound = listener.local_addr().unwrap_or(self.options.address);
         tracing::info!(address = %bound, "Rainier is listening");
+
+        let stopping = watch::Sender::new(false);
 
         loop {
             let accepted = tokio::select! {
@@ -242,6 +260,7 @@ impl Server {
             let websockets = self.websockets.clone();
             let application = self.application.clone();
             let reporting = Arc::clone(&self.kernel);
+            let told_to_stop = stopping.subscribe();
 
             tokio::spawn(async move {
                 let io = TokioIo::new(stream);
@@ -262,7 +281,10 @@ impl Server {
                 if let Some(timeout) = header_read_timeout {
                     http.timer(hyper_util::rt::TokioTimer::new()).header_read_timeout(timeout);
                 }
-                let connection = http.serve_connection(io, service).with_upgrades();
+                let connection = finish_when_told(
+                    http.serve_connection(io, service).with_upgrades(),
+                    told_to_stop,
+                );
 
                 // Scoped **inside** the spawn, not around it: a task local set
                 // by the accept loop would not have followed the task here.
@@ -289,9 +311,41 @@ impl Server {
             });
         }
 
+        drop(listener);
         tracing::info!("Rainier has stopped accepting connections");
+
+        stopping.send_replace(true);
+        let limit = self.options.shutdown_timeout;
+        if tokio::time::timeout(limit, stopping.closed()).await.is_err() {
+            tracing::warn!(
+                connections = stopping.receiver_count(),
+                waited = ?limit,
+                "stopped with requests still being answered"
+            );
+        }
         Ok(())
     }
+}
+
+type HttpConnection<S> = hyper::server::conn::http1::UpgradeableConnection<TokioIo<TcpStream>, S>;
+
+/// Serve `connection`, and once told to stop, close it after the answer it is
+/// giving. Holds `told_to_stop` until then, which is what a shutdown counts.
+async fn finish_when_told<S>(
+    connection: HttpConnection<S>,
+    mut told_to_stop: watch::Receiver<bool>,
+) -> hyper::Result<()>
+where
+    S: hyper::service::HttpService<Incoming, ResBody = rainier_http::Body>,
+    S::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
+    let mut connection = std::pin::pin!(connection);
+    tokio::select! {
+        served = connection.as_mut() => return served,
+        Ok(_) = told_to_stop.wait_for(|stop| *stop) => {}
+    }
+    connection.as_mut().graceful_shutdown();
+    connection.await
 }
 
 /// A client that hung up, rather than a failure of the server.
@@ -910,5 +964,103 @@ mod tests {
         let options = ServerOptions::default().bind_to("0.0.0.0", 3000).unwrap();
         assert_eq!(options.address.to_string(), "0.0.0.0:3000");
         assert!(ServerOptions::default().bind_to("not a host", 1).is_err());
+    }
+
+    struct Stoppable {
+        address: SocketAddr,
+        shutdown: watch::Sender<bool>,
+        stopped: tokio::task::JoinHandle<Result<()>>,
+    }
+
+    impl Stoppable {
+        async fn start(router: Router, options: ServerOptions) -> Self {
+            let listener = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0))).await.unwrap();
+            let address = listener.local_addr().unwrap();
+            drop(listener);
+            let kernel = Kernel::new(
+                router.compile(&rainier_container::Container::new()).expect("compiles"),
+            );
+            let (shutdown, rx) = watch::channel(false);
+            let server = Server::new(kernel).with_options(options.bind(address));
+            let stopped = tokio::spawn(server.run_until(rx));
+            for _ in 0..100 {
+                if tokio::net::TcpStream::connect(address).await.is_ok() {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            Self { address, shutdown, stopped }
+        }
+
+        async fn stop(self) -> std::time::Duration {
+            let asked = std::time::Instant::now();
+            self.shutdown.send(true).unwrap();
+            self.stopped.await.unwrap().unwrap();
+            asked.elapsed()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_request_in_flight_at_shutdown_is_answered_before_the_server_stops() {
+        let (finished, saw) = flags();
+        let mut router = Router::new();
+        slow_route(&mut router, "/slow", Arc::clone(&finished), saw);
+        let server = Stoppable::start(router, ServerOptions::default()).await;
+
+        let asking = tokio::spawn(request_kept_alive(server.address, "/slow"));
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        server.stop().await;
+
+        assert!(
+            finished.load(std::sync::atomic::Ordering::SeqCst),
+            "the server stopped with a request still being answered"
+        );
+        let response = asking.await.unwrap();
+        assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
+        assert!(response.ends_with("done"), "{response}");
+    }
+
+    async fn request_kept_alive(address: SocketAddr, path: &str) -> String {
+        request(address, &format!("GET {path} HTTP/1.1\r\nHost: localhost\r\n\r\n")).await
+    }
+
+    #[tokio::test]
+    async fn idle_connections_do_not_hold_a_shutdown_up() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let mut router = Router::new();
+        router.get("/hello", || async { "world" });
+        let server = Stoppable::start(router, ServerOptions::default()).await;
+
+        let _never_used = tokio::net::TcpStream::connect(server.address).await.unwrap();
+        let mut kept_alive = tokio::net::TcpStream::connect(server.address).await.unwrap();
+        kept_alive.write_all(b"GET /hello HTTP/1.1\r\nHost: localhost\r\n\r\n").await.unwrap();
+        let mut answer = [0; 512];
+        assert!(kept_alive.read(&mut answer).await.unwrap() > 0);
+
+        let took = server.stop().await;
+        assert!(took < std::time::Duration::from_secs(1), "{took:?}");
+    }
+
+    #[tokio::test]
+    async fn a_response_that_never_ends_holds_a_shutdown_up_only_for_the_timeout() {
+        let mut router = Router::new();
+        router.get("/forever", || async {
+            Response::stream(futures_util::stream::unfold((), |()| async {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                Some((Ok::<_, Error>(bytes::Bytes::from_static(b"tick")), ()))
+            }))
+        });
+        let limit = std::time::Duration::from_millis(400);
+        let server =
+            Stoppable::start(router, ServerOptions::default().shutdown_timeout(limit)).await;
+
+        let listening = tokio::spawn(request_kept_alive(server.address, "/forever"));
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let took = server.stop().await;
+        listening.abort();
+
+        assert!(took >= limit, "{took:?}");
+        assert!(took < limit * 4, "{took:?}");
     }
 }

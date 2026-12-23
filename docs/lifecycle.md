@@ -227,7 +227,8 @@ control — otherwise any client can set `X-Forwarded-For` and forge its own IP,
 which matters because that is what the [throttle
 middleware](middleware.md#throttlerequests) keys on.
 
-`run_until(shutdown)` takes a `watch::Receiver<bool>` for graceful shutdown.
+`run_until(shutdown)` takes a `watch::Receiver<bool>` for graceful shutdown: it
+returns once the requests in flight are answered, or after `shutdown_timeout`.
 
 ## Outside HTTP
 

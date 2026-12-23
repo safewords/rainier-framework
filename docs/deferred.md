@@ -64,7 +64,8 @@ queue.
 
 ## Shutdown
 
-`serve` stops accepting connections on `SIGTERM`, then waits for in-flight
+`serve` stops accepting connections on `SIGTERM`, answers the requests it has
+([Graceful shutdown](deployment.md#graceful-shutdown)), then waits for in-flight
 deferred work before the application's terminating hooks run. `queue:work`
 does the same after its workers stop, for work a job deferred. The wait is
 bounded: whatever is still running at the deadline is logged and abandoned.
