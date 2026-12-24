@@ -238,6 +238,14 @@ pub fn keyspace(key: &str) -> Option<&str> {
 mod tests {
     use super::*;
 
+    fn drop_everywhere(gauge: Arc<dyn CacheGauge>) {
+        let held_by_a_snapshot_in_another_test = Arc::downgrade(&gauge);
+        drop(gauge);
+        while held_by_a_snapshot_in_another_test.strong_count() > 0 {
+            std::thread::yield_now();
+        }
+    }
+
     #[test]
     fn a_cache_is_listed_while_it_lives() {
         let gauge: Arc<dyn CacheGauge> = Arc::new(|| {
@@ -252,7 +260,7 @@ mod tests {
         assert_eq!((found.entries, found.capacity), (Some(3), Some(10)));
         assert_eq!(found.counters["hits"], 7);
 
-        drop(gauge);
+        drop_everywhere(gauge);
         assert!(snapshot().iter().all(|s| s.name != "inventory-test-live"), "dropped, forgotten");
     }
 
@@ -262,7 +270,7 @@ mod tests {
         let second: Arc<dyn CacheGauge> = Arc::new(|| CacheSnapshot::new("", "x"));
         assert_eq!(register_unique("inventory-test-unique", &first), "inventory-test-unique");
         assert_eq!(register_unique("inventory-test-unique", &second), "inventory-test-unique#2");
-        drop(first);
+        drop_everywhere(first);
         let third: Arc<dyn CacheGauge> = Arc::new(|| CacheSnapshot::new("", "x"));
         assert_eq!(register_unique("inventory-test-unique", &third), "inventory-test-unique");
     }
