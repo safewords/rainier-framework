@@ -84,6 +84,10 @@ pub struct ProviderConfig {
     /// For `gitlab` and `github`: a self-hosted instance's base URL.
     #[serde(default)]
     pub base_url: Option<String>,
+    /// What every `state` begins with. See
+    /// [`OAuth2Provider::state_prefix`].
+    #[serde(default)]
+    pub state_prefix: Option<String>,
     /// Authenticate to the token endpoint with HTTP Basic instead of form
     /// fields.
     #[serde(default)]
@@ -199,6 +203,9 @@ pub fn build(name: &str, config: &ProviderConfig, api: Api) -> Result<OAuth2Prov
     }
     for (key, value) in &config.parameters {
         provider = provider.with_parameter(key, value);
+    }
+    if let Some(prefix) = &config.state_prefix {
+        provider = provider.state_prefix(prefix);
     }
     if config.basic_auth {
         provider = provider.client_auth(ClientAuth::Basic);

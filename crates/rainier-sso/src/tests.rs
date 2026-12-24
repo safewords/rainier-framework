@@ -1489,3 +1489,30 @@ async fn a_problem_with_the_apps_own_registration_does_not_refuse_the_person() {
         );
     }
 }
+
+#[tokio::test]
+async fn a_state_prefix_marks_the_callback_and_the_whole_state_is_still_checked() {
+    let fake = Arc::new(FakeTransport::new());
+    github_answers(&fake);
+    let config = ProviderConfig {
+        driver: Some("github".into()),
+        client_id: "client-1".into(),
+        client_secret: "shh-secret".into(),
+        redirect: "https://app.test/auth/callback".into(),
+        state_prefix: Some("desktop.".into()),
+        ..ProviderConfig::default()
+    };
+    let desktop = build("desktop", &config, Api::new(fake)).unwrap();
+
+    let (session, url) = start(&desktop).await;
+    let state = query_of(&url)["state"].clone();
+    let random = state.strip_prefix("desktop.").expect("the prefix");
+    assert_eq!(random.len(), crate::secret::random_token().len());
+
+    let refused = desktop.user(&callback(&session, "code=c&state=desktop.")).await.unwrap_err();
+    assert_eq!(refused.kind(), ErrorKind::Unauthenticated);
+
+    let (session, url) = start(&desktop).await;
+    let state = query_of(&url)["state"].clone();
+    desktop.user(&callback(&session, &format!("code=c&state={state}"))).await.unwrap();
+}
