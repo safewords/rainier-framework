@@ -10,7 +10,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::events::ViewRendered;
-use crate::template::{parse, CompareOp, Condition, Expr, Literal, Node, Template};
+use crate::template::{parse, Argument, CompareOp, Condition, Expr, Literal, Node, Template};
 use crate::vite::Vite;
 
 /// A view name plus the data to render it with.
@@ -229,6 +229,8 @@ impl std::fmt::Debug for TemplateEngine {
 /// How deep `@include` / `@extends` may nest before we assume a cycle.
 const MAX_DEPTH: usize = 32;
 
+const LARGEST_EXACT_INTEGER: f64 = 9_007_199_254_740_992.0;
+
 struct Renderer<'a> {
     engine: &'a TemplateEngine,
     depth: usize,
@@ -349,8 +351,18 @@ impl Renderer<'_> {
                     }
                 }
 
-                Node::Include(name) => {
+                Node::Include { name, arguments } if arguments.is_empty() => {
                     out.push_str(&self.render_named(name, data)?);
+                }
+
+                Node::Include { name, arguments } => {
+                    let mut scope = data.as_object().cloned().unwrap_or_default();
+                    scope.extend(
+                        arguments
+                            .iter()
+                            .map(|(name, argument)| (name.clone(), argument_value(data, argument))),
+                    );
+                    out.push_str(&self.render_named(name, &Value::Object(scope))?);
                 }
 
                 Node::Vite(entries) => {
@@ -404,6 +416,25 @@ fn lookup<'a>(data: &'a Value, expr: &Expr) -> Option<&'a Value> {
         };
     }
     Some(cursor)
+}
+
+fn argument_value(data: &Value, argument: &Argument) -> Value {
+    match argument {
+        Argument::Path(expr) => lookup(data, expr).cloned().unwrap_or_default(),
+        Argument::Literal(Literal::Text(text)) => Value::from(text.as_str()),
+        Argument::Literal(Literal::Number(number)) => number_value(*number),
+        Argument::Literal(Literal::Bool(flag)) => Value::from(*flag),
+        Argument::Literal(Literal::Null) => Value::Null,
+    }
+}
+
+fn number_value(number: f64) -> Value {
+    let is_exact_integer = number.fract() == 0.0 && number.abs() <= LARGEST_EXACT_INTEGER;
+    if is_exact_integer {
+        Value::from(number as i64)
+    } else {
+        Value::from(number)
+    }
 }
 
 /// Render a value for output. A missing value is empty rather than an error —
@@ -865,6 +896,65 @@ mod tests {
             engine.render("page", &json!({ "title": "Home" })).unwrap(),
             "<main><nav>Home</nav></main>"
         );
+    }
+
+    fn render_page(root: &str, views: &[(&str, &str)], data: Value) -> String {
+        let root = temp_root(root);
+        for (name, source) in views {
+            write(&root, name, source);
+        }
+        TemplateEngine::new(&root).render("page", &data).unwrap()
+    }
+
+    #[test]
+    fn an_include_argument_is_added_to_the_partials_data() {
+        let rendered = render_page(
+            "include-added",
+            &[
+                ("page", "@include('parts.card', post = posts.0, rows = 2, size = 1.5)"),
+                ("parts/card", "{{ site }}: {{ post.title }} {{ rows }} {{ size }}"),
+            ],
+            json!({ "site": "Home", "posts": [{ "title": "<First>" }] }),
+        );
+        assert_eq!(rendered, "Home: &lt;First&gt; 2 1.5");
+    }
+
+    #[test]
+    fn an_include_argument_wins_over_the_callers_value_and_ends_with_the_partial() {
+        let rendered = render_page(
+            "include-wins",
+            &[("page", "{{ title }}|@include('parts.card', title = 'Card', old = title)|{{ title }}{{ old }}"), ("parts/card", "{{ title }} {{ old }}")],
+            json!({ "title": "Page" }),
+        );
+        assert_eq!(rendered, "Page|Card Page|Page");
+    }
+
+    #[test]
+    fn a_missing_include_argument_does_not_fall_back_to_the_callers_value() {
+        let rendered = render_page(
+            "include-missing",
+            &[
+                ("page", "@include('parts.card', title = nothing.here)"),
+                ("parts/card", "[{{ title }}]@if(title == null)none@endif"),
+            ],
+            json!({ "title": "Page" }),
+        );
+        assert_eq!(rendered, "[]none");
+    }
+
+    #[test]
+    fn an_include_argument_reaches_nested_partials_and_layouts() {
+        let rendered = render_page(
+            "include-nested",
+            &[
+                ("page", "@foreach(rows as row)@include('outer', item = row)@endforeach"),
+                ("outer", "@extends('frame')@section('body')@include('inner')@endsection"),
+                ("frame", "<{{ item }}>@yield('body')"),
+                ("inner", "({{ item }})"),
+            ],
+            json!({ "rows": [1, 2] }),
+        );
+        assert_eq!(rendered, "<1>(1)<2>(2)");
     }
 
     #[test]
