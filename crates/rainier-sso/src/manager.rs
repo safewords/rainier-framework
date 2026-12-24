@@ -14,6 +14,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use rainier_http_client::Transport;
 use rainier_support::{Error, Result};
@@ -21,7 +22,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::api::Api;
 use crate::provider::{ClientAuth, ClientCredentials, OAuth2Provider, Provider};
-use crate::providers::{self, GitHub, GitLab};
+use crate::providers::{self, GitHub, GitLab, KnownEndpoints, Oidc};
 
 /// One provider's declaration.
 ///
@@ -48,6 +49,35 @@ pub struct ProviderConfig {
     /// For `oidc`: the issuer to discover.
     #[serde(default)]
     pub issuer: Option<String>,
+    /// For `oidc`: where this server reaches the issuer, when that is not its
+    /// public URL. See [`Oidc::reached_at`](crate::providers::Oidc::reached_at).
+    #[serde(default)]
+    pub internal_url: Option<String>,
+    /// For `oidc`: the issuer's sign-out page, to end its session without
+    /// reading its discovery document first. See
+    /// [`Oidc::signs_out_at`](crate::providers::Oidc::signs_out_at).
+    #[serde(default)]
+    pub sign_out_url: Option<String>,
+    /// For `oidc`: the issuer's authorize page. Name it with `token_url` and
+    /// `keys_url`, and the discovery document is never read. See
+    /// [`Oidc::at_known_endpoints`](crate::providers::Oidc::at_known_endpoints).
+    #[serde(default)]
+    pub authorize_url: Option<String>,
+    /// For `oidc`: the issuer's token endpoint, by its public URL.
+    #[serde(default)]
+    pub token_url: Option<String>,
+    /// For `oidc`: the issuer's JWKS, by its public URL.
+    #[serde(default)]
+    pub keys_url: Option<String>,
+    /// For `oidc`: the issuer's userinfo endpoint, by its public URL. Used
+    /// only with the three above; without it userinfo is never called.
+    #[serde(default)]
+    pub userinfo_url: Option<String>,
+    /// How long each call to the provider may take, in seconds; 30 when
+    /// absent. A sign-in or a refresh makes several, so keep it well under the
+    /// server's own request timeout.
+    #[serde(default)]
+    pub timeout_seconds: Option<u64>,
     /// For `microsoft`: the tenant. `common` when absent.
     #[serde(default)]
     pub tenant: Option<String>,
@@ -68,6 +98,13 @@ impl std::fmt::Debug for ProviderConfig {
             .field("client_secret", &"[redacted]")
             .field("redirect", &self.redirect)
             .field("issuer", &self.issuer)
+            .field("internal_url", &self.internal_url)
+            .field("sign_out_url", &self.sign_out_url)
+            .field("authorize_url", &self.authorize_url)
+            .field("token_url", &self.token_url)
+            .field("keys_url", &self.keys_url)
+            .field("userinfo_url", &self.userinfo_url)
+            .field("timeout_seconds", &self.timeout_seconds)
             .field("tenant", &self.tenant)
             .finish()
     }
@@ -84,11 +121,30 @@ pub struct SsoConfig {
 /// The drivers [`Sso::from_config`] knows.
 pub const DRIVERS: &[&str] = &["github", "gitlab", "discord", "x", "google", "microsoft", "oidc"];
 
+fn known_endpoints(name: &str, config: &ProviderConfig) -> Result<Option<KnownEndpoints>> {
+    let named = |url: &Option<String>| url.clone().filter(|url| !url.is_empty());
+    let userinfo = named(&config.userinfo_url);
+    match (named(&config.authorize_url), named(&config.token_url), named(&config.keys_url)) {
+        (Some(authorize), Some(token), Some(keys)) => {
+            Ok(Some(KnownEndpoints { authorize, token, keys, userinfo }))
+        }
+        (None, None, None) if userinfo.is_none() => Ok(None),
+        _ => Err(Error::internal(format!(
+            "the `{name}` sign-in provider names some of its endpoints: name `authorize_url`, \
+             `token_url` and `keys_url` together, or none of them to discover them"
+        ))),
+    }
+}
+
 /// Build one provider from its declaration.
 pub fn build(name: &str, config: &ProviderConfig, api: Api) -> Result<OAuth2Provider> {
     let credentials =
         ClientCredentials::new(&config.client_id, &config.client_secret, &config.redirect);
     let driver = config.driver.as_deref().unwrap_or(name);
+    let api = match config.timeout_seconds {
+        Some(seconds) => api.timeout(Duration::from_secs(seconds)),
+        None => api,
+    };
 
     let provider = match driver {
         "github" => match &config.base_url {
@@ -114,7 +170,18 @@ pub fn build(name: &str, config: &ProviderConfig, api: Api) -> Result<OAuth2Prov
                     "the `{name}` sign-in provider is OIDC and names no `issuer`"
                 ))
             })?;
-            providers::oidc(name, issuer, credentials, api)
+            let mut source = Oidc::new(issuer, &credentials.client_id);
+            if let Some(url) = config.internal_url.as_deref().filter(|url| !url.is_empty()) {
+                source = source.reached_at(url);
+            }
+            if let Some(url) = config.sign_out_url.as_deref().filter(|url| !url.is_empty()) {
+                source = source.signs_out_at(url);
+            }
+            if let Some(endpoints) = known_endpoints(name, config)? {
+                source = source.at_known_endpoints(endpoints);
+            }
+            OAuth2Provider::new(name, credentials, source, api)
+                .scopes(["openid", "email", "profile"])
         }
         other => {
             return Err(Error::internal(format!(

@@ -13,6 +13,7 @@ use rainier_session::Session;
 use rainier_support::{BoxFuture, ErrorKind, Result};
 use serde_json::{json, Value};
 
+use crate::manager::build;
 use crate::secret::code_challenge;
 use crate::*;
 
@@ -1084,4 +1085,407 @@ async fn connecting_from_settings_refuses_an_identity_owned_by_someone_else() {
 
     let err = connect(&*store, &other, &github).await.unwrap_err();
     assert_eq!(err.kind(), ErrorKind::Conflict);
+}
+
+// --- a first-party issuer ----------------------------------------------------
+
+const INTERNAL: &str = "http://identity.internal:8080";
+
+fn issuer_reached_at(internal: &str) -> Issuer {
+    let issuer = Issuer::new("k1");
+    let discovery = json!({
+        "issuer": ISSUER,
+        "authorization_endpoint": format!("{ISSUER}/authorize"),
+        "token_endpoint": format!("{ISSUER}/token"),
+        "userinfo_endpoint": format!("{ISSUER}/userinfo"),
+        "end_session_endpoint": format!("{ISSUER}/logout"),
+        "jwks_uri": format!("{ISSUER}/jwks"),
+    });
+    let routes = Arc::new(Routes::default());
+    routes.answer(
+        &format!("{internal}/.well-known/openid-configuration"),
+        200,
+        discovery.to_string(),
+    );
+    let issuer = Issuer { routes, signer: issuer.signer };
+    issuer.publish(&[&issuer.signer]);
+    issuer
+}
+
+fn oidc_config(internal_url: Option<&str>) -> ProviderConfig {
+    ProviderConfig {
+        driver: Some("oidc".into()),
+        client_id: "client-1".into(),
+        client_secret: "shh-secret".into(),
+        redirect: "https://app.test/auth/callback".into(),
+        issuer: Some(ISSUER.into()),
+        internal_url: internal_url.map(str::to_string),
+        ..ProviderConfig::default()
+    }
+}
+
+#[tokio::test]
+async fn server_calls_go_to_the_internal_url_and_the_browser_to_the_public_one() {
+    let issuer = issuer_reached_at(INTERNAL);
+    let work =
+        build("work", &oidc_config(Some(INTERNAL)), Api::new(issuer.routes.clone())).unwrap();
+
+    let (session, url) = start(&work).await;
+    assert!(url.starts_with(&format!("{ISSUER}/authorize?")), "{url}");
+
+    issuer.issue(&issuer.signer, issuer.claims(&nonce_of(&session, "work")));
+    work.user(&callback(&session, &format!("code=c&state={}", state_of(&session, "work"))))
+        .await
+        .unwrap();
+
+    let recorded = issuer.routes.recorded.lock().unwrap();
+    assert!(recorded.len() >= 3);
+    for call in recorded.iter() {
+        assert!(call.url.starts_with(INTERNAL), "{}", call.url);
+    }
+}
+
+#[tokio::test]
+async fn an_internal_url_does_not_change_who_the_issuer_must_be() {
+    let issuer = issuer_reached_at(INTERNAL);
+    issuer.routes.answer(
+        &format!("{INTERNAL}/.well-known/openid-configuration"),
+        200,
+        json!({
+            "issuer": INTERNAL,
+            "authorization_endpoint": format!("{INTERNAL}/authorize"),
+            "token_endpoint": format!("{INTERNAL}/token"),
+            "jwks_uri": format!("{INTERNAL}/jwks"),
+        })
+        .to_string(),
+    );
+    let work =
+        build("work", &oidc_config(Some(INTERNAL)), Api::new(issuer.routes.clone())).unwrap();
+
+    let request = Request::builder().build().with_extension(Session::new());
+    let err = work.authorization_url(&request).await.unwrap_err();
+    assert!(err.message().contains("claims to be the issuer"), "{}", err.message());
+}
+
+#[tokio::test]
+async fn an_endpoint_on_another_host_is_left_where_the_issuer_put_it() {
+    let issuer = issuer_reached_at(INTERNAL);
+    issuer.routes.answer(
+        &format!("{INTERNAL}/.well-known/openid-configuration"),
+        200,
+        json!({
+            "issuer": ISSUER,
+            "authorization_endpoint": format!("{ISSUER}/authorize"),
+            "token_endpoint": format!("{ISSUER}.evil.test/token"),
+            "jwks_uri": format!("{ISSUER}/jwks"),
+        })
+        .to_string(),
+    );
+    let source = providers::Oidc::new(ISSUER, "client-1").reached_at(INTERNAL);
+    let endpoints = source.endpoints(&Api::new(issuer.routes.clone())).await.unwrap();
+    assert_eq!(endpoints.token, format!("{ISSUER}.evil.test/token"));
+}
+
+#[tokio::test]
+async fn one_redirect_can_ask_silently_without_the_next_one_doing_so() {
+    let github = providers::github(credentials(), Api::new(Arc::new(FakeTransport::new())))
+        .with_parameter("prompt", "select_account");
+    let request = Request::builder().build().with_extension(Session::new());
+
+    let silent = github.redirect_with(&request, &[("prompt", "none")]).await.unwrap();
+    let silent = silent.header("location").unwrap().to_string();
+    assert_eq!(query_of(&silent)["prompt"], "none");
+    assert_eq!(silent.matches("prompt=").count(), 1, "{silent}");
+
+    let ordinary = github.redirect(&request).await.unwrap();
+    assert_eq!(query_of(ordinary.header("location").unwrap())["prompt"], "select_account");
+}
+
+#[tokio::test]
+async fn a_per_request_parameter_cannot_replace_the_flows_own() {
+    let github = providers::github(credentials(), Api::new(Arc::new(FakeTransport::new())));
+    let session = Session::new();
+    let request = Request::builder().build().with_extension(session.clone());
+
+    let answer = github
+        .redirect_with(&request, &[("state", "chosen"), ("redirect_uri", "https://evil.test")])
+        .await
+        .unwrap();
+    let url = answer.header("location").unwrap().to_string();
+
+    assert_eq!(url.matches("state=").count(), 1, "{url}");
+    assert_eq!(url.matches("redirect_uri=").count(), 1, "{url}");
+    assert_eq!(query_of(&url)["state"], state_of(&session, "github"));
+    assert_eq!(query_of(&url)["redirect_uri"], "https://app.test/auth/callback");
+}
+
+#[tokio::test]
+async fn signing_out_names_the_client_where_to_return_and_the_session() {
+    let issuer = issuer_reached_at(INTERNAL);
+    let work =
+        build("work", &oidc_config(Some(INTERNAL)), Api::new(issuer.routes.clone())).unwrap();
+
+    let url = work.logout_url("https://app.test/", Some("sid & 1")).await.unwrap().unwrap();
+    assert!(url.starts_with(&format!("{ISSUER}/logout?")), "{url}");
+    let query = query_of(&url);
+    assert_eq!(query["client_id"], "client-1");
+    assert_eq!(query["post_logout_redirect_uri"], "https://app.test/");
+    assert_eq!(query["logout_hint"], "sid & 1");
+
+    let url = work.logout_url("https://app.test/", None).await.unwrap().unwrap();
+    assert!(!query_of(&url).contains_key("logout_hint"), "{url}");
+}
+
+#[tokio::test]
+async fn a_provider_with_nowhere_to_sign_out_says_so() {
+    let github = providers::github(credentials(), Api::new(Arc::new(FakeTransport::new())));
+    assert_eq!(github.logout_url("https://app.test/", None).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn a_scope_parameter_does_not_repeat_the_providers_own() {
+    let github = providers::github(credentials(), Api::new(Arc::new(FakeTransport::new())))
+        .with_parameter("scope", "admin:org");
+    let request = Request::builder().build().with_extension(Session::new());
+
+    let answer = github.redirect_with(&request, &[("scope", "repo")]).await.unwrap();
+    let url = answer.header("location").unwrap().to_string();
+
+    assert_eq!(url.matches("scope=").count(), 1, "{url}");
+    assert_eq!(query_of(&url)["scope"], "read:user user:email");
+}
+
+#[tokio::test]
+async fn a_sid_from_userinfo_is_not_the_sign_ins_session() {
+    let issuer = Issuer::new("k1");
+    issuer.routes.answer(
+        &format!("{ISSUER}/userinfo"),
+        200,
+        r#"{"sub":"user-42","email":"ada@example.com","sid":"from-userinfo"}"#,
+    );
+    let work = providers::oidc("work", ISSUER, credentials(), Api::new(issuer.routes.clone()));
+
+    let user = oidc_sign_in(&work, &issuer, |c| {
+        c.as_object_mut().unwrap().remove("email");
+    })
+    .await
+    .unwrap();
+
+    assert_eq!(user.email.as_deref(), Some("ada@example.com"));
+    assert_eq!(user.token.sid, None);
+}
+
+async fn refresh_answered(status: u16, body: &str) -> ErrorKind {
+    let fake = Arc::new(FakeTransport::new());
+    fake.responding(status, body);
+    let discord = providers::discord(credentials(), Api::new(fake));
+    discord.refresh("r").await.unwrap_err().kind()
+}
+
+#[tokio::test]
+async fn a_refresh_the_provider_refused_is_told_apart_from_one_it_never_judged() {
+    for (status, body) in [
+        (400, r#"{"error":"invalid_grant"}"#),
+        (401, r#"{"message":"That account is closed."}"#),
+        (403, r#"{"error":"access_denied"}"#),
+        (200, r#"{"error":"bad_refresh_token"}"#),
+    ] {
+        assert_eq!(refresh_answered(status, body).await, ErrorKind::Unauthenticated, "{body}");
+    }
+
+    for (status, body) in [
+        (404, "404 page not found"),
+        (404, r#"{"error":"Not Found"}"#),
+        (403, "<html>blocked</html>"),
+        (408, ""),
+        (429, ""),
+        (502, ""),
+        (200, "<html>maintenance</html>"),
+        (200, "{}"),
+    ] {
+        assert_eq!(
+            refresh_answered(status, body).await,
+            ErrorKind::ServiceUnavailable,
+            "{status} {body}"
+        );
+    }
+}
+
+struct AnswersOnlyTogether(tokio::sync::Barrier);
+
+impl Transport for AnswersOnlyTogether {
+    fn send<'a>(&'a self, _: OutboundRequest) -> BoxFuture<'a, Result<RawResponse>> {
+        Box::pin(async move {
+            self.0.wait().await;
+            Ok(RawResponse { status: 503, headers: BTreeMap::new(), body: Vec::new() })
+        })
+    }
+
+    fn name(&self) -> &str {
+        "answers-only-together"
+    }
+}
+
+#[tokio::test]
+async fn sign_ins_do_not_queue_behind_a_discovery_that_hangs() {
+    let transport = Arc::new(AnswersOnlyTogether(tokio::sync::Barrier::new(3)));
+    let work = providers::oidc("work", ISSUER, credentials(), Api::new(transport));
+    let begin = || async {
+        let request = Request::builder().build().with_extension(Session::new());
+        work.authorization_url(&request).await
+    };
+
+    let all = async { tokio::join!(begin(), begin(), begin()) };
+    let (a, b, c) = tokio::time::timeout(std::time::Duration::from_secs(5), all)
+        .await
+        .expect("each asks for itself");
+    assert!(a.is_err() && b.is_err() && c.is_err());
+}
+
+#[tokio::test]
+async fn signing_out_at_a_known_page_asks_the_issuer_nothing() {
+    let fake = Arc::new(FakeTransport::new());
+    let config = ProviderConfig {
+        sign_out_url: Some(format!("{ISSUER}/goodbye")),
+        ..oidc_config(Some(INTERNAL))
+    };
+    let work = build("work", &config, Api::new(fake.clone())).unwrap();
+
+    let url = work.logout_url("https://app.test/", Some("sid-1")).await.unwrap().unwrap();
+
+    assert!(url.starts_with(&format!("{ISSUER}/goodbye?client_id=client-1")), "{url}");
+    fake.assert_nothing_sent();
+}
+
+#[tokio::test]
+async fn a_declared_timeout_bounds_every_call() {
+    let issuer = issuer_reached_at(INTERNAL);
+    let config = ProviderConfig { timeout_seconds: Some(7), ..oidc_config(Some(INTERNAL)) };
+    let work = build("work", &config, Api::new(issuer.routes.clone())).unwrap();
+    oidc_sign_in_at_internal(&work, &issuer).await;
+
+    let recorded = issuer.routes.recorded.lock().unwrap();
+    assert!(recorded.len() >= 3);
+    for call in recorded.iter() {
+        assert_eq!(call.timeout, Some(std::time::Duration::from_secs(7)), "{}", call.url);
+    }
+}
+
+async fn oidc_sign_in_at_internal(work: &OAuth2Provider, issuer: &Issuer) {
+    let (session, _) = start(work).await;
+    issuer.issue(&issuer.signer, issuer.claims(&nonce_of(&session, "work")));
+    work.user(&callback(&session, &format!("code=c&state={}", state_of(&session, "work"))))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn an_issuer_that_cannot_be_read_has_not_refused_anybody() {
+    for status in [401, 403, 404] {
+        let issuer = Issuer::new("k1");
+        let work = providers::oidc("work", ISSUER, credentials(), Api::new(issuer.routes.clone()));
+        issuer.routes.answer(
+            &format!("{ISSUER}/.well-known/openid-configuration"),
+            status,
+            "not here",
+        );
+        let refused = work.refresh("r").await.unwrap_err();
+        assert_eq!(refused.kind(), ErrorKind::ServiceUnavailable, "discovery {status}");
+
+        let issuer = Issuer::new("k1");
+        let work = providers::oidc("work", ISSUER, credentials(), Api::new(issuer.routes.clone()));
+        issuer.routes.answer(&format!("{ISSUER}/jwks"), status, "not here");
+        let refused = oidc_sign_in(&work, &issuer, |_| {}).await.unwrap_err();
+        assert_eq!(refused.kind(), ErrorKind::ServiceUnavailable, "keys {status}");
+    }
+}
+
+fn knowing_its_endpoints(userinfo: bool) -> ProviderConfig {
+    ProviderConfig {
+        authorize_url: Some(format!("{ISSUER}/authorize")),
+        token_url: Some(format!("{ISSUER}/token")),
+        keys_url: Some(format!("{ISSUER}/jwks")),
+        userinfo_url: userinfo.then(|| format!("{ISSUER}/userinfo")),
+        ..oidc_config(Some(INTERNAL))
+    }
+}
+
+#[tokio::test]
+async fn known_endpoints_need_no_discovery_and_no_userinfo() {
+    let issuer = issuer_reached_at(INTERNAL);
+    let work =
+        build("work", &knowing_its_endpoints(false), Api::new(issuer.routes.clone())).unwrap();
+
+    let (session, url) = start(&work).await;
+    assert!(url.starts_with(&format!("{ISSUER}/authorize?")), "{url}");
+    assert!(issuer.routes.recorded.lock().unwrap().is_empty());
+
+    let mut claims = issuer.claims(&nonce_of(&session, "work"));
+    claims.as_object_mut().unwrap().remove("email");
+    issuer.issue(&issuer.signer, claims);
+    let query = format!("code=c&state={}", state_of(&session, "work"));
+    let person = work.user(&callback(&session, &query)).await.unwrap();
+
+    assert_eq!(person.email, None);
+    let called: Vec<String> =
+        issuer.routes.recorded.lock().unwrap().iter().map(|call| call.url.clone()).collect();
+    assert_eq!(called, [format!("{INTERNAL}/token"), format!("{INTERNAL}/jwks")]);
+}
+
+#[tokio::test]
+async fn known_endpoints_still_hold_the_id_token_to_its_issuer() {
+    let issuer = issuer_reached_at(INTERNAL);
+    let work =
+        build("work", &knowing_its_endpoints(false), Api::new(issuer.routes.clone())).unwrap();
+
+    let refused = oidc_sign_in(&work, &issuer, |claims| claims["iss"] = json!("https://else.test"))
+        .await
+        .unwrap_err();
+
+    assert_eq!(refused.kind(), ErrorKind::Unauthenticated);
+}
+
+#[tokio::test]
+async fn a_known_userinfo_endpoint_is_asked_for_a_missing_email() {
+    let issuer = issuer_reached_at(INTERNAL);
+    issuer.routes.answer(
+        &format!("{INTERNAL}/userinfo"),
+        200,
+        json!({ "sub": issuer.claims("n")["sub"], "email": "from@userinfo.test" }).to_string(),
+    );
+    let work =
+        build("work", &knowing_its_endpoints(true), Api::new(issuer.routes.clone())).unwrap();
+
+    let person = oidc_sign_in(&work, &issuer, |claims| {
+        claims.as_object_mut().unwrap().remove("email");
+    })
+    .await
+    .unwrap();
+
+    assert_eq!(person.email.as_deref(), Some("from@userinfo.test"));
+}
+
+#[test]
+fn naming_only_some_endpoints_fails_at_boot() {
+    let config = ProviderConfig { token_url: None, ..knowing_its_endpoints(true) };
+    let refused = build("work", &config, Api::new(Arc::new(FakeTransport::new()))).unwrap_err();
+    assert!(refused.message().contains("keys_url"), "{}", refused.message());
+}
+
+#[tokio::test]
+async fn a_problem_with_the_apps_own_registration_does_not_refuse_the_person() {
+    for (status, body) in [
+        (401, r#"{"error":"invalid_client"}"#),
+        (400, r#"{"error":"unauthorized_client"}"#),
+        (400, r#"{"error":"unsupported_grant_type"}"#),
+        (200, r#"{"error":"incorrect_client_credentials"}"#),
+        (400, "<html>bad request</html>"),
+        (401, "\n<!doctype html><p>sign in to the proxy</p>"),
+    ] {
+        assert_eq!(
+            refresh_answered(status, body).await,
+            ErrorKind::ServiceUnavailable,
+            "{status} {body}"
+        );
+    }
 }

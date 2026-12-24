@@ -47,7 +47,7 @@ plain serde, so it can come from a configuration section
 here. A declaration that cannot work fails at this point, not on the first click.
 
 ```rust
-use rainier_framework::http_client::ReqwestTransport;
+use rainier_framework::http_client::Http;
 use rainier_framework::sso::{login_with, Sso, SsoConfig};
 
 let url = env.string("APP_URL", "http://localhost:8000");
@@ -65,8 +65,11 @@ let config: SsoConfig = serde_json::from_value(json!({
         "redirect": format!("{url}/auth/work/callback"),
     },
 }))?;
-let sso = Sso::from_config(&config, Arc::new(ReqwestTransport::new()))?;
+let sso = Sso::from_config(&config, Http::installed())?;
 ```
+
+`Http::installed()` is whatever transport the application installed, and a test's
+`Http::fake()`.
 
 **4. Mount the two routes** behind the session middleware:
 
@@ -153,6 +156,11 @@ person who clicks the button.
 | `scopes` | replaces the driver's default scopes |
 | `parameters` | extra authorize-URL parameters (`prompt`, `hd`, `login_hint`, `access_type`) |
 | `issuer` | `oidc`: the issuer to discover |
+| `internal_url` | `oidc`: where this server reaches the issuer, when that is not its public URL |
+| `sign_out_url` | `oidc`: the issuer's sign-out page, so signing out needs no discovery |
+| `authorize_url`, `token_url`, `keys_url` | `oidc`: the issuer's endpoints by their public URLs, so nothing is discovered. All three or none |
+| `userinfo_url` | `oidc`, with the three above: where to ask for an email the ID token lacks. Without it userinfo is never called |
+| `timeout_seconds` | how long each call to the provider may take; 30 when absent |
 | `tenant` | `microsoft`: a tenant id or domain, or `common` / `organizations` / `consumers` |
 | `base_url` | `github` / `gitlab`: a self-hosted instance |
 | `basic_auth` | authenticate to the token endpoint with HTTP Basic |
@@ -307,6 +315,44 @@ Multi-tenant Microsoft (`common`, `organizations`) lets **any** tenant's users
 in. If that is not what you meant, use your tenant id; if it is, check
 `social.raw["tid"]` against the tenants you serve.
 
+### An issuer on your own network
+
+When the issuer is a sibling service, set `internal_url` to its address inside
+the network. Discovery, the token endpoint, the keys and userinfo are called
+there; the browser is still sent to the public pages, and the discovery document
+and every ID token must still name the public `issuer`.
+
+You know a sibling's endpoints, so name them: `authorize_url`, `token_url` and
+`keys_url`, by their public URLs. The discovery document is then never read, so
+starting a sign-in makes no call and a refresh makes one. Leave `userinfo_url`
+out when you do not need an email the ID token lacks, and a sign-in makes two
+calls: the token endpoint and, once per process, the keys.
+
+Set `timeout_seconds` too. With discovery and userinfo a sign-in makes up to four
+calls and a refresh up to two, inside one of your requests, so 30 seconds each is as long as most servers
+allow the whole request: an issuer that hangs then ends it before your own
+error handling runs.
+
+### Signing in silently
+
+`provider.redirect_with(&request, &[("prompt", "none")])` asks the issuer whether
+the browser is already signed in, without showing anybody a page. When it is not,
+the callback carries `error=login_required`, and `user` answers `401`. Read
+`error` from the request first if that should land the person back where they were
+rather than on an error page, and remember that you asked, or the next page load
+asks again.
+
+### Signing out
+
+`provider.logout_url(return_to, sid)` is the issuer's `end_session_endpoint` with
+this client's id, where to come back to, and the sign-in to end (`logout_hint`).
+It is `None` for a provider that publishes no such page. End your own session
+first, then redirect there. `return_to` has to be registered with the issuer.
+
+A server that has not signed anybody in yet has to read the discovery document
+to know that page, so an issuer that is down or slow holds up signing out. Set
+`sign_out_url` when you know the page, and no call is made.
+
 ## Tokens from elsewhere
 
 A mobile app or SPA that ran the flow itself can hand the server its access
@@ -320,7 +366,10 @@ That asks the provider's API (or OIDC `userinfo`) who the token belongs to. Any
 ID token passed in is discarded — no nonce of this server's is in it.
 
 `provider.refresh(&refresh_token)` trades a refresh token for a new access
-token, keeping the old refresh token when the provider does not rotate it.
+token, keeping the old refresh token when the provider does not rotate it. A
+`401` means the provider refused it and the person must sign in again; a `503`
+means nobody judged it (an outage, a proxy's error page, or this app's own secret
+being wrong), so keep it.
 
 ## Safe by default
 
