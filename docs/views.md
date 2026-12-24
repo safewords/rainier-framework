@@ -136,7 +136,23 @@ field names.
 @include('partials.nav')
 ```
 
-The partial renders with the same data as its parent.
+The partial renders with the same data as its parent. Name values after the
+view to hand it more:
+
+```html
+@include('partials.card', post = posts.0, title = 'Latest', rows = 2)
+```
+
+Each value is a path into the parent's data or a literal: a quoted string, a
+number, `true`, `false` or `null`. An unquoted word is a path here, so text
+always needs quotes.
+
+- A name the parent also uses means the argument inside the partial, and is
+  unchanged after it. Partials included by the partial see the argument too.
+- A path that leads nowhere gives `null`, even when the parent has a value of
+  that name.
+- Anything else, such as `rows = count(posts)`, is an error when the template
+  is first rendered.
 
 ### Layouts
 

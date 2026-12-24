@@ -48,8 +48,13 @@ pub enum Node {
         /// The loop body.
         body: Vec<Node>,
     },
-    /// `@include('partial')`.
-    Include(String),
+    /// `@include('partial')` or `@include('partial', post = page.post)`.
+    Include {
+        /// The partial's name.
+        name: String,
+        /// Each name the partial sees and its value, in order.
+        arguments: Vec<(String, Argument)>,
+    },
     /// `@vite('resources/js/app.js')` or `@vite(['a.css', 'b.js'])` —
     /// script and stylesheet tags for Vite-managed entries. A directive, not
     /// a function call: the closed set of things a template may ask for
@@ -65,6 +70,15 @@ pub enum Node {
         /// Its content.
         body: Vec<Node>,
     },
+}
+
+/// A value handed to an `@include`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Argument {
+    /// `post = page.post`, read from the data of the including template.
+    Path(Expr),
+    /// `rows = 2`.
+    Literal(Literal),
 }
 
 /// A dotted path into the view data — `user.address.city`, `items.0.name`.
@@ -232,6 +246,12 @@ fn lex_directive(bytes: &[char], at: usize) -> Option<(String, Option<String>, u
         return Some((name, None, index));
     }
 
+    if name == "include" {
+        let end = end_of_include(bytes, index)?;
+        let arg = collect(bytes, index + 1, end);
+        return Some((name, Some(arg.trim().to_string()), end + 1));
+    }
+
     // Balance nested parentheses so `@if(a == "(")` survives.
     let mut depth = 0;
     let start = index + 1;
@@ -251,6 +271,45 @@ fn lex_directive(bytes: &[char], at: usize) -> Option<(String, Option<String>, u
     }
     // Unbalanced: treat it as plain text rather than eating the rest.
     None
+}
+
+fn end_of_include(bytes: &[char], open: usize) -> Option<usize> {
+    let mut quotes = Quotes::default();
+    let mut depth = 0;
+    for (index, &character) in bytes.iter().enumerate().skip(open) {
+        if quotes.cover(character) {
+            continue;
+        }
+        match character {
+            '(' => depth += 1,
+            ')' if depth == 1 => return Some(index),
+            ')' => depth -= 1,
+            _ => {}
+        }
+    }
+    None
+}
+
+#[derive(Default)]
+struct Quotes {
+    open: Option<char>,
+}
+
+impl Quotes {
+    fn cover(&mut self, character: char) -> bool {
+        match self.open {
+            Some(quote) => {
+                if character == quote {
+                    self.open = None;
+                }
+                true
+            }
+            None => {
+                self.open = Some(character).filter(|c| matches!(c, '\'' | '"'));
+                self.open.is_some()
+            }
+        }
+    }
 }
 
 fn starts_with(bytes: &[char], at: usize, needle: &str) -> bool {
@@ -296,7 +355,7 @@ fn parse_nodes(tokens: &[Token], cursor: &mut usize, terminators: &[&str]) -> Re
                     "foreach" => nodes.push(parse_foreach(tokens, cursor, arg.as_deref())?),
                     "section" => nodes.push(parse_section(tokens, cursor, arg.as_deref())?),
                     "include" => {
-                        nodes.push(Node::Include(unquote(require_arg(arg, "@include")?)));
+                        nodes.push(parse_include(&require_arg(arg, "@include")?)?);
                         *cursor += 1;
                     }
                     "vite" => {
@@ -386,6 +445,42 @@ fn parse_section(tokens: &[Token], cursor: &mut usize, arg: Option<&str>) -> Res
     let body = parse_nodes(tokens, cursor, &["endsection"])?;
     *cursor += 1;
     Ok(Node::Section { name, body })
+}
+
+fn parse_include(source: &str) -> Result<Node> {
+    let mut quotes = Quotes::default();
+    let mut parts = source.split(|character| !quotes.cover(character) && character == ',');
+    let name = unquote(parts.next().unwrap_or_default().to_string());
+    let mut arguments: Vec<(String, Argument)> = Vec::new();
+    for part in parts.map(str::trim) {
+        let (key, value) = read_argument(part)
+            .filter(|(key, _)| arguments.iter().all(|(taken, _)| taken != key))
+            .ok_or_else(|| {
+                Error::internal(format!(
+                    "the argument `{part}` of @include('{name}') cannot be read: use \
+                     `name = path` or `name = literal`, with each name once, and work anything \
+                     else out before rendering"
+                ))
+            })?;
+        arguments.push((key, value));
+    }
+    Ok(Node::Include { name, arguments })
+}
+
+fn read_argument(source: &str) -> Option<(String, Argument)> {
+    let (name, value) = source.split_once('=')?;
+    let (name, value) = (name.trim(), value.trim());
+    if !is_name(name) {
+        return None;
+    }
+    let is_quoted = value.starts_with(['\'', '"']);
+    let is_numeric = value.starts_with(|c: char| c.is_ascii_digit() || c == '-');
+    let value = match read_literal(value)? {
+        Literal::Text(_) if !is_quoted => Argument::Path(read_path(value)?),
+        Literal::Number(_) if !is_numeric => Argument::Path(read_path(value)?),
+        literal => Argument::Literal(literal),
+    };
+    Some((name.to_string(), value))
 }
 
 fn require_arg(arg: &Option<String>, directive: &str) -> Result<String> {
@@ -726,8 +821,65 @@ mod tests {
 
     #[test]
     fn include_and_yield_unquote_their_names() {
-        assert_eq!(nodes("@include('parts.nav')"), vec![Node::Include("parts.nav".into())]);
+        assert_eq!(
+            nodes("@include('parts.nav')"),
+            vec![Node::Include { name: "parts.nav".into(), arguments: Vec::new() }]
+        );
         assert_eq!(nodes("@yield(\"content\")"), vec![Node::Yield("content".into())]);
+    }
+
+    fn include_arguments(source: &str) -> Vec<(String, Argument)> {
+        match nodes(source).remove(0) {
+            Node::Include { name, arguments } => {
+                assert_eq!(name, "parts.card");
+                arguments
+            }
+            other => panic!("expected an include, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_include_takes_paths_and_literals() {
+        let source = "@include('parts.card', post = page.posts.0, title = 'A, \"b\" = c :)', \
+                      rows=2, scale = -1.5, open = true, note = null, word = active, nan = nan)";
+        let path = |path: &str| Argument::Path(Expr::parse(path));
+        let expected = [
+            ("post", path("page.posts.0")),
+            ("title", Argument::Literal(Literal::Text("A, \"b\" = c :)".into()))),
+            ("rows", Argument::Literal(Literal::Number(2.0))),
+            ("scale", Argument::Literal(Literal::Number(-1.5))),
+            ("open", Argument::Literal(Literal::Bool(true))),
+            ("note", Argument::Literal(Literal::Null)),
+            ("word", path("active")),
+            ("nan", path("nan")),
+        ];
+        assert_eq!(
+            include_arguments(source),
+            expected.map(|(name, value)| (name.to_string(), value)).to_vec()
+        );
+    }
+
+    #[test]
+    fn an_include_may_span_lines() {
+        let arguments = include_arguments("@include(\n  'parts.card',\n  rows = 2\n)");
+        assert_eq!(arguments.len(), 1);
+    }
+
+    #[test]
+    fn an_include_argument_that_cannot_be_read_is_reported() {
+        for (argument, source) in [
+            ("post", "@include('parts.card', post)"),
+            ("", "@include('parts.card', )"),
+            ("rows =", "@include('parts.card', rows =)"),
+            ("rows = 1 + 1", "@include('parts.card', rows = 1 + 1)"),
+            ("rows = count(posts)", "@include('parts.card', rows = count(posts))"),
+            ("page.rows = 2", "@include('parts.card', page.rows = 2)"),
+            ("open = a == b", "@include('parts.card', open = a == b)"),
+            ("rows = 3", "@include('parts.card', rows = 2, rows = 3)"),
+        ] {
+            let Err(error) = parse(source) else { panic!("`{source}` was accepted") };
+            assert!(error.message().contains(&format!("`{argument}`")), "{}", error.message());
+        }
     }
 
     #[test]
