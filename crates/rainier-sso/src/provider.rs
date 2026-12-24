@@ -8,9 +8,11 @@
 //!    session**, and sends the browser to the provider with the `state`, the
 //!    verifier's `S256` challenge and the `nonce`.
 //! 2. The provider sends the browser back with a `code` and the `state`.
-//! 3. [`user`](Provider::user) takes the pending values **out** of the session
-//!    — whatever happens next, they are gone — compares the `state` in
-//!    constant time, redeems the `code` with the verifier, and asks the
+//! 3. [`user`](Provider::user) compares the `state` in constant time with
+//!    the one in the session. A callback whose `state` is missing or wrong is
+//!    refused and changes nothing. One that matches takes the pending values
+//!    **out** of the session, whether it carries a `code` or the provider's
+//!    `error`, then redeems the `code` with the verifier and asks the
 //!    provider who the token belongs to.
 //!
 //! # What each value defends against
@@ -20,7 +22,7 @@
 //! | `state` | **Login CSRF.** Without it an attacker starts a sign-in with their own account, stops at the callback, and gets a victim's browser to finish it — the victim is now signed in as the attacker, and whatever they save is the attacker's. |
 //! | PKCE | **Code interception.** A code that leaks — a referrer, a log, a malicious app registered for the same redirect — cannot be redeemed without the verifier, which never left this server. Always on, `S256` only. |
 //! | `nonce` | **ID-token replay.** The ID token must carry the value this session generated, so one minted for some other sign-in is refused. |
-//! | single use | **Replay of the callback URL.** The pending values are pulled, not read; a second visit to the same callback URL finds nothing. |
+//! | single use | **Replay of the callback URL.** A callback whose `state` matches pulls the pending values; a second visit to the same callback URL finds nothing. |
 //!
 //! # There is no `stateless()`
 //!
@@ -108,9 +110,14 @@ pub trait Provider: Send + Sync + 'static {
     ///
     /// # Errors
     ///
-    /// `401` when the provider reported an error, when no sign-in was in
-    /// progress for this session, when the `state` does not match, or when the
-    /// provider refused the code; `400` when the callback carried no code.
+    /// `401` when no sign-in was in progress for this session, when the
+    /// `state` does not match, when the provider reported an error, or when
+    /// the provider refused the code; `400` when the callback carried no code.
+    ///
+    /// The `state` is checked before anything else in the callback is
+    /// believed. A callback whose `state` is missing or wrong leaves the
+    /// sign-in in progress as it was. For a provider's error,
+    /// [`refused_with`] answers its code.
     async fn user(&self, request: &Request) -> Result<SocialUser>;
 
     /// Who an access token obtained elsewhere belongs to — a mobile app that
@@ -342,10 +349,26 @@ impl OAuth2Provider {
     ///
     /// The prefix is public and proves nothing. The random part after it is as
     /// long as without one, and [`user`](Provider::user) checks the whole.
-    #[must_use]
-    pub fn state_prefix(mut self, prefix: impl Into<String>) -> Self {
-        self.state_prefix = prefix.into();
-        self
+    ///
+    /// # Errors
+    ///
+    /// When the prefix ends in a letter, a digit, `-` or `_`. The random part
+    /// is made of those, so another provider's `state` could begin with such
+    /// a prefix by chance and be taken for this one's. End it with anything
+    /// else: `desktop.`, `app:`.
+    pub fn state_prefix(mut self, prefix: impl Into<String>) -> Result<Self> {
+        let prefix = prefix.into();
+        if prefix.ends_with(in_a_random_state) {
+            return Err(Error::internal(format!(
+                "the `{}` sign-in provider's state_prefix `{prefix}` ends in a character a \
+                 random state is made of, so another provider's state could begin with it by \
+                 chance; end it with one that is not a letter, a digit, `-` or `_`, such as \
+                 `{prefix}.`",
+                self.name
+            )));
+        }
+        self.state_prefix = prefix;
+        Ok(self)
     }
 
     /// The registration this provider was built with.
@@ -543,6 +566,23 @@ fn is_a_judgement_on_the_grant(response: &RawResponse) -> bool {
     }
 }
 
+/// The error code a provider sent back in place of a sign-in, such as
+/// `login_required` or `access_denied`.
+///
+/// `Some` only for the error [`Provider::user`] returns once the callback's
+/// `state` has matched the one this session started with, so the code is the
+/// provider's answer to this sign-in and not something a third party put in
+/// the address. Branch on this, never on the request's own `error` parameter.
+pub fn refused_with(error: &Error) -> Option<&str> {
+    error.details()?.get(PROVIDER_ERROR)?.as_str()
+}
+
+const PROVIDER_ERROR: &str = "provider_error";
+
+fn in_a_random_state(character: char) -> bool {
+    character.is_ascii_alphanumeric() || character == '-' || character == '_'
+}
+
 /// A string query parameter of the callback.
 fn param(request: &Request, key: &str) -> Option<String> {
     request.query().get(key).and_then(Value::as_str).map(str::to_string)
@@ -593,33 +633,36 @@ impl Provider for OAuth2Provider {
             ))
         })?;
 
-        // Pulled before anything is checked, so every outcome — success, a
-        // wrong state, a provider error — consumes it. A callback URL works
-        // once.
-        let pending: Option<Pending> = session.pull(&self.session_key());
+        let key = self.session_key();
+        let nothing_in_progress = || {
+            Error::unauthenticated(format!(
+                "no {} sign-in is in progress for this session — it expired, was already \
+                 completed, or was started in another browser",
+                self.name
+            ))
+        };
+
+        let expected: Pending = session.get(&key).ok_or_else(nothing_in_progress)?;
+        let returned = param(request, "state").unwrap_or_default();
+        if !same(&returned, &expected.state) {
+            return Err(Error::unauthenticated(format!(
+                "the {} callback's state does not match this session's",
+                self.name
+            )));
+        }
+
+        let pending: Pending = session
+            .pull(&key)
+            .filter(|taken: &Pending| same(&taken.state, &expected.state))
+            .ok_or_else(nothing_in_progress)?;
 
         if let Some(error) = param(request, "error") {
             let description = param(request, "error_description").unwrap_or_default();
             return Err(Error::unauthenticated(format!(
                 "{} did not sign you in: {error} {description}",
                 self.name
-            )));
-        }
-
-        let pending = pending.ok_or_else(|| {
-            Error::unauthenticated(format!(
-                "no {} sign-in is in progress for this session — it expired, was already \
-                 completed, or was started in another browser",
-                self.name
             ))
-        })?;
-
-        let returned = param(request, "state").unwrap_or_default();
-        if !same(&returned, &pending.state) {
-            return Err(Error::unauthenticated(format!(
-                "the {} callback's state does not match this session's",
-                self.name
-            )));
+            .with_details(serde_json::json!({ PROVIDER_ERROR: error })));
         }
 
         let code = param(request, "code").ok_or_else(|| {

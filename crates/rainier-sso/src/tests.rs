@@ -228,7 +228,7 @@ async fn a_callback_works_once() {
 }
 
 #[tokio::test]
-async fn a_mismatched_state_is_refused_and_consumes_the_attempt() {
+async fn a_mismatched_state_is_refused_and_the_sign_in_stays_pending() {
     let fake = Arc::new(FakeTransport::new());
     github_answers(&fake);
     let github = providers::github(credentials(), Api::new(fake.clone()));
@@ -239,12 +239,63 @@ async fn a_mismatched_state_is_refused_and_consumes_the_attempt() {
     let err = github.user(&callback(&session, "code=c&state=forged")).await.unwrap_err();
     assert_eq!(err.kind(), ErrorKind::Unauthenticated);
     assert!(err.message().contains("state does not match"), "{}", err.message());
-
-    // The real state no longer works either: a guess burns the attempt.
-    let after =
-        github.user(&callback(&session, &format!("code=c&state={real}"))).await.unwrap_err();
-    assert!(after.message().contains("no github sign-in"), "{}", after.message());
+    assert_eq!(refused_with(&err), None);
+    assert_eq!(state_of(&session, "github"), real);
     fake.assert_nothing_sent();
+
+    let user = github.user(&callback(&session, &format!("code=c&state={real}"))).await.unwrap();
+    assert_eq!(user.id, "583231");
+    assert!(session.value("_sso.github").is_none());
+}
+
+#[tokio::test]
+async fn an_error_without_the_state_is_not_taken_for_the_providers_answer() {
+    let fake = Arc::new(FakeTransport::new());
+    github_answers(&fake);
+    let github = providers::github(credentials(), Api::new(fake.clone()));
+
+    let (session, _) = start(&github).await;
+    let real = state_of(&session, "github");
+
+    let err = github.user(&callback(&session, "error=login_required")).await.unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::Unauthenticated);
+    assert!(err.message().contains("state does not match"), "{}", err.message());
+    assert_eq!(refused_with(&err), None);
+    assert_eq!(state_of(&session, "github"), real);
+    fake.assert_nothing_sent();
+
+    let user = github.user(&callback(&session, &format!("code=c&state={real}"))).await.unwrap();
+    assert_eq!(user.id, "583231");
+}
+
+#[tokio::test]
+async fn an_error_with_a_wrong_state_is_not_taken_for_the_providers_answer() {
+    let fake = Arc::new(FakeTransport::new());
+    github_answers(&fake);
+    let github = providers::github(credentials(), Api::new(fake.clone()));
+
+    let (session, _) = start(&github).await;
+    let real = state_of(&session, "github");
+
+    let err =
+        github.user(&callback(&session, "error=login_required&state=forged")).await.unwrap_err();
+    assert!(err.message().contains("state does not match"), "{}", err.message());
+    assert_eq!(refused_with(&err), None);
+    assert_eq!(state_of(&session, "github"), real);
+    fake.assert_nothing_sent();
+
+    let user = github.user(&callback(&session, &format!("code=c&state={real}"))).await.unwrap();
+    assert_eq!(user.id, "583231");
+}
+
+#[tokio::test]
+async fn an_error_with_no_sign_in_in_progress_is_not_taken_for_the_providers_answer() {
+    let github = providers::github(credentials(), Api::new(Arc::new(FakeTransport::new())));
+    let session = Session::new();
+
+    let err = github.user(&callback(&session, "error=login_required")).await.unwrap_err();
+    assert!(err.message().contains("no github sign-in is in progress"), "{}", err.message());
+    assert_eq!(refused_with(&err), None);
 }
 
 #[tokio::test]
@@ -257,23 +308,23 @@ async fn a_missing_state_is_refused() {
 }
 
 #[tokio::test]
-async fn a_provider_error_is_reported_and_consumes_the_attempt() {
+async fn a_provider_error_with_the_right_state_is_reported_and_consumes_the_attempt() {
     let fake = Arc::new(FakeTransport::new());
     let github = providers::github(credentials(), Api::new(fake.clone()));
     let (session, _) = start(&github).await;
     let state = state_of(&session, "github");
+    let query = format!("error=login_required&error_description=Nobody+is+signed+in&state={state}");
 
-    let err = github
-        .user(&callback(
-            &session,
-            &format!("error=access_denied&error_description=The+user+said+no&state={state}"),
-        ))
-        .await
-        .unwrap_err();
+    let err = github.user(&callback(&session, &query)).await.unwrap_err();
 
     assert_eq!(err.kind(), ErrorKind::Unauthenticated);
-    assert!(err.message().contains("access_denied The user said no"), "{}", err.message());
+    assert!(err.message().contains("login_required Nobody is signed in"), "{}", err.message());
+    assert_eq!(refused_with(&err), Some("login_required"));
     assert!(session.value("_sso.github").is_none());
+
+    let replay = github.user(&callback(&session, &query)).await.unwrap_err();
+    assert!(replay.message().contains("no github sign-in is in progress"), "{}", replay.message());
+    assert_eq!(refused_with(&replay), None);
     fake.assert_nothing_sent();
 }
 
@@ -1553,4 +1604,45 @@ async fn a_state_prefix_marks_the_callback_and_the_whole_state_is_still_checked(
     let (session, url) = start(&desktop).await;
     let state = query_of(&url)["state"].clone();
     desktop.user(&callback(&session, &format!("code=c&state={state}"))).await.unwrap();
+}
+
+fn prefixed(prefix: &str) -> Result<OAuth2Provider> {
+    let config = ProviderConfig {
+        driver: Some("github".into()),
+        client_id: "client-1".into(),
+        client_secret: "shh-secret".into(),
+        redirect: "https://app.test/auth/callback".into(),
+        state_prefix: Some(prefix.into()),
+        ..ProviderConfig::default()
+    };
+    build("desktop", &config, Api::new(Arc::new(FakeTransport::new())))
+}
+
+#[tokio::test]
+async fn a_state_prefix_that_a_random_state_could_begin_with_is_refused() {
+    for prefix in ["d", "app", "desk_", "desk-", "Desk9", "desktop.x"] {
+        let Err(refused) = prefixed(prefix) else {
+            panic!("`{prefix}` was accepted, and another provider's random state can begin with it")
+        };
+        assert_eq!(refused.kind(), ErrorKind::Internal, "{prefix}");
+        assert!(refused.message().contains("state_prefix"), "{}", refused.message());
+        assert!(refused.message().contains(prefix), "{}", refused.message());
+    }
+}
+
+#[tokio::test]
+async fn a_state_prefix_ending_outside_the_random_alphabet_is_accepted() {
+    for prefix in ["", "desktop.", "app:", "d~"] {
+        let provider = prefixed(prefix).unwrap();
+        let (_, url) = start(&provider).await;
+        assert!(query_of(&url)["state"].starts_with(prefix), "{prefix}");
+    }
+}
+
+#[test]
+fn a_provider_built_by_hand_refuses_the_same_prefixes() {
+    let github = || providers::github(credentials(), Api::new(Arc::new(FakeTransport::new())));
+
+    assert!(github().state_prefix("desk").is_err());
+    assert!(github().state_prefix("desk.").is_ok());
 }

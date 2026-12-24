@@ -31,8 +31,11 @@
 //!
 //! - **PKCE on every provider**, `S256` only — the code is useless without a
 //!   verifier that never leaves the server.
-//! - **`state` compared in constant time and consumed** on the first callback,
-//!   success or failure. There is no `stateless()`; see [`provider`].
+//! - **`state` compared in constant time and consumed** by the first callback
+//!   that carries it, whether the provider signed the person in or refused. A
+//!   callback without it is refused and cancels nothing, and a provider's
+//!   `error` is believed only with it: see [`refused_with`]. There is no
+//!   `stateless()`; see [`provider`].
 //! - **ID tokens verified** against the issuer's JWKS — signature, `iss`,
 //!   `aud`, `azp`, `exp`, and the `nonce` this session generated. See
 //!   [`providers::Oidc`].
@@ -71,7 +74,7 @@ pub use accounts::{connect, login_with, LoginOutcome, SocialAccounts};
 pub use api::Api;
 pub use manager::{ProviderConfig, Sso, SsoConfig};
 pub use provider::{
-    ClientAuth, ClientCredentials, Endpoints, OAuth2Provider, ProfileSource, Provider,
+    refused_with, ClientAuth, ClientCredentials, Endpoints, OAuth2Provider, ProfileSource, Provider,
 };
 pub use user::{AccessToken, Profile, SocialUser};
 

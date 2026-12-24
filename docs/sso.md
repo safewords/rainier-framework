@@ -107,7 +107,7 @@ sequenceDiagram
     B->>P: sign in, consent
     P-->>B: 302 /auth/github/callback?code&state
     B->>A: GET /auth/github/callback
-    A->>A: pull pending from session, compare state
+    A->>A: compare state, pull pending from session
     A->>P: POST token (code + verifier)
     P-->>A: access token (+ ID token)
     A->>A: verify ID token: JWKS, iss, aud, exp, nonce
@@ -163,7 +163,7 @@ person who clicks the button.
 | `timeout_seconds` | how long each call to the provider may take; 30 when absent |
 | `tenant` | `microsoft`: a tenant id or domain, or `common` / `organizations` / `consumers` |
 | `base_url` | `github` / `gitlab`: a self-hosted instance |
-| `state_prefix` | what every `state` begins with, to tell one kind of callback from another |
+| `state_prefix` | what every `state` begins with, to tell one kind of callback from another; it must not end in a letter, a digit, `-` or `_` |
 | `basic_auth` | authenticate to the token endpoint with HTTP Basic |
 
 Okta, Auth0, Keycloak, Authentik, Zitadel and any other OpenID Connect provider are all
@@ -341,10 +341,25 @@ error handling runs.
 
 `provider.redirect_with(&request, &[("prompt", "none")])` asks the issuer whether
 the browser is already signed in, without showing anybody a page. When it is not,
-the callback carries `error=login_required`, and `user` answers `401`. Read
-`error` from the request first if that should land the person back where they were
-rather than on an error page, and remember that you asked, or the next page load
-asks again.
+the callback carries `error=login_required`, and `user` answers `401`. Ask
+`rainier_sso::refused_with(&error)` what the provider said if that should land the
+person back where they were rather than on an error page, and remember that you
+asked, or the next page load asks again.
+
+```rust
+match provider.user(&request).await {
+    Ok(user) => sign_in(user),
+    Err(error) if refused_with(&error) == Some("login_required") => carry_on_signed_out(),
+    Err(error) => Err(error),
+}
+```
+
+Do not read `error` from the request yourself. Anybody can send a browser to your
+callback with `?error=login_required`; `refused_with` answers only when the
+callback also carried the `state` this session started with. A callback without
+it is refused as a state mismatch and leaves the sign-in in progress untouched,
+so another site cannot cancel one. The code is also in the error's details, as
+`provider_error`.
 
 ### A desktop app that signs in through the browser
 
@@ -353,6 +368,12 @@ so its callback has to be passed on to the app rather than completed. Declare a
 second entry with the same registration and a `state_prefix`, start the app's
 sign-ins with it, and look at the callback's `state` before calling `user`. The
 prefix is only a label; `user` still checks the whole `state`.
+
+End the prefix with a character a random `state` cannot hold, such as the `.` in
+`desktop.`. The random part is letters, digits, `-` and `_`, so a prefix ending in
+one of those would now and then match another provider's `state`, and that
+sign-in would be handed to the app. Such a prefix is refused when the provider is
+built.
 
 ### Signing out
 
@@ -388,7 +409,7 @@ being wrong), so keep it.
 | | the common default | rainier-sso |
 |---|---|---|
 | PKCE | opt-in, per provider | always, `S256` only |
-| `state` | compared with `!==`, left in the session | constant-time, pulled on first use |
+| `state` | compared with `!==`, left in the session | constant-time, pulled by the first callback that carries it; a provider's `error` is believed only with it |
 | `stateless()` | available | absent — fix the missing session middleware instead |
 | OIDC ID token | mostly not verified | signature, `iss`, `aud`, `azp`, `exp`, `nonce` |
 | Linking by email | your code, usually unguarded | refused unless the provider verified it |
