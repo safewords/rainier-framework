@@ -205,7 +205,7 @@ pub fn build(name: &str, config: &ProviderConfig, api: Api) -> Result<OAuth2Prov
         provider = provider.with_parameter(key, value);
     }
     if let Some(prefix) = &config.state_prefix {
-        provider = provider.state_prefix(prefix);
+        provider = provider.state_prefix(prefix)?;
     }
     if config.basic_auth {
         provider = provider.client_auth(ClientAuth::Basic);

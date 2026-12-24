@@ -163,7 +163,7 @@ person who clicks the button.
 | `timeout_seconds` | how long each call to the provider may take; 30 when absent |
 | `tenant` | `microsoft`: a tenant id or domain, or `common` / `organizations` / `consumers` |
 | `base_url` | `github` / `gitlab`: a self-hosted instance |
-| `state_prefix` | what every `state` begins with, to tell one kind of callback from another |
+| `state_prefix` | what every `state` begins with, to tell one kind of callback from another; it must not end in a letter, a digit, `-` or `_` |
 | `basic_auth` | authenticate to the token endpoint with HTTP Basic |
 
 Okta, Auth0, Keycloak, Authentik, Zitadel and any other OpenID Connect provider are all
@@ -368,6 +368,12 @@ so its callback has to be passed on to the app rather than completed. Declare a
 second entry with the same registration and a `state_prefix`, start the app's
 sign-ins with it, and look at the callback's `state` before calling `user`. The
 prefix is only a label; `user` still checks the whole `state`.
+
+End the prefix with a character a random `state` cannot hold, such as the `.` in
+`desktop.`. The random part is letters, digits, `-` and `_`, so a prefix ending in
+one of those would now and then match another provider's `state`, and that
+sign-in would be handed to the app. Such a prefix is refused when the provider is
+built.
 
 ### Signing out
 

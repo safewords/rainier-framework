@@ -1605,3 +1605,44 @@ async fn a_state_prefix_marks_the_callback_and_the_whole_state_is_still_checked(
     let state = query_of(&url)["state"].clone();
     desktop.user(&callback(&session, &format!("code=c&state={state}"))).await.unwrap();
 }
+
+fn prefixed(prefix: &str) -> Result<OAuth2Provider> {
+    let config = ProviderConfig {
+        driver: Some("github".into()),
+        client_id: "client-1".into(),
+        client_secret: "shh-secret".into(),
+        redirect: "https://app.test/auth/callback".into(),
+        state_prefix: Some(prefix.into()),
+        ..ProviderConfig::default()
+    };
+    build("desktop", &config, Api::new(Arc::new(FakeTransport::new())))
+}
+
+#[tokio::test]
+async fn a_state_prefix_that_a_random_state_could_begin_with_is_refused() {
+    for prefix in ["d", "app", "desk_", "desk-", "Desk9", "desktop.x"] {
+        let Err(refused) = prefixed(prefix) else {
+            panic!("`{prefix}` was accepted, and another provider's random state can begin with it")
+        };
+        assert_eq!(refused.kind(), ErrorKind::Internal, "{prefix}");
+        assert!(refused.message().contains("state_prefix"), "{}", refused.message());
+        assert!(refused.message().contains(prefix), "{}", refused.message());
+    }
+}
+
+#[tokio::test]
+async fn a_state_prefix_ending_outside_the_random_alphabet_is_accepted() {
+    for prefix in ["", "desktop.", "app:", "d~"] {
+        let provider = prefixed(prefix).unwrap();
+        let (_, url) = start(&provider).await;
+        assert!(query_of(&url)["state"].starts_with(prefix), "{prefix}");
+    }
+}
+
+#[test]
+fn a_provider_built_by_hand_refuses_the_same_prefixes() {
+    let github = || providers::github(credentials(), Api::new(Arc::new(FakeTransport::new())));
+
+    assert!(github().state_prefix("desk").is_err());
+    assert!(github().state_prefix("desk.").is_ok());
+}

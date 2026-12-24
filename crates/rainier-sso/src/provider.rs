@@ -349,10 +349,26 @@ impl OAuth2Provider {
     ///
     /// The prefix is public and proves nothing. The random part after it is as
     /// long as without one, and [`user`](Provider::user) checks the whole.
-    #[must_use]
-    pub fn state_prefix(mut self, prefix: impl Into<String>) -> Self {
-        self.state_prefix = prefix.into();
-        self
+    ///
+    /// # Errors
+    ///
+    /// When the prefix ends in a letter, a digit, `-` or `_`. The random part
+    /// is made of those, so another provider's `state` could begin with such
+    /// a prefix by chance and be taken for this one's. End it with anything
+    /// else: `desktop.`, `app:`.
+    pub fn state_prefix(mut self, prefix: impl Into<String>) -> Result<Self> {
+        let prefix = prefix.into();
+        if prefix.ends_with(in_a_random_state) {
+            return Err(Error::internal(format!(
+                "the `{}` sign-in provider's state_prefix `{prefix}` ends in a character a \
+                 random state is made of, so another provider's state could begin with it by \
+                 chance; end it with one that is not a letter, a digit, `-` or `_`, such as \
+                 `{prefix}.`",
+                self.name
+            )));
+        }
+        self.state_prefix = prefix;
+        Ok(self)
     }
 
     /// The registration this provider was built with.
@@ -562,6 +578,10 @@ pub fn refused_with(error: &Error) -> Option<&str> {
 }
 
 const PROVIDER_ERROR: &str = "provider_error";
+
+fn in_a_random_state(character: char) -> bool {
+    character.is_ascii_alphanumeric() || character == '-' || character == '_'
+}
 
 /// A string query parameter of the callback.
 fn param(request: &Request, key: &str) -> Option<String> {
