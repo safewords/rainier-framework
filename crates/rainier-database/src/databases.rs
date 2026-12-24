@@ -320,7 +320,7 @@
 use std::collections::BTreeMap;
 
 use rainier_orm::Dialect;
-use rainier_support::{setting_enum, Error, Result};
+use rainier_support::{setting_enum, without_credentials, Error, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::connection::Database;
@@ -2600,51 +2600,6 @@ fn is_in_memory(dsn: &str) -> bool {
     dsn.contains(":memory:") || dsn.contains("mode=memory")
 }
 
-/// A URL with its userinfo and query string removed.
-///
-/// Anything that does not parse as `scheme://…` is redacted **whole**. That is
-/// the safe direction to be wrong in: a host nobody can read is an
-/// inconvenience, and a password in a log is an incident. A redactor that gives
-/// up and prints the string intact discloses the exact thing it exists to hide,
-/// because a DSN carries its password inline.
-///
-/// The one exception is a `sqlite:` DSN with no authority — `sqlite::memory:`,
-/// `sqlite:app.db`. SQLite authenticates nobody, so there is no credential to
-/// disclose, and the general rule would redact the single most common DSN in
-/// the framework into `<redacted>` — making a boot dump say nothing about the
-/// one connection it could safely describe in full.
-fn without_credentials(url: &str) -> String {
-    if let Some(rest) = url.strip_prefix("sqlite:") {
-        if !rest.starts_with("//") {
-            return url.to_string();
-        }
-    }
-
-    let Some((scheme, rest)) = url.split_once("://") else {
-        return "<redacted>".to_string();
-    };
-
-    // Split the authority off first, so an `@` or a `?` further along the path
-    // cannot be mistaken for the end of a userinfo.
-    let (authority, path) = match rest.find('/') {
-        Some(at) => rest.split_at(at),
-        None => (rest, ""),
-    };
-
-    let host = match authority.rsplit_once('@') {
-        Some((_userinfo, host)) => host,
-        None => authority,
-    };
-
-    // A password can also arrive as `?password=…`, so the query goes too.
-    let path = match path.split_once('?') {
-        Some((path, _query)) => path,
-        None => path,
-    };
-
-    format!("{scheme}://{host}{path}")
-}
-
 /// Percent-encode everything a URL's userinfo or path segment cannot carry
 /// literally.
 ///
@@ -4084,6 +4039,16 @@ mod tests {
     }
 
     #[test]
+    fn a_password_with_unencoded_url_syntax_in_it_is_never_shown() {
+        for password in ["sword/fish", "sword@fish", "sword?a@fish", "sword#a@fish", "3306/fish"] {
+            let url = format!("mysql://reader:{password}@db.example.test:3306/app");
+            let shown = format!("{:?}", DatabaseConfig::from_url(&url).unwrap());
+            assert!(!shown.contains("sword") && !shown.contains("fish"), "{password}: {shown}");
+            assert!(!shown.contains("reader"), "{password}: {shown}");
+        }
+    }
+
+    #[test]
     fn a_url_that_does_not_parse_is_redacted_whole() {
         // The safe direction to be wrong in: a host nobody can read is an
         // inconvenience, a password in a log is an incident.
@@ -4096,10 +4061,9 @@ mod tests {
             "mysql://db.example.com:3306/app"
         );
 
-        // An `@` in the path is not a userinfo.
         assert_eq!(
             without_credentials("postgres://db.example.com:5432/user@host"),
-            "postgres://db.example.com:5432/user@host"
+            "postgres://<redacted>"
         );
 
         // SQLite authenticates nobody, so the one DSN shape the general rule
@@ -4109,6 +4073,10 @@ mod tests {
         assert_eq!(
             without_credentials("sqlite://storage/app.sqlite?mode=rwc"),
             "sqlite://storage/app.sqlite"
+        );
+        assert_eq!(
+            without_credentials("sqlite:///home/me@work/app.sqlite"),
+            "sqlite:///home/me@work/app.sqlite"
         );
     }
 

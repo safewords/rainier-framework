@@ -11,6 +11,7 @@ use serde::Serialize;
 use crate::fake::FakeTransport;
 use crate::response::HttpResponse;
 use crate::retry::{is_retryable, Backoff};
+use crate::telemetry::Target;
 use crate::transport::{OutboundRequest, RawResponse, Transport};
 
 /// The transport every `Http::` call uses, unless one is passed explicitly.
@@ -484,7 +485,7 @@ impl PendingRequest {
 
                     if attempt < self.attempts && is_retryable(Some(response.status())) {
                         tracing::debug!(
-                            url = %self.url,
+                            url = %self.shown_url(),
                             status = response.status(),
                             attempt,
                             "retrying an outbound request"
@@ -499,7 +500,7 @@ impl PendingRequest {
                 }
                 Err(e) => {
                     if attempt < self.attempts && is_retryable(None) {
-                        tracing::debug!(url = %self.url, attempt, error = %e.message(), "retrying");
+                        tracing::debug!(url = %self.shown_url(), attempt, error = %e.message(), "retrying");
                         last = Some(e);
                         continue;
                     }
@@ -510,13 +511,17 @@ impl PendingRequest {
 
         Err(last.unwrap_or_else(|| Error::internal("the request was never attempted")))
     }
+
+    fn shown_url(&self) -> String {
+        Target::parse(&self.url).redacted
+    }
 }
 
 impl std::fmt::Debug for PendingRequest {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PendingRequest")
             .field("method", &self.method)
-            .field("url", &self.url)
+            .field("url", &self.shown_url())
             .field("attempts", &self.attempts)
             .finish()
     }

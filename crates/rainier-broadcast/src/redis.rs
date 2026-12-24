@@ -16,7 +16,7 @@
 use std::sync::Arc;
 
 use rainier_drivers::redis::{RedisClient, RedisConnector};
-use rainier_support::{BoxFuture, Error, Result};
+use rainier_support::{without_credentials, BoxFuture, Error, Result};
 use serde_json::Value;
 
 use crate::broadcaster::Broadcaster;
@@ -160,10 +160,19 @@ impl Broadcaster for RedisBroadcaster {
 /// A message published while a relay is reconnecting is gone. That is right
 /// for pushing to a browser and wrong for anything that must not be missed —
 /// that wants [a job](https://rainierframework.io/docs/queues).
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct RedisRelay {
     url: String,
     prefix: String,
+}
+
+impl std::fmt::Debug for RedisRelay {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RedisRelay")
+            .field("url", &without_credentials(&self.url))
+            .field("prefix", &self.prefix)
+            .finish()
+    }
 }
 
 impl RedisRelay {
@@ -243,6 +252,15 @@ mod tests {
         assert_eq!(relay.channel_of("app_private-orders.7"), Some("private-orders.7"));
         assert_eq!(relay.channel_of("other_news"), None);
         assert_eq!(RedisRelay::new("redis://a").pattern(), "*");
+    }
+
+    #[test]
+    fn debug_never_prints_the_password() {
+        let shown = format!("{:?}", RedisRelay::new("redis://reader:sword/fish@cache.test:6379"));
+        assert!(!shown.contains("sword") && !shown.contains("fish"), "{shown}");
+        let shown = format!("{:?}", RedisRelay::new("redis://reader:swordfish@cache.test:6379"));
+        assert!(!shown.contains("swordfish"), "{shown}");
+        assert!(shown.contains("cache.test:6379"), "{shown}");
     }
 
     #[test]

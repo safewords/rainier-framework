@@ -176,7 +176,7 @@ use std::time::Duration;
 use rainier_cache::{Cache, LockManager};
 use rainier_container::Container;
 use rainier_database::Database;
-use rainier_support::{Error, Result};
+use rainier_support::{without_credentials, Error, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::database::DatabaseQueue;
@@ -1620,37 +1620,6 @@ impl std::fmt::Debug for RedisConnection {
 /// direction for a timeout to be wrong in.
 fn millis(duration: Duration) -> u64 {
     duration.as_millis().min(u64::MAX as u128) as u64
-}
-
-/// A URL with its userinfo and query string removed.
-///
-/// Anything that does not parse as `scheme://…` is redacted whole. That is the
-/// safe direction to be wrong in: a host nobody can read is an inconvenience,
-/// and a password in a log is an incident.
-fn without_credentials(url: &str) -> String {
-    let Some((scheme, rest)) = url.split_once("://") else {
-        return "<redacted>".to_string();
-    };
-
-    // Split the authority off first, so an `@` or a `?` further along the path
-    // cannot be mistaken for the end of a userinfo.
-    let (authority, path) = match rest.find('/') {
-        Some(at) => rest.split_at(at),
-        None => (rest, ""),
-    };
-
-    let host = match authority.rsplit_once('@') {
-        Some((_userinfo, host)) => host,
-        None => authority,
-    };
-
-    // A password can also arrive as `?password=…`, so the query goes too.
-    let path = match path.split_once('?') {
-        Some((path, _query)) => path,
-        None => path,
-    };
-
-    format!("{scheme}://{host}{path}")
 }
 
 /// Jobs on an Amazon SQS queue.
@@ -3816,6 +3785,16 @@ mod tests {
     }
 
     #[test]
+    fn a_password_with_unencoded_url_syntax_in_it_is_never_shown() {
+        for password in ["sword/fish", "sword@fish", "sword?a@fish", "sword#a@fish", "6379/fish"] {
+            let url = format!("redis://reader:{password}@cache.example.test:6379/0");
+            let shown = format!("{:?}", RedisConnection::new(url));
+            assert!(!shown.contains("sword") && !shown.contains("fish"), "{password}: {shown}");
+            assert!(!shown.contains("reader"), "{password}: {shown}");
+        }
+    }
+
+    #[test]
     fn a_url_that_does_not_parse_is_redacted_whole() {
         // The safe direction to be wrong in: a host nobody can read is an
         // inconvenience, a password in a log is an incident.
@@ -3827,10 +3806,9 @@ mod tests {
             "redis://cache.internal:6379/0"
         );
 
-        // An `@` in the path is not a userinfo.
         assert_eq!(
             without_credentials("redis://cache.internal:6379/user@host"),
-            "redis://cache.internal:6379/user@host"
+            "redis://<redacted>"
         );
     }
 

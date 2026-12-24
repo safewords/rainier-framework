@@ -127,7 +127,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rainier_support::{Error, Result};
+use rainier_support::{without_credentials, Error, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::cache::Cache;
@@ -1000,11 +1000,26 @@ impl ConnectionSettings {
 /// text protocol has no request ids, so replies are matched to requests by order
 /// and one connection serves one command at a time. Concurrency therefore needs
 /// more connections, which is exactly what is not true next door.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct MemcachedStore {
     url: String,
     prefix: Option<String>,
     pool_size: Option<usize>,
+}
+
+impl std::fmt::Debug for MemcachedStore {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let shown = if self.url.contains("://") {
+            without_credentials(&self.url)
+        } else {
+            without_credentials(&format!("tcp://{}", self.url)).replacen("tcp://", "", 1)
+        };
+        f.debug_struct("MemcachedStore")
+            .field("url", &shown)
+            .field("prefix", &self.prefix)
+            .field("pool_size", &self.pool_size)
+            .finish()
+    }
 }
 
 impl MemcachedStore {
@@ -1705,38 +1720,6 @@ fn millis(duration: Duration) -> u64 {
     duration.as_millis().min(u64::MAX as u128) as u64
 }
 
-/// A URL with its userinfo and query string removed.
-///
-/// Anything that does not parse as `scheme://…` is redacted **whole**. That is
-/// the safe direction to be wrong in: a host nobody can read is an
-/// inconvenience, and a password in a log is an incident — and a Redis DSN
-/// carries its password inline.
-fn without_credentials(url: &str) -> String {
-    let Some((scheme, rest)) = url.split_once("://") else {
-        return "<redacted>".to_string();
-    };
-
-    // Split the authority off first, so an `@` or a `?` further along the path
-    // cannot be mistaken for the end of a userinfo.
-    let (authority, path) = match rest.find('/') {
-        Some(at) => rest.split_at(at),
-        None => (rest, ""),
-    };
-
-    let host = match authority.rsplit_once('@') {
-        Some((_userinfo, host)) => host,
-        None => authority,
-    };
-
-    // A password can also arrive as `?password=…`, so the query goes too.
-    let path = match path.split_once('?') {
-        Some((path, _query)) => path,
-        None => path,
-    };
-
-    format!("{scheme}://{host}{path}")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1853,6 +1836,23 @@ mod tests {
             // And it names what to reach for instead, so the fix is one edit.
             assert!(err.contains("response_timeout_ms"), "{err}");
             assert!(err.contains("reconnect"), "{err}");
+        }
+    }
+
+    #[test]
+    fn memcached_shows_its_address_and_never_its_password() {
+        for url in [
+            "tcp://reader:swordfish@cache.test:11211",
+            "tcp://reader:sword/fish@cache.test:11211",
+            "reader:swordfish@cache.test:11211",
+            "cache.test:11211,password=swordfish",
+        ] {
+            let shown = format!("{:?}", MemcachedStore::new(url));
+            assert!(!shown.contains("sword") && !shown.contains("fish"), "{shown}");
+        }
+        for url in ["127.0.0.1:11211", "tcp://cache.test:11211"] {
+            let shown = format!("{:?}", MemcachedStore::new(url));
+            assert!(shown.contains(&format!("\"{url}\"")), "{shown}");
         }
     }
 
@@ -2100,6 +2100,16 @@ mod tests {
         // Still enough to tell two stores apart in a log.
         assert!(rendered.contains("cache.internal:6379"), "{rendered}");
         assert!(rendered.contains("10.0.0.1:6379"), "{rendered}");
+    }
+
+    #[test]
+    fn a_password_with_unencoded_url_syntax_in_it_is_never_shown() {
+        for password in ["sword/fish", "sword@fish", "sword?a@fish", "sword#a@fish", "6379/fish"] {
+            let url = format!("redis://reader:{password}@cache.example.test:6379/0");
+            let shown = format!("{:?}", RedisStore::new(url));
+            assert!(!shown.contains("sword") && !shown.contains("fish"), "{password}: {shown}");
+            assert!(!shown.contains("reader"), "{password}: {shown}");
+        }
     }
 
     #[test]
