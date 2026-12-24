@@ -38,6 +38,7 @@ use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
 use chrono::Utc;
 use rainier_http::{IntoResponse, Redirect, Request, Response};
+use rainier_http_client::transport::RawResponse;
 use rainier_session::SessionRequestExt;
 use rainier_support::{Error, Result};
 use serde::{Deserialize, Serialize};
@@ -65,6 +66,44 @@ pub trait Provider: Send + Sync + 'static {
     /// and the callback could not check it.
     async fn redirect(&self, request: &Request) -> Result<Response>;
 
+    /// [`redirect`](Self::redirect), with `parameters` on this one authorize
+    /// URL — `[("prompt", "none")]` to ask whether the browser is already
+    /// signed in without showing anybody a page. One replaces a configured
+    /// parameter of the same name; the flow's own cannot be set.
+    ///
+    /// # Errors
+    ///
+    /// As [`redirect`](Self::redirect), and for a provider that takes none.
+    async fn redirect_with(
+        &self,
+        request: &Request,
+        parameters: &[(&str, &str)],
+    ) -> Result<Response> {
+        if parameters.is_empty() {
+            return self.redirect(request).await;
+        }
+        Err(Error::internal(format!(
+            "the {} sign-in provider takes no per-request parameters",
+            self.name()
+        )))
+    }
+
+    /// Where to send the browser so that the provider's own session ends too,
+    /// returning to `return_to` — OpenID Connect RP-initiated logout. `None`
+    /// when the provider publishes no such page.
+    ///
+    /// `return_to` must be registered with the provider. `session_hint` says
+    /// which sign-in to end, for a browser holding several: the
+    /// [`sid`](AccessToken::sid) it came with, sent as `logout_hint`.
+    async fn logout_url(
+        &self,
+        return_to: &str,
+        session_hint: Option<&str>,
+    ) -> Result<Option<String>> {
+        let _ = (return_to, session_hint);
+        Ok(None)
+    }
+
     /// Finish a sign-in from the callback request.
     ///
     /// # Errors
@@ -83,6 +122,13 @@ pub trait Provider: Send + Sync + 'static {
     async fn user_from_token(&self, token: AccessToken) -> Result<SocialUser>;
 
     /// Trade a refresh token for a new access token.
+    ///
+    /// # Errors
+    ///
+    /// `401` when the provider refused the token, so the person has to sign in
+    /// again. `503` when it did not judge it — it is down, something else
+    /// answered, or it refused this app's own credentials — and the token may
+    /// still be good.
     async fn refresh(&self, refresh_token: &str) -> Result<AccessToken>;
 }
 
@@ -111,6 +157,12 @@ pub trait ProfileSource: Send + Sync + 'static {
     /// Whether the authorize request carries a `nonce` the ID token must echo.
     fn uses_nonce(&self) -> bool {
         false
+    }
+
+    /// The page that ends the provider's own session, if it has one.
+    async fn end_session(&self, api: &Api) -> Result<Option<String>> {
+        let _ = api;
+        Ok(None)
     }
 
     /// The person behind `token`.
@@ -172,6 +224,18 @@ pub enum ClientAuth {
     Basic,
 }
 
+/// The authorize parameters the flow writes itself.
+const FLOW_PARAMETERS: &[&str] = &[
+    "client_id",
+    "redirect_uri",
+    "response_type",
+    "scope",
+    "state",
+    "code_challenge",
+    "code_challenge_method",
+    "nonce",
+];
+
 /// What [`redirect`](Provider::redirect) leaves in the session for the
 /// callback.
 #[derive(Debug, Serialize, Deserialize)]
@@ -192,6 +256,7 @@ pub struct OAuth2Provider {
     scope_separator: String,
     parameters: Vec<(String, String)>,
     client_auth: ClientAuth,
+    state_prefix: String,
     source: Arc<dyn ProfileSource>,
     api: Api,
 }
@@ -211,6 +276,7 @@ impl OAuth2Provider {
             scope_separator: " ".into(),
             parameters: Vec::new(),
             client_auth: ClientAuth::Post,
+            state_prefix: String::new(),
             source: Arc::new(source),
             api,
         }
@@ -256,7 +322,7 @@ impl OAuth2Provider {
     /// `hd=example.com`, `access_type=offline`.
     ///
     /// The flow's own parameters (`state`, `code_challenge`, `nonce`, …)
-    /// cannot be overridden this way; they are written after these.
+    /// cannot be set this way; one that names them is left out.
     #[must_use]
     pub fn with_parameter(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
         self.parameters.push((key.into(), value.into()));
@@ -267,6 +333,18 @@ impl OAuth2Provider {
     #[must_use]
     pub fn client_auth(mut self, auth: ClientAuth) -> Self {
         self.client_auth = auth;
+        self
+    }
+
+    /// Begin every `state` with `prefix`, so a callback can be told apart
+    /// before its session is looked at — a desktop app's sign-in that came back
+    /// in the browser, and has to be handed to the app.
+    ///
+    /// The prefix is public and proves nothing. The random part after it is as
+    /// long as without one, and [`user`](Provider::user) checks the whole.
+    #[must_use]
+    pub fn state_prefix(mut self, prefix: impl Into<String>) -> Self {
+        self.state_prefix = prefix.into();
         self
     }
 
@@ -288,6 +366,16 @@ impl OAuth2Provider {
     /// browser is sent to. [`redirect`](Provider::redirect) is this and a
     /// `302`; call it directly to hand the URL to a front end instead.
     pub async fn authorization_url(&self, request: &Request) -> Result<String> {
+        self.authorization_url_with(request, &[]).await
+    }
+
+    /// [`authorization_url`](Self::authorization_url), with `parameters` on
+    /// this one URL. See [`redirect_with`](Provider::redirect_with).
+    pub async fn authorization_url_with(
+        &self,
+        request: &Request,
+        parameters: &[(&str, &str)],
+    ) -> Result<String> {
         let session = request.session().ok_or_else(|| {
             Error::internal(format!(
                 "signing in with {} needs the session middleware on this route: the state \
@@ -298,14 +386,21 @@ impl OAuth2Provider {
 
         let endpoints = self.source.endpoints(&self.api).await?;
         let pending = Pending {
-            state: random_token(),
+            state: format!("{}{}", self.state_prefix, random_token()),
             verifier: random_token(),
             nonce: self.source.uses_nonce().then(random_token),
         };
 
         let mut query = form_urlencoded::Serializer::new(String::new());
-        for (key, value) in &self.parameters {
-            query.append_pair(key, value);
+        let configured = self
+            .parameters
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.as_str()))
+            .filter(|(key, _)| !parameters.iter().any(|(replaced, _)| replaced == key));
+        for (key, value) in configured.chain(parameters.iter().copied()) {
+            if !FLOW_PARAMETERS.contains(&key) {
+                query.append_pair(key, value);
+            }
         }
         query
             .append_pair("client_id", &self.credentials.client_id)
@@ -351,8 +446,16 @@ impl OAuth2Provider {
 
         let pairs: Vec<(&str, &str)> = form.iter().map(|(k, v)| (*k, v.as_str())).collect();
         let response = self.api.post_form(&endpoints.token, &pairs, &headers).await?;
-        let body = crate::api::json_of(&self.name, &endpoints.token, response)?;
-        self.read_token(&body)
+        let judged = is_a_judgement_on_the_grant(&response);
+        crate::api::json_of(&self.name, &endpoints.token, response)
+            .and_then(|body| self.read_token(&body))
+            .map_err(|error| {
+                if judged {
+                    error
+                } else {
+                    Error::service_unavailable(error.message().to_string())
+                }
+            })
     }
 
     /// A token response, or the error it carries — GitHub answers a bad code
@@ -398,6 +501,7 @@ impl OAuth2Provider {
                 .and_then(|life| Utc::now().checked_add_signed(life)),
             scopes,
             id_token: text(body, "id_token"),
+            sid: text(body, "sid"),
         })
     }
 }
@@ -413,6 +517,32 @@ impl std::fmt::Debug for OAuth2Provider {
     }
 }
 
+/// The token endpoint's errors that are about this app's registration — a
+/// rotated secret, a grant it was never given — and not about the person.
+const REGISTRATION_ERRORS: &[&str] = &[
+    "invalid_client",
+    "unauthorized_client",
+    "unsupported_grant_type",
+    "incorrect_client_credentials",
+];
+
+/// Whether the token endpoint judged the grant. It did not when something in
+/// front of it answered — a proxy's `404` or a maintenance page — or when it
+/// refused the app before looking. Only a judgement means the code or the
+/// refresh token is no good.
+fn is_a_judgement_on_the_grant(response: &RawResponse) -> bool {
+    let error = crate::api::parse_body(&response.body).and_then(|body| text(&body, "error"));
+    if error.as_deref().is_some_and(|error| REGISTRATION_ERRORS.contains(&error)) {
+        return false;
+    }
+    let is_a_page = response.body.trim_ascii_start().starts_with(b"<");
+    match response.status {
+        200..=299 | 403 => error.is_some(),
+        400 | 401 => !is_a_page,
+        _ => false,
+    }
+}
+
 /// A string query parameter of the callback.
 fn param(request: &Request, key: &str) -> Option<String> {
     request.query().get(key).and_then(Value::as_str).map(str::to_string)
@@ -425,7 +555,34 @@ impl Provider for OAuth2Provider {
     }
 
     async fn redirect(&self, request: &Request) -> Result<Response> {
-        Ok(Redirect::to(self.authorization_url(request).await?).into_response())
+        self.redirect_with(request, &[]).await
+    }
+
+    async fn redirect_with(
+        &self,
+        request: &Request,
+        parameters: &[(&str, &str)],
+    ) -> Result<Response> {
+        Ok(Redirect::to(self.authorization_url_with(request, parameters).await?).into_response())
+    }
+
+    async fn logout_url(
+        &self,
+        return_to: &str,
+        session_hint: Option<&str>,
+    ) -> Result<Option<String>> {
+        let Some(page) = self.source.end_session(&self.api).await? else { return Ok(None) };
+
+        let mut query = form_urlencoded::Serializer::new(String::new());
+        query
+            .append_pair("client_id", &self.credentials.client_id)
+            .append_pair("post_logout_redirect_uri", return_to);
+        if let Some(hint) = session_hint {
+            query.append_pair("logout_hint", hint);
+        }
+
+        let joiner = if page.contains('?') { '&' } else { '?' };
+        Ok(Some(format!("{page}{joiner}{}", query.finish())))
     }
 
     async fn user(&self, request: &Request) -> Result<SocialUser> {
@@ -469,7 +626,7 @@ impl Provider for OAuth2Provider {
             Error::bad_request(format!("the {} callback carried no code", self.name))
         })?;
 
-        let token = self
+        let mut token = self
             .grant(&mut vec![
                 ("grant_type", "authorization_code".into()),
                 ("code", code),
@@ -479,6 +636,9 @@ impl Provider for OAuth2Provider {
             .await?;
 
         let profile = self.source.profile(&self.api, &token, pending.nonce.as_deref()).await?;
+        if token.id_token.is_some() {
+            token.sid = text(&profile.raw, "sid").or(token.sid);
+        }
         Ok(profile.into_user(&self.name, token))
     }
 
@@ -486,7 +646,7 @@ impl Provider for OAuth2Provider {
         // Any ID token on a token handed in from outside is not one this
         // server asked for — no nonce of ours is in it — so it is set aside
         // rather than half-trusted.
-        let token = AccessToken { id_token: None, ..token };
+        let token = AccessToken { id_token: None, sid: None, ..token };
         let profile = self.source.profile(&self.api, &token, None).await?;
         Ok(profile.into_user(&self.name, token))
     }
