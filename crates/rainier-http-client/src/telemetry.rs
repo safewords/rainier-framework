@@ -195,8 +195,8 @@ impl Target {
     /// without risking a password, becomes an empty host rather than a failed
     /// request — the span is not worth the call.
     pub(crate) fn parse(url: &str) -> Self {
-        let scheme = url.split_once("://").map_or("", |(scheme, _)| scheme);
-        let redacted = redact(url);
+        let redacted = without_credentials(url);
+        let scheme = redacted.split_once("://").map_or("", |(scheme, _)| scheme);
         let authority = match redacted.split_once("://") {
             Some((_, "<redacted>")) | None => "",
             Some((_, rest)) => rest.split('/').next().unwrap_or_default(),
@@ -212,20 +212,6 @@ impl Target {
         };
 
         Self { scheme: scheme.to_ascii_lowercase(), host: host.to_string(), port, redacted }
-    }
-}
-
-fn redact(url: &str) -> String {
-    let shown = url.split(['?', '#']).next().unwrap_or_default();
-    let is_plain_domain = shown
-        .split_once("://")
-        .and_then(|(_, rest)| rest.split_once('/'))
-        .is_some_and(|(host, _)| host.contains('.') && !host.contains([':', '@']));
-
-    if is_plain_domain {
-        shown.to_string()
-    } else {
-        without_credentials(url)
     }
 }
 
@@ -257,25 +243,44 @@ mod tests {
 
     #[test]
     fn a_password_with_unencoded_url_syntax_in_it_is_never_shown() {
-        for credentials in [
+        let leaked: Vec<String> = [
             "reader:sword/fish",
             "reader:sword@fish",
             "reader:sword?a@fish",
             "reader:sword#a@fish",
             "reader:443/swordfish",
             "sword/fish",
-        ] {
-            let shown = format!("{:?}", Target::parse(&format!("https://{credentials}@h.test/a")));
-            assert!(!shown.contains("sword") && !shown.contains("fish"), "{credentials}: {shown}");
-            assert!(!shown.contains("reader"), "{credentials}: {shown}");
-        }
+            "corp.example/reader:sword@fish",
+            "corp.example/reader:swordfish",
+            "sword.example/fish",
+            "sword.example/",
+            "sword.example/fish?a",
+            "sword.example/@fish",
+        ]
+        .iter()
+        .map(|credentials| {
+            format!("{:?}", Target::parse(&format!("https://{credentials}@h.test/a")))
+        })
+        .filter(|shown| ["sword", "fish", "reader", "corp"].iter().any(|part| shown.contains(part)))
+        .collect();
+
+        assert!(leaked.is_empty(), "{leaked:#?}");
     }
 
     #[test]
-    fn an_at_sign_in_the_path_of_an_ordinary_address_is_shown() {
+    fn an_at_sign_in_the_path_hides_the_address_because_it_may_end_a_password() {
         let target = Target::parse("https://registry.example.com/@scope/name?token=t@x");
-        assert_eq!(target.host, "registry.example.com");
-        assert_eq!(target.redacted, "https://registry.example.com/@scope/name");
+        assert_eq!(target.host, "");
+        assert_eq!(target.scheme, "https");
+        assert_eq!(target.redacted, "https://<redacted>");
+    }
+
+    #[test]
+    fn text_that_is_not_an_address_leaves_nothing_in_the_scheme() {
+        let target = Target::parse("Server=db;Uid=app;Pwd=sword://fish");
+        assert_eq!(target.scheme, "");
+        assert_eq!(target.host, "");
+        assert_eq!(target.redacted, "<redacted>");
     }
 
     #[tokio::test]
