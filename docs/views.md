@@ -104,7 +104,16 @@ A condition is one of:
 | `@if(!path)` | absent or falsy |
 | `@if(path == literal)` | and `!=`, `>`, `>=`, `<`, `<=` |
 
-A literal is a quoted string, a number, `true`, `false`, or `null`.
+A literal is a quoted string, a number, `true`, `false`, or `null`. An unquoted
+word is a string too, but text with a space in it needs quotes.
+
+Anything else is an error when the template is first rendered, not a condition
+that is quietly false. That includes `&&`, `||`, `and`, `or` and function
+calls: [work those out in the controller](#what-it-deliberately-cannot-do) and
+test the result.
+
+A path in a condition is letters, digits, `_` and `-`, with dots between its
+parts. A quoted string cannot hold its own quote mark, so write `"it's"`.
 
 ### Loops
 

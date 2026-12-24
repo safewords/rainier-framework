@@ -435,50 +435,63 @@ fn unquote(value: String) -> String {
         .to_string()
 }
 
+const COMPARISONS: [(&str, CompareOp); 6] = [
+    ("==", CompareOp::Eq),
+    ("!=", CompareOp::Ne),
+    (">=", CompareOp::Gte),
+    ("<=", CompareOp::Lte),
+    (">", CompareOp::Gt),
+    ("<", CompareOp::Lt),
+];
+
 /// Parse an `@if` condition.
 fn parse_condition(source: String) -> Result<Condition> {
     let source = source.trim();
-
-    for (token, op) in [
-        ("==", CompareOp::Eq),
-        ("!=", CompareOp::Ne),
-        (">=", CompareOp::Gte),
-        ("<=", CompareOp::Lte),
-        (">", CompareOp::Gt),
-        ("<", CompareOp::Lt),
-    ] {
-        if let Some((left, right)) = source.split_once(token) {
-            return Ok(Condition::Compare {
-                left: Expr::parse(left),
-                op,
-                right: parse_literal(right.trim()),
-            });
-        }
-    }
-
-    match source.strip_prefix('!') {
-        Some(rest) => Ok(Condition::Falsy(Expr::parse(rest))),
-        None => Ok(Condition::Truthy(Expr::parse(source))),
-    }
+    read_condition(source).ok_or_else(|| {
+        Error::internal(format!(
+            "the condition `{source}` cannot be read: use `path`, `!path` or `path == literal` \
+             (also `!=`, `>`, `>=`, `<`, `<=`), and work anything else out before rendering"
+        ))
+    })
 }
 
-fn parse_literal(source: &str) -> Literal {
-    if let Some(text) = source
-        .strip_prefix('\'')
-        .and_then(|v| v.strip_suffix('\''))
-        .or_else(|| source.strip_prefix('"').and_then(|v| v.strip_suffix('"')))
-    {
-        return Literal::Text(text.to_string());
+fn read_condition(source: &str) -> Option<Condition> {
+    if let Some(negated) = source.strip_prefix('!') {
+        return read_path(negated).map(Condition::Falsy);
+    }
+    let Some(operator_at) = source.find(['=', '!', '<', '>']) else {
+        return read_path(source).map(Condition::Truthy);
+    };
+    let (left, comparison) = source.split_at(operator_at);
+    let (op, right) = COMPARISONS
+        .iter()
+        .find_map(|(token, op)| comparison.strip_prefix(token).map(|right| (*op, right)))?;
+    Some(Condition::Compare { left: read_path(left)?, op, right: read_literal(right.trim())? })
+}
+
+fn read_path(source: &str) -> Option<Expr> {
+    let expr = Expr::parse(source);
+    expr.path.iter().all(|segment| is_name(segment)).then_some(expr)
+}
+
+fn is_name(segment: &str) -> bool {
+    !segment.is_empty() && segment.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-')
+}
+
+fn read_literal(source: &str) -> Option<Literal> {
+    if let Some(quote) = source.chars().next().filter(|c| matches!(c, '\'' | '"')) {
+        let text = source.strip_prefix(quote)?.strip_suffix(quote)?;
+        return (!text.contains(quote)).then(|| Literal::Text(text.to_string()));
     }
     match source {
-        "true" => Literal::Bool(true),
-        "false" => Literal::Bool(false),
-        "null" | "nil" => Literal::Null,
+        "true" => Some(Literal::Bool(true)),
+        "false" => Some(Literal::Bool(false)),
+        "null" | "nil" => Some(Literal::Null),
         other => match other.parse::<f64>() {
-            Ok(number) => Literal::Number(number),
+            Ok(number) => Some(Literal::Number(number)),
             // An unquoted, non-numeric word reads as a string, which is what
             // someone writing `@if(status == active)` meant.
-            Err(_) => Literal::Text(other.to_string()),
+            Err(_) => read_path(other).map(|_| Literal::Text(other.to_string())),
         },
     }
 }
@@ -601,13 +614,71 @@ mod tests {
     }
 
     #[test]
+    fn a_condition_the_engine_cannot_read_is_reported() {
+        for source in [
+            "",
+            "!",
+            "!!admin",
+            "a && b",
+            "a || b",
+            "a and b",
+            "!a == true",
+            "a = 'x'",
+            "a === 'x'",
+            "a ==",
+            "== 'x'",
+            "a.",
+            "a..b",
+            "a == 'x' && b == 'y'",
+            "a == 'x' || b == \"y\"",
+            "a == x or b",
+            "a > 1 && a < 5",
+            "a == 'unclosed",
+            "count(items) > 3",
+            "items[0]",
+            "'x' == a",
+        ] {
+            let Err(error) = parse_condition(source.into()) else {
+                panic!("`{source}` was accepted");
+            };
+            assert!(error.message().contains(&format!("`{source}`")), "{}", error.message());
+        }
+    }
+
+    #[test]
+    fn a_readable_condition_keeps_its_meaning() {
+        for (source, left, op, right) in [
+            ("a.0.b-c == 'x'", "a.0.b-c", CompareOp::Eq, Literal::Text("x".into())),
+            ("a != 'x == y'", "a", CompareOp::Ne, Literal::Text("x == y".into())),
+            ("a > '>='", "a", CompareOp::Gt, Literal::Text(">=".into())),
+            ("a == 'it is \"so\"'", "a", CompareOp::Eq, Literal::Text("it is \"so\"".into())),
+            ("a == \"it's\"", "a", CompareOp::Eq, Literal::Text("it's".into())),
+            ("a == ''", "a", CompareOp::Eq, Literal::Text(String::new())),
+            ("a == in-progress", "a", CompareOp::Eq, Literal::Text("in-progress".into())),
+            ("a<-1.5", "a", CompareOp::Lt, Literal::Number(-1.5)),
+        ] {
+            let expected = Condition::Compare { left: Expr::parse(left), op, right };
+            assert_eq!(parse_condition(source.into()).unwrap(), expected, "for `{source}`");
+        }
+        let accented = Condition::Truthy(Expr::parse("élève.prénom_2"));
+        assert_eq!(parse_condition(" élève.prénom_2 ".into()).unwrap(), accented);
+        assert_eq!(parse_condition("! a".into()).unwrap(), Condition::Falsy(Expr::parse("a")));
+    }
+
+    #[test]
+    fn an_unreadable_elseif_is_reported_too() {
+        let error = parse("@if(a)A@elseif(b && c)B@endif").unwrap_err();
+        assert!(error.message().contains("`b && c`"), "{}", error.message());
+    }
+
+    #[test]
     fn literals_are_typed() {
-        assert_eq!(parse_literal("\"x\""), Literal::Text("x".into()));
-        assert_eq!(parse_literal("'x'"), Literal::Text("x".into()));
-        assert_eq!(parse_literal("42"), Literal::Number(42.0));
-        assert_eq!(parse_literal("true"), Literal::Bool(true));
-        assert_eq!(parse_literal("null"), Literal::Null);
-        assert_eq!(parse_literal("active"), Literal::Text("active".into()));
+        assert_eq!(read_literal("\"x\""), Some(Literal::Text("x".into())));
+        assert_eq!(read_literal("'x'"), Some(Literal::Text("x".into())));
+        assert_eq!(read_literal("42"), Some(Literal::Number(42.0)));
+        assert_eq!(read_literal("true"), Some(Literal::Bool(true)));
+        assert_eq!(read_literal("null"), Some(Literal::Null));
+        assert_eq!(read_literal("active"), Some(Literal::Text("active".into())));
     }
 
     #[test]
