@@ -747,6 +747,44 @@ async fn a_rotated_key_is_picked_up_with_one_refetch() {
     assert_eq!(issuer.routes.calls_to(&jwks), 2);
 }
 
+const MINUTE: std::time::Duration = std::time::Duration::from_secs(60);
+
+#[tokio::test(start_paused = true)]
+async fn a_key_the_issuer_withdrew_stops_verifying_within_the_hour() {
+    let issuer = Issuer::new("k1");
+    let work = providers::oidc("work", ISSUER, credentials(), Api::new(issuer.routes.clone()));
+    oidc_sign_in(&work, &issuer, |_| {}).await.unwrap();
+
+    let next = Jwt::new(JwtKeyRing::new(JwtKey::generate_es256("k2").unwrap()));
+    issuer.publish(&[&next]);
+    tokio::time::advance(61 * MINUTE).await;
+
+    let refused = oidc_sign_in(&work, &issuer, |_| {}).await;
+    assert!(refused.is_err(), "a token signed by the withdrawn key was accepted");
+}
+
+#[tokio::test(start_paused = true)]
+async fn held_keys_outlast_a_short_outage_of_the_issuers_keys_but_not_a_long_one() {
+    let issuer = Issuer::new("k1");
+    let work = providers::oidc("work", ISSUER, credentials(), Api::new(issuer.routes.clone()));
+    oidc_sign_in(&work, &issuer, |_| {}).await.unwrap();
+    let jwks = format!("{ISSUER}/jwks");
+    issuer.routes.answer(&jwks, 503, "down");
+
+    tokio::time::advance(61 * MINUTE).await;
+    oidc_sign_in(&work, &issuer, |_| {}).await.unwrap();
+    let asked = issuer.routes.calls_to(&jwks);
+    assert!(asked > 1, "the keys were not asked for again");
+    oidc_sign_in(&work, &issuer, |_| {}).await.unwrap();
+    assert_eq!(issuer.routes.calls_to(&jwks), asked, "every sign-in waits on the outage");
+
+    tokio::time::advance(60 * MINUTE).await;
+    assert!(oidc_sign_in(&work, &issuer, |_| {}).await.is_err());
+
+    issuer.publish(&[&issuer.signer]);
+    oidc_sign_in(&work, &issuer, |_| {}).await.unwrap();
+}
+
 #[tokio::test]
 async fn a_round_trip_without_an_id_token_is_refused() {
     let issuer = Issuer::new("k1");
