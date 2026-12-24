@@ -115,7 +115,10 @@ impl Command for ServeCommand {
             .max_body_bytes(max_body)
             .trust_forwarded_for(config.get_or("server.trust_proxy", false))
             .body_read_timeout(seconds(config.get_or("server.body_read_timeout", 60u64)))
-            .header_read_timeout(seconds(config.get_or("server.header_read_timeout", 0u64)));
+            .header_read_timeout(seconds(config.get_or("server.header_read_timeout", 0u64)))
+            .shutdown_timeout(std::time::Duration::from_secs(
+                config.get_or("server.shutdown_timeout", 5u64),
+            ));
 
         let mut server = Server::from_arc(kernel).with_options(options);
 
