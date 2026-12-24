@@ -5,13 +5,13 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
-use rainier_support::{Error, Result};
+use rainier_support::{BoxFuture, Error, Result};
 use serde::Serialize;
 
 use crate::fake::FakeTransport;
 use crate::response::HttpResponse;
 use crate::retry::{is_retryable, Backoff};
-use crate::transport::{OutboundRequest, Transport};
+use crate::transport::{OutboundRequest, RawResponse, Transport};
 
 /// The transport every `Http::` call uses, unless one is passed explicitly.
 static TRANSPORT: RwLock<Option<Arc<dyn Transport>>> = RwLock::new(None);
@@ -176,6 +176,19 @@ impl Http {
         *FAKE.write().expect("fake lock poisoned") = None;
     }
 
+    /// The transport `Http::` calls use, for a client that is built with one
+    /// at boot.
+    ///
+    /// Looked up on every send, so a transport installed later and a
+    /// [`fake`](Self::fake) set up by a test are both honoured:
+    ///
+    /// ```ignore
+    /// let sso = Sso::from_config(&config, Http::installed())?;
+    /// ```
+    pub fn installed() -> Arc<dyn Transport> {
+        Arc::new(Installed)
+    }
+
     /// The installed transport, or the default one.
     fn transport() -> Result<Arc<dyn Transport>> {
         // Nearest first: this thread's fake, then whatever the process
@@ -201,6 +214,19 @@ impl Http {
             "no HTTP transport is installed — enable the `reqwest-transport` feature, or call \
              `Http::install(..)` with your own",
         ))
+    }
+}
+
+/// Whatever `Http::` is using at the moment of the call.
+struct Installed;
+
+impl Transport for Installed {
+    fn send<'a>(&'a self, request: OutboundRequest) -> BoxFuture<'a, Result<RawResponse>> {
+        Box::pin(async move { Http::transport()?.send(request).await })
+    }
+
+    fn name(&self) -> &str {
+        "installed"
     }
 }
 
@@ -616,6 +642,23 @@ mod tests {
     /// Its own transport per test, so nothing races the process-wide one.
     fn fake() -> Arc<FakeTransport> {
         Arc::new(FakeTransport::new())
+    }
+
+    #[tokio::test]
+    async fn a_client_built_before_the_fake_still_reaches_it() {
+        let transport = Http::installed();
+        let fake = Http::fake();
+        fake.responding(204, "");
+
+        let request = OutboundRequest {
+            method: "GET".into(),
+            url: "https://api.test/ping".into(),
+            headers: BTreeMap::new(),
+            body: None,
+            timeout: None,
+        };
+        assert_eq!(transport.send(request).await.unwrap().status, 204);
+        fake.assert_sent(|r| r.url() == "https://api.test/ping");
     }
 
     #[tokio::test]

@@ -24,6 +24,10 @@ pub struct AccessToken {
     /// The OpenID Connect ID token, as issued. Already verified by the time a
     /// [`SocialUser`] holds it.
     pub id_token: Option<String>,
+    /// The provider's id for the session this sign-in belongs to: the ID
+    /// token's `sid` claim, or else the token response's own `sid` field. A
+    /// back-channel logout token names the session by it.
+    pub sid: Option<String>,
 }
 
 impl AccessToken {
@@ -53,6 +57,7 @@ impl std::fmt::Debug for AccessToken {
             .field("expires_at", &self.expires_at)
             .field("scopes", &self.scopes)
             .field("id_token", &self.id_token.as_ref().map(|_| "[redacted]"))
+            .field("sid", &self.sid.as_ref().map(|_| "[redacted]"))
             .finish()
     }
 }
@@ -169,11 +174,21 @@ mod tests {
             access_token: "gho_secret".into(),
             refresh_token: Some("ghr_secret".into()),
             id_token: Some("eyJ.secret".into()),
+            sid: Some("session-secret".into()),
             ..AccessToken::default()
         };
 
         let printed = format!("{token:?}");
         assert!(!printed.contains("secret"), "{printed}");
+    }
+
+    #[test]
+    fn a_token_stored_before_sid_existed_still_reads() {
+        let stored = r#"{"access_token":"at","refresh_token":null,"expires_at":null,"scopes":[],"id_token":null}"#;
+
+        let token: AccessToken = serde_json::from_str(stored).unwrap();
+
+        assert_eq!(token, AccessToken::bearer("at"));
     }
 
     #[test]
