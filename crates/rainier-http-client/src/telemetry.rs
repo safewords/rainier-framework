@@ -195,7 +195,7 @@ impl Target {
     /// without risking a password, becomes an empty host rather than a failed
     /// request — the span is not worth the call.
     pub(crate) fn parse(url: &str) -> Self {
-        let redacted = without_credentials(url);
+        let redacted = recorded(url);
         let scheme = redacted.split_once("://").map_or("", |(scheme, _)| scheme);
         let authority = match redacted.split_once("://") {
             Some((_, "<redacted>")) | None => "",
@@ -213,6 +213,27 @@ impl Target {
 
         Self { scheme: scheme.to_ascii_lowercase(), host: host.to_string(), port, redacted }
     }
+}
+
+fn recorded(url: &str) -> String {
+    let hidden = without_credentials(url);
+    let Some((scheme, rest)) = url.split_once("://") else { return hidden };
+    let (authority, after) = match rest.find(['/', '?', '#']) {
+        Some(at) => rest.split_at(at),
+        None => (rest, ""),
+    };
+
+    let is_a_web_address =
+        scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https");
+    if !is_a_web_address || !after.contains('@') {
+        return hidden;
+    }
+
+    let origin = without_credentials(&format!("{scheme}://{authority}"));
+    if origin.ends_with("<redacted>") {
+        return origin;
+    }
+    format!("{origin}/<redacted>")
 }
 
 #[cfg(test)]
@@ -242,37 +263,77 @@ mod tests {
     }
 
     #[test]
-    fn a_password_with_unencoded_url_syntax_in_it_is_never_shown() {
-        let leaked: Vec<String> = [
-            "reader:sword/fish",
-            "reader:sword@fish",
-            "reader:sword?a@fish",
-            "reader:sword#a@fish",
-            "reader:443/swordfish",
-            "sword/fish",
-            "corp.example/reader:sword@fish",
-            "corp.example/reader:swordfish",
-            "sword.example/fish",
-            "sword.example/",
-            "sword.example/fish?a",
-            "sword.example/@fish",
+    fn mistyped_credentials_leave_nothing_after_the_host_the_request_goes_to() {
+        let recorded: Vec<(String, String)> = [
+            ("reader:sword/fish", "https://<redacted>"),
+            ("reader:sword@fish", "https://h.test/a"),
+            ("reader:sword?a@fish", "https://<redacted>"),
+            ("reader:sword#a@fish", "https://<redacted>"),
+            ("reader:443/swordfish", "https://reader:443/<redacted>"),
+            ("sword/fish", "https://sword/<redacted>"),
+            ("corp.example/reader:sword@fish", "https://corp.example/<redacted>"),
+            ("corp.example/reader:swordfish", "https://corp.example/<redacted>"),
+            ("sword.example/fish", "https://sword.example/<redacted>"),
+            ("sword.example/", "https://sword.example/<redacted>"),
+            ("sword.example/fish?a", "https://sword.example/<redacted>"),
+            ("sword.example/@fish", "https://sword.example/<redacted>"),
         ]
         .iter()
-        .map(|credentials| {
-            format!("{:?}", Target::parse(&format!("https://{credentials}@h.test/a")))
+        .map(|(credentials, expected)| {
+            (
+                Target::parse(&format!("https://{credentials}@h.test/a")).redacted,
+                expected.to_string(),
+            )
         })
-        .filter(|shown| ["sword", "fish", "reader", "corp"].iter().any(|part| shown.contains(part)))
+        .filter(|(shown, expected)| shown != expected)
         .collect();
 
-        assert!(leaked.is_empty(), "{leaked:#?}");
+        assert!(recorded.is_empty(), "{recorded:#?}");
     }
 
     #[test]
-    fn an_at_sign_in_the_path_hides_the_address_because_it_may_end_a_password() {
-        let target = Target::parse("https://registry.example.com/@scope/name?token=t@x");
+    fn an_at_sign_in_the_path_keeps_the_host_and_hides_the_path() {
+        let recorded: Vec<(String, String)> = [
+            ("https://registry.example.com/@scope/name", "registry.example.com"),
+            ("https://social.example/@handle", "social.example"),
+            ("https://api.example/users/person@example.test/keys", "api.example"),
+            ("https://api.example/v1?contact=person@example.test", "api.example"),
+            ("HTTP://api.example:8080/@handle#top", "api.example:8080"),
+        ]
+        .iter()
+        .map(|(url, authority)| {
+            let target = Target::parse(url);
+            let host = authority.split(':').next().unwrap_or_default();
+            let scheme = url.split_once("://").unwrap().0;
+            (
+                format!("{} {}", target.host, target.redacted),
+                format!("{host} {scheme}://{authority}/<redacted>"),
+            )
+        })
+        .filter(|(shown, expected)| shown != expected)
+        .collect();
+
+        assert!(recorded.is_empty(), "{recorded:#?}");
+        assert_eq!(Target::parse("HTTP://api.example:8080/@handle#top").port, 8080);
+    }
+
+    #[test]
+    fn a_well_formed_address_keeps_its_host_and_path_and_nothing_else() {
+        let target = Target::parse("https://reader:fixture@api.example/v1?key=fixture#part");
+        assert_eq!(target.host, "api.example");
+        assert_eq!(target.redacted, "https://api.example/v1");
+
+        assert_eq!(
+            Target::parse("https://api.example/v1/things").redacted,
+            "https://api.example/v1/things"
+        );
+    }
+
+    #[test]
+    fn only_a_web_address_keeps_its_host_beside_an_at_sign() {
+        let target = Target::parse("ftp://files.example/@handle");
         assert_eq!(target.host, "");
-        assert_eq!(target.scheme, "https");
-        assert_eq!(target.redacted, "https://<redacted>");
+        assert_eq!(target.redacted, "ftp://<redacted>");
     }
 
     #[test]

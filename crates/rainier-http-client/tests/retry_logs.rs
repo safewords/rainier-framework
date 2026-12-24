@@ -85,4 +85,30 @@ async fn neither_a_retry_nor_debug_shows_the_credentials_or_the_query() {
         assert!(line.contains("https://api.example.test/v1/things"), "{line}");
         assert!(!line.contains("swordfish") && !line.contains("secret"), "{line}");
     }
+
+    for (url, host) in [
+        ("https://registry.example.com/@scope/name", "registry.example.com"),
+        ("https://social.example/@handle", "social.example"),
+        ("https://api.example/users/person@example.test/keys", "api.example"),
+    ] {
+        lines.0.lock().unwrap().clear();
+        let _ = Http::get(url)
+            .retry(2, Backoff::fixed(Duration::ZERO))
+            .through(Arc::new(Busy))
+            .send()
+            .await;
+
+        let retries: Vec<String> = lines
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|line| line.contains("retrying"))
+            .cloned()
+            .collect();
+        assert_eq!(retries.len(), 1, "{retries:?}");
+        assert!(retries[0].contains(&format!("https://{host}/<redacted>")), "{}", retries[0]);
+        assert!(!retries[0].contains("scope") && !retries[0].contains("handle"), "{}", retries[0]);
+        assert!(!retries[0].contains("person"), "{}", retries[0]);
+    }
 }
