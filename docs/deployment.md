@@ -23,6 +23,7 @@ is a [config value set in code](configuration.md#settings-that-are-not-environme
 | `SERVER_REQUEST_TIMEOUT` | `0` (off) | a ceiling your slowest route clears |
 | `server.body_read_timeout` | `60` seconds | raise it only for large uploads on slow links; `0` is off |
 | `server.header_read_timeout` | `0` (off) | `30` facing clients directly; behind a proxy, **longer than the proxy's idle timeout** (it also closes idle kept-alive connections), or leave it off and let the proxy time slow clients out |
+| `server.shutdown_timeout` | `5` seconds | raise it for slow requests, with the orchestrator's grace period |
 | `CACHE_DRIVER` | `memory` | shared, if anything schedules `on_one_server` |
 
 The framework's own defaults are already the safe ones — `app.env` is
@@ -256,7 +257,9 @@ is CPU spent to produce the same bytes.
 ## Graceful shutdown
 
 `serve` already does this: it stops accepting on Ctrl-C or `SIGTERM` and
-finishes the requests in flight. If you run the server from your own `main`
+finishes the requests in flight, for up to `server.shutdown_timeout`, five
+seconds by default. A streamed response that never ends is cut off then, and an
+open WebSocket is not waited for. If you run the server from your own `main`
 instead, where `kernel` is the HTTP kernel your boot built, the same looks
 like:
 
@@ -273,7 +276,9 @@ Server::from_arc(kernel).run_until(rx).await?;
 Before it exits, `serve` also waits — up to `DEFER_SHUTDOWN_TIMEOUT`, ten
 seconds by default — for [deferred work](deferred.md#shutdown) the last
 requests started. A `main` of your own calls
-`rainier_framework::deferred::drain_on_shutdown(&app)` after `run_until`.
+`rainier_framework::deferred::drain_on_shutdown(&app)` after `run_until`. The
+two waits follow each other, so keep their sum, and any `preStop` sleep, inside
+the orchestrator's grace period: Kubernetes allows 30 seconds for all of it.
 
 For the worker, `worker.stop()` asks it to finish the current job and exit —
 which is what makes a deploy not lose work in flight. `queue:work` calls it for

@@ -16,24 +16,52 @@
 //!   filled from the token's `tid` for Microsoft's multi-tenant endpoints;
 //! - `nonce` is the value this session generated, compared in constant time.
 //!
-//! # Discovery is fetched once
+//! # The keys are held for an hour
+//!
+//! Then the issuer is asked again, so a key it withdrew stops verifying. When
+//! it cannot be asked, the held keys serve for one more hour, retried at most
+//! once a minute, and after that sign-in is refused: a short outage of the
+//! keys does not stop sign-in, and a long one cannot keep a withdrawn key
+//! alive. The risk in that hour is small, because an ID token comes straight
+//! from the issuer's token endpoint, not from the browser.
+//!
+//! # Discovery is fetched once, or never
 //!
 //! The document at `/.well-known/openid-configuration` is fetched on first use
 //! and held for the life of the provider. Its `issuer` must equal the issuer
 //! this was configured with (OpenID Connect Discovery §4.3) — a document
 //! claiming to be some other issuer is refused rather than trusted.
+//! [`Oidc::at_known_endpoints`] names the endpoints instead, and nothing is
+//! fetched.
 
 use async_trait::async_trait;
 use rainier_crypt::{Jwt, JwtKeyRing};
-use rainier_support::{Error, Result};
+use rainier_support::{Error, ErrorKind, Result};
 use serde_json::Value;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::{OnceCell, RwLock};
+use tokio::time::Instant;
 
 use crate::api::Api;
 use crate::provider::{Endpoints, ProfileSource};
 use crate::secret::same;
 use crate::user::{flag, text, AccessToken, Profile};
+
+/// An issuer's endpoints, for an app that knows them without asking — the
+/// issuer is its own sibling, say.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KnownEndpoints {
+    /// The page the browser is sent to.
+    pub authorize: String,
+    /// Where a code or a refresh token is redeemed.
+    pub token: String,
+    /// The JWKS the ID token is verified against.
+    pub keys: String,
+    /// The userinfo endpoint. `None` never calls it: a sign-in is what the ID
+    /// token says, and a token from elsewhere cannot be identified.
+    pub userinfo: Option<String>,
+}
 
 /// What a discovery document says.
 #[derive(Debug, Clone)]
@@ -42,18 +70,47 @@ struct Discovery {
     authorize: String,
     token: String,
     userinfo: Option<String>,
+    end_session: Option<String>,
     jwks_uri: String,
+}
+
+const KEYS_LIFETIME: Duration = Duration::from_secs(60 * 60);
+const KEYS_LIFETIME_IN_AN_OUTAGE: Duration = Duration::from_secs(2 * 60 * 60);
+const OUTAGE_RETRY_INTERVAL: Duration = Duration::from_secs(60);
+
+#[derive(Clone)]
+struct HeldKeys {
+    jwt: Arc<Jwt>,
+    fetched: Instant,
+    last_failure: Option<Instant>,
+}
+
+impl HeldKeys {
+    fn are_current(&self) -> bool {
+        self.fetched.elapsed() < KEYS_LIFETIME
+    }
+
+    fn outlast_an_outage(&self) -> bool {
+        self.fetched.elapsed() < KEYS_LIFETIME_IN_AN_OUTAGE
+    }
+
+    fn just_failed_to_refresh(&self) -> bool {
+        self.last_failure.is_some_and(|at| at.elapsed() < OUTAGE_RETRY_INTERVAL)
+    }
 }
 
 /// Who an OpenID Connect sign-in belongs to.
 pub struct Oidc {
     issuer: String,
+    internal_url: Option<String>,
+    sign_out_page: Option<String>,
+    known: Option<KnownEndpoints>,
     client_id: String,
     also_accept: Vec<String>,
     multi_tenant: bool,
     trust_email_verified: bool,
     discovery: OnceCell<Discovery>,
-    keys: RwLock<Option<Arc<Jwt>>>,
+    keys: RwLock<Option<HeldKeys>>,
 }
 
 impl Oidc {
@@ -61,12 +118,69 @@ impl Oidc {
     pub fn new(issuer: impl Into<String>, client_id: impl Into<String>) -> Self {
         Self {
             issuer: issuer.into().trim_end_matches('/').to_string(),
+            internal_url: None,
+            sign_out_page: None,
+            known: None,
             client_id: client_id.into(),
             also_accept: Vec::new(),
             multi_tenant: false,
             trust_email_verified: true,
             discovery: OnceCell::new(),
             keys: RwLock::new(None),
+        }
+    }
+
+    /// Reach the issuer at `url` for the calls this server makes — discovery,
+    /// the token endpoint, the keys and userinfo — when it is a sibling with
+    /// an address inside the network. The browser is still sent to the
+    /// issuer's public pages, and the document and every ID token must still
+    /// name the public issuer.
+    ///
+    /// Only endpoints under the issuer's own URL move; one on another host is
+    /// called where the document says.
+    #[must_use]
+    pub fn reached_at(mut self, url: impl Into<String>) -> Self {
+        self.internal_url = Some(url.into().trim_end_matches('/').to_string());
+        self
+    }
+
+    /// The issuer's sign-out page, when it is known without asking. Without it
+    /// the page is the discovered `end_session_endpoint`, and a server that
+    /// has not read the discovery document yet has to before it can answer
+    /// [`logout_url`](crate::Provider::logout_url) — so an issuer that hangs
+    /// holds up signing out.
+    #[must_use]
+    pub fn signs_out_at(mut self, url: impl Into<String>) -> Self {
+        self.sign_out_page = Some(url.into());
+        self
+    }
+
+    /// Use `endpoints` instead of reading the discovery document, so a sign-in
+    /// or a refresh does not depend on that call. ID tokens must still name
+    /// this issuer. There is no sign-out page then unless
+    /// [`signs_out_at`](Self::signs_out_at) names it.
+    #[must_use]
+    pub fn at_known_endpoints(mut self, endpoints: KnownEndpoints) -> Self {
+        self.known = Some(endpoints);
+        self
+    }
+
+    fn without_asking(&self, known: &KnownEndpoints) -> Discovery {
+        Discovery {
+            issuer: self.issuer.clone(),
+            authorize: known.authorize.clone(),
+            token: self.reachable(known.token.clone()),
+            userinfo: known.userinfo.clone().map(|url| self.reachable(url)),
+            end_session: None,
+            jwks_uri: self.reachable(known.keys.clone()),
+        }
+    }
+
+    fn reachable(&self, url: String) -> String {
+        let Some(internal) = &self.internal_url else { return url };
+        match url.strip_prefix(&self.issuer) {
+            Some(path) if path.starts_with('/') => format!("{internal}{path}"),
+            _ => url,
         }
     }
 
@@ -95,52 +209,92 @@ impl Oidc {
     }
 
     async fn discovery(&self, api: &Api) -> Result<&Discovery> {
-        self.discovery
-            .get_or_try_init(|| async {
-                let url = format!("{}/.well-known/openid-configuration", self.issuer);
-                let document = api.get_json(&self.issuer, &url, None).await?;
-
-                let field = |name: &str| {
-                    text(&document, name).ok_or_else(|| {
-                        Error::internal(format!(
-                            "{url} names no `{name}`, so it is not a discovery document"
-                        ))
-                    })
-                };
-
-                let issuer = field("issuer")?.trim_end_matches('/').to_string();
-                if !self.multi_tenant && issuer != self.issuer {
-                    return Err(Error::internal(format!(
-                        "{url} claims to be the issuer `{issuer}`, not `{}`",
-                        self.issuer
-                    )));
-                }
-
-                Ok(Discovery {
-                    issuer,
-                    authorize: field("authorization_endpoint")?,
-                    token: field("token_endpoint")?,
-                    userinfo: text(&document, "userinfo_endpoint"),
-                    jwks_uri: field("jwks_uri")?,
-                })
-            })
-            .await
+        if let Some(known) = self.discovery.get() {
+            return Ok(known);
+        }
+        // Not under the cell's lock: callers waiting for one that hangs would
+        // each start their own wait only when the one before gave up.
+        let discovered = match &self.known {
+            Some(known) => self.without_asking(known),
+            None => self.discover(api).await?,
+        };
+        Ok(self.discovery.get_or_init(|| async { discovered }).await)
     }
 
-    /// The verifier over the issuer's keys — refetched when `fresh`.
-    async fn verifier(&self, api: &Api, discovery: &Discovery, fresh: bool) -> Result<Arc<Jwt>> {
-        if !fresh {
-            if let Some(jwt) = self.keys.read().await.as_ref() {
-                return Ok(Arc::clone(jwt));
-            }
+    /// A document the issuer publishes to everybody. No credential is sent, so
+    /// a `403` or a `404` is a fault on the way there and never a verdict on
+    /// the person whose token is waiting.
+    async fn published(&self, api: &Api, url: &str) -> Result<Value> {
+        api.get_json(&self.issuer, url, None).await.map_err(|error| match error.kind() {
+            ErrorKind::Unauthenticated => Error::service_unavailable(error.message().to_string()),
+            _ => error,
+        })
+    }
+
+    async fn discover(&self, api: &Api) -> Result<Discovery> {
+        let url = self.reachable(format!("{}/.well-known/openid-configuration", self.issuer));
+        let document = self.published(api, &url).await?;
+
+        let field = |name: &str| {
+            text(&document, name).ok_or_else(|| {
+                Error::internal(format!(
+                    "{url} names no `{name}`, so it is not a discovery document"
+                ))
+            })
+        };
+
+        let issuer = field("issuer")?.trim_end_matches('/').to_string();
+        if !self.multi_tenant && issuer != self.issuer {
+            return Err(Error::internal(format!(
+                "{url} claims to be the issuer `{issuer}`, not `{}`",
+                self.issuer
+            )));
         }
 
-        let mut document = api.get_json(&self.issuer, &discovery.jwks_uri, None).await?;
+        Ok(Discovery {
+            issuer,
+            authorize: field("authorization_endpoint")?,
+            token: self.reachable(field("token_endpoint")?),
+            userinfo: text(&document, "userinfo_endpoint").map(|url| self.reachable(url)),
+            end_session: text(&document, "end_session_endpoint"),
+            jwks_uri: self.reachable(field("jwks_uri")?),
+        })
+    }
+
+    /// The verifier over the issuer's keys, as the module docs say they are
+    /// held.
+    async fn verifier(&self, api: &Api, discovery: &Discovery) -> Result<Arc<Jwt>> {
+        let Some(held) = self.keys.read().await.clone() else {
+            return self.fetch_keys(api, discovery).await;
+        };
+        if held.are_current() || (held.outlast_an_outage() && held.just_failed_to_refresh()) {
+            return Ok(held.jwt);
+        }
+
+        match self.fetch_keys(api, discovery).await {
+            Err(error) if held.outlast_an_outage() => {
+                tracing::warn!(
+                    issuer = %self.issuer,
+                    %error,
+                    "could not refresh the issuer's signing keys; using the ones held"
+                );
+                if let Some(keys) = self.keys.write().await.as_mut() {
+                    keys.last_failure = Some(Instant::now());
+                }
+                Ok(held.jwt)
+            }
+            fetched => fetched,
+        }
+    }
+
+    async fn fetch_keys(&self, api: &Api, discovery: &Discovery) -> Result<Arc<Jwt>> {
+        let mut document = self.published(api, &discovery.jwks_uri).await?;
         infer_algorithms(&mut document);
 
         let jwt =
             Arc::new(Jwt::new(JwtKeyRing::from_jwks(&document)?).for_audience(&self.client_id));
-        *self.keys.write().await = Some(Arc::clone(&jwt));
+        *self.keys.write().await =
+            Some(HeldKeys { jwt: Arc::clone(&jwt), fetched: Instant::now(), last_failure: None });
         Ok(jwt)
     }
 
@@ -150,11 +304,11 @@ impl Oidc {
 
         let kid = Jwt::kid_of(id_token)
             .ok_or_else(|| Error::unauthenticated("the ID token names no signing key"))?;
-        let mut jwt = self.verifier(api, discovery, false).await?;
+        let mut jwt = self.verifier(api, discovery).await?;
         if jwt.ring().find(&kid).is_none() {
             // The issuer rotated. One refetch, not a loop: a key that is not
             // in the fresh set either is a key the issuer does not hold.
-            jwt = self.verifier(api, discovery, true).await?;
+            jwt = self.fetch_keys(api, discovery).await?;
         }
 
         let claims: Value = jwt.verify(id_token)?;
@@ -213,6 +367,7 @@ impl std::fmt::Debug for Oidc {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Oidc")
             .field("issuer", &self.issuer)
+            .field("internal_url", &self.internal_url)
             .field("client_id", &self.client_id)
             .field("multi_tenant", &self.multi_tenant)
             .finish()
@@ -228,6 +383,13 @@ impl ProfileSource for Oidc {
 
     fn uses_nonce(&self) -> bool {
         true
+    }
+
+    async fn end_session(&self, api: &Api) -> Result<Option<String>> {
+        match &self.sign_out_page {
+            Some(page) => Ok(Some(page.clone())),
+            None => Ok(self.discovery(api).await?.end_session.clone()),
+        }
     }
 
     async fn profile(
@@ -265,7 +427,9 @@ impl ProfileSource for Oidc {
                 let info = api.get_json(&self.issuer, url, Some(&token.access_token)).await?;
                 if text(&info, "sub") == text(&claims, "sub") {
                     if let (Some(into), Some(from)) = (claims.as_object_mut(), info.as_object()) {
-                        for (key, value) in from {
+                        // `sid` says which session a signed token belongs to;
+                        // userinfo is not signed and is not asked for one.
+                        for (key, value) in from.iter().filter(|(key, _)| *key != "sid") {
                             into.entry(key.clone()).or_insert_with(|| value.clone());
                         }
                     }
