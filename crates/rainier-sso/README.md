@@ -6,7 +6,8 @@ Microsoft Entra ID, and any OIDC issuer by discovery — `redirect()`, then
 `user()`, with the safe defaults on.
 
 - PKCE (`S256`) on every provider; `state` compared in constant time and
-  consumed on first use; no `stateless()`.
+  consumed by the first callback that carries it; a provider's `error` is
+  believed only with it; no `stateless()`.
 - ID tokens verified against the issuer's JWKS: signature, `iss`, `aud`,
   `azp`, `exp`, `nonce`, with one refetch on key rotation.
 - `login_with` finds, links or creates the user and logs them in on a guard —

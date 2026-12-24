@@ -107,7 +107,7 @@ sequenceDiagram
     B->>P: sign in, consent
     P-->>B: 302 /auth/github/callback?code&state
     B->>A: GET /auth/github/callback
-    A->>A: pull pending from session, compare state
+    A->>A: compare state, pull pending from session
     A->>P: POST token (code + verifier)
     P-->>A: access token (+ ID token)
     A->>A: verify ID token: JWKS, iss, aud, exp, nonce
@@ -341,10 +341,25 @@ error handling runs.
 
 `provider.redirect_with(&request, &[("prompt", "none")])` asks the issuer whether
 the browser is already signed in, without showing anybody a page. When it is not,
-the callback carries `error=login_required`, and `user` answers `401`. Read
-`error` from the request first if that should land the person back where they were
-rather than on an error page, and remember that you asked, or the next page load
-asks again.
+the callback carries `error=login_required`, and `user` answers `401`. Ask
+`rainier_sso::refused_with(&error)` what the provider said if that should land the
+person back where they were rather than on an error page, and remember that you
+asked, or the next page load asks again.
+
+```rust
+match provider.user(&request).await {
+    Ok(user) => sign_in(user),
+    Err(error) if refused_with(&error) == Some("login_required") => carry_on_signed_out(),
+    Err(error) => Err(error),
+}
+```
+
+Do not read `error` from the request yourself. Anybody can send a browser to your
+callback with `?error=login_required`; `refused_with` answers only when the
+callback also carried the `state` this session started with. A callback without
+it is refused as a state mismatch and leaves the sign-in in progress untouched,
+so another site cannot cancel one. The code is also in the error's details, as
+`provider_error`.
 
 ### A desktop app that signs in through the browser
 
@@ -388,7 +403,7 @@ being wrong), so keep it.
 | | the common default | rainier-sso |
 |---|---|---|
 | PKCE | opt-in, per provider | always, `S256` only |
-| `state` | compared with `!==`, left in the session | constant-time, pulled on first use |
+| `state` | compared with `!==`, left in the session | constant-time, pulled by the first callback that carries it; a provider's `error` is believed only with it |
 | `stateless()` | available | absent — fix the missing session middleware instead |
 | OIDC ID token | mostly not verified | signature, `iss`, `aud`, `azp`, `exp`, `nonce` |
 | Linking by email | your code, usually unguarded | refused unless the provider verified it |
