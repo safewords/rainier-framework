@@ -515,13 +515,14 @@ impl Issuer {
     }
 
     fn issue(&self, signer: &Jwt, claims: Value) {
+        self.issue_beside(signer, claims, json!({}));
+    }
+
+    fn issue_beside(&self, signer: &Jwt, claims: Value, extra: Value) {
         let id_token = signer.sign(&claims).unwrap();
-        self.routes.answer(
-            &format!("{}/token", self.base()),
-            200,
-            json!({ "access_token": "at", "token_type": "Bearer", "id_token": id_token, "expires_in": 3600 })
-                .to_string(),
-        );
+        let mut body = json!({ "access_token": "at", "token_type": "Bearer", "id_token": id_token, "expires_in": 3600 });
+        body.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        self.routes.answer(&format!("{}/token", self.base()), 200, body.to_string());
     }
 
     fn claims(&self, nonce: &str) -> Value {
@@ -594,6 +595,66 @@ async fn an_oidc_sign_in_is_discovered_and_its_id_token_verified() {
         0,
         "the ID token had the email"
     );
+}
+
+async fn sid_after_sign_in(claimed: Option<&str>, beside: Option<&str>) -> Option<String> {
+    let issuer = Issuer::new("k1");
+    let work = providers::oidc("work", ISSUER, credentials(), Api::new(issuer.routes.clone()));
+    let (session, _) = start(&work).await;
+    let mut claims = issuer.claims(&nonce_of(&session, "work"));
+    if let Some(sid) = claimed {
+        claims["sid"] = json!(sid);
+    }
+    issuer.issue_beside(&issuer.signer, claims, json!({ "sid": beside }));
+
+    work.user(&callback(&session, &format!("code=c&state={}", state_of(&session, "work"))))
+        .await
+        .unwrap()
+        .token
+        .sid
+}
+
+#[tokio::test]
+async fn a_sign_in_carries_the_providers_session_id() {
+    assert_eq!(sid_after_sign_in(Some("claimed"), None).await.as_deref(), Some("claimed"));
+    assert_eq!(sid_after_sign_in(None, Some("beside")).await.as_deref(), Some("beside"));
+    assert_eq!(sid_after_sign_in(None, None).await, None);
+}
+
+#[tokio::test]
+async fn a_verified_sid_claim_wins_over_the_unsigned_one() {
+    assert_eq!(
+        sid_after_sign_in(Some("claimed"), Some("beside")).await.as_deref(),
+        Some("claimed")
+    );
+}
+
+#[tokio::test]
+async fn a_profile_field_named_sid_is_not_a_session_without_an_id_token() {
+    let fake = Arc::new(FakeTransport::new());
+    fake.responding(200, r#"{"access_token":"t","scope":"read:user"}"#)
+        .responding(200, r#"{"id":1,"login":"octo","sid":"not-a-session"}"#)
+        .responding(404, r#"{"message":"Not Found"}"#);
+    let github = providers::github(credentials(), Api::new(fake));
+    let (session, _) = start(&github).await;
+
+    let user = github
+        .user(&callback(&session, &format!("code=c&state={}", state_of(&session, "github"))))
+        .await
+        .unwrap();
+
+    assert_eq!(user.token.sid, None);
+}
+
+#[tokio::test]
+async fn a_refresh_reports_a_sid_only_when_the_provider_sends_one() {
+    let fake = Arc::new(FakeTransport::new());
+    fake.responding(200, r#"{"access_token":"a"}"#)
+        .responding(200, r#"{"access_token":"b","sid":"session-1"}"#);
+    let discord = providers::discord(credentials(), Api::new(fake));
+
+    assert_eq!(discord.refresh("r").await.unwrap().sid, None);
+    assert_eq!(discord.refresh("r").await.unwrap().sid.as_deref(), Some("session-1"));
 }
 
 #[tokio::test]
@@ -752,12 +813,14 @@ async fn a_token_from_elsewhere_is_identified_by_userinfo() {
     let user = work
         .user_from_token(AccessToken {
             id_token: Some("not-ours".into()),
+            sid: Some("not-ours-either".into()),
             ..AccessToken::bearer("at")
         })
         .await
         .unwrap();
     assert_eq!(user.id, "user-42");
     assert_eq!(user.token.id_token, None, "an ID token nobody here asked for is set aside");
+    assert_eq!(user.token.sid, None, "nor is a session this server did not see begin");
 }
 
 #[tokio::test]

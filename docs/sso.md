@@ -204,7 +204,7 @@ pub struct SocialUser {
     pub name: Option<String>,
     pub nickname: Option<String>,
     pub avatar: Option<String>,
-    pub token: AccessToken,           // access, refresh, expiry, granted scopes, id_token
+    pub token: AccessToken,           // access, refresh, expiry, granted scopes, id_token, sid
     pub raw: Value,                   // everything, unmapped
 }
 ```
@@ -212,6 +212,22 @@ pub struct SocialUser {
 `token.scopes` is what was **granted**, which can be less than what was asked —
 a person can untick a box on GitHub's consent screen. Check
 `token.has_scope("repo")` before relying on one.
+
+`token.sid` is the provider's id for the session this sign-in belongs to, or
+`None` when it names none. It is the ID token's `sid` claim, or else a `sid`
+field in the token response, which some providers send instead. Keep it in your
+session after signing the person in: a back-channel logout token names the
+session it ends by the same value.
+
+```rust
+login_with(&*guard, &*accounts, &request, &social).await?;
+if let (Some(session), Some(sid)) = (request.session(), &social.token.sid) {
+    session.put("sso.sid", sid)?;
+}
+```
+
+A refresh usually names no `sid`, so keep the one from the sign-in. Receiving
+the logout token and ending the session are your application's to do.
 
 `AccessToken` and every credential type print `[redacted]` under `Debug`.
 
