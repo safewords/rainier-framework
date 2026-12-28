@@ -356,7 +356,7 @@ impl CacheTotals {
     /// Hits over reads, `None` without reads.
     pub fn hit_rate(&self) -> Option<f64> {
         let reads = self.hits + self.misses;
-        (reads > 0).then(|| self.hits as f64 / reads as f64)
+        (reads > 0).then_some(self.hits as f64 / reads as f64)
     }
 
     /// As JSON.

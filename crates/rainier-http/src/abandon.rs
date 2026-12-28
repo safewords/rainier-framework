@@ -348,7 +348,7 @@ mod tests {
     #[test]
     fn abandoned_resolves_once_marked() {
         let signal = Abandonment::new();
-        let mut waiting = Box::pin(signal.abandoned());
+        let mut waiting = std::pin::pin!(signal.abandoned());
         let waker = Waker::noop();
         let mut cx = Context::from_waker(waker);
         assert!(waiting.as_mut().poll(&mut cx).is_pending());
@@ -359,7 +359,7 @@ mod tests {
     #[test]
     fn abandoned_for_ignores_other_reasons() {
         let signal = Abandonment::new();
-        let mut waiting = Box::pin(signal.abandoned_for(AbandonReason::ClientGone));
+        let mut waiting = std::pin::pin!(signal.abandoned_for(AbandonReason::ClientGone));
         let waker = Waker::noop();
         let mut cx = Context::from_waker(waker);
         signal.abandon(AbandonReason::TimedOut);
