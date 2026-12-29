@@ -20,6 +20,9 @@ idea of what to retry.
 
 Enable the transport with the framework's `http-client` feature. The client
 API and its fake are always available; only the socket costs a TLS stack.
+`Http::installed()` is the transport `Http::` uses, for a client that takes
+one at boot; it is looked up on each send, so `Http::fake()` in a test reaches
+a client built before it.
 
 ## The fake is the point
 

@@ -26,8 +26,8 @@ relay::spawn(kafka::relay(&config, Arc::clone(&client)), SocketFanOut::new(rooms
 ```
 
 Enable it with the framework's `kafka` feature, or `kafka-tls` for a managed
-cluster. The client is [pure Rust](#no-c-toolchain): nothing new to install and
-no CMake.
+cluster. The wire client is [pure Rust](#the-wire-client-needs-no-cmake) and needs no CMake.
+`kafka-tls` uses rustls with aws-lc-rs, which needs a C compiler.
 
 ## Kafka is a log, not a queue
 
@@ -272,12 +272,13 @@ not the cluster knowing about it, and a produce in that window is told the
 topic does not exist, so "created" would otherwise mean something a caller
 cannot act on.
 
-## No C toolchain
+## The wire client needs no CMake
 
 The wire client is [rskafka](https://docs.rs/rskafka), which is pure Rust. The
 obvious alternative wraps `librdkafka` and needs a C compiler and CMake on
 every machine that compiles the workspace — including the ones that will never
-speak to Kafka. TLS is rustls and SASL is pure Rust, for the same reason.
+speak to Kafka. SASL is pure Rust for the same reason. TLS (`kafka-tls`) is
+rustls with aws-lc-rs, which does need a C compiler and CMake to build.
 
 What that costs is stated under [what is not here](#what-is-not-here).
 

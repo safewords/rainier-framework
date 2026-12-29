@@ -64,7 +64,7 @@ password changes.
 
 ```rust
 session.get::<u64>("user_id");         // Option<T>, deserialised
-session.string("name");                // Option<String>
+session.string("name");                // Option<String>; a stored null is None
 session.value("meta");                 // Option<Value>, raw
 session.has("user_id");                // present and not null
 session.all();                         // Map<String, Value>
@@ -224,10 +224,11 @@ sessions must expire to the second after the last request, ask for the old
 behaviour with `StartSession::new(store).touch_every_request()`. The process
 keeps a hash of each session id, never the id, and at most 100,000 of them.
 
-Keep the race in mind for a request that *does* write: one that changed the
-session and finishes after a logout still writes it back, as it always did.
-Logging out deletes the session; anything that writes to it should not run
-concurrently with that.
+A request that *does* write is saved with `SessionStore::write_existing`: the
+store updates the session only if that id is still stored, and creates nothing.
+A write that finishes after a logout therefore cannot put the session back.
+A store of your own should override `write_existing`; the default reads, then
+writes.
 
 ### A failing store does not fail the request
 

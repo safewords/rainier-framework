@@ -4,7 +4,7 @@ A batteries-included MVC framework for Rust.
 
 ```toml
 [dependencies]
-rainier = { version = "1", features = ["sea-orm-executor"] }
+rainier = { version = "2", features = ["sea-orm-executor"] }
 ```
 
 ```rust
@@ -29,8 +29,11 @@ async fn main() -> Result<()> {
 ```
 
 This crate is [`rainier-framework`](https://crates.io/crates/rainier-framework)
-re-exported — the same crate under a shorter name, versioned together. Depend
-on whichever reads better.
+re-exported — the same public API under a shorter name, versioned together.
+It forwards a subset of the framework's features (`sea-orm-executor`, `redis`,
+`lookout`, the add-ins, and a few others). Features such as `kafka`, `mcp`,
+`longmire`, `jwt` and the mail transports are declared on `rainier-framework`.
+Depend on whichever crate exposes the features you need.
 
 **[Documentation](https://github.com/safewords/rainier-framework/tree/main/docs)**
 · [Coming from another MVC framework](https://github.com/safewords/rainier-framework/blob/main/docs/README.md)

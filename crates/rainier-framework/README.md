@@ -6,7 +6,7 @@ prelude.
 
 ```toml
 [dependencies]
-rainier-framework = { version = "1", features = ["sea-orm-executor"] }
+rainier-framework = { version = "2", features = ["sea-orm-executor"] }
 ```
 
 Also published as [`rainier`](https://crates.io/crates/rainier), which is this
