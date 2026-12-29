@@ -229,6 +229,9 @@ middleware](middleware.md#throttlerequests) keys on.
 
 `run_until(shutdown)` takes a `watch::Receiver<bool>` for graceful shutdown: it
 returns once the requests in flight are answered, or after `shutdown_timeout`.
+`run_on(listener, shutdown)` does the same on a `TcpListener` that is already
+bound, which is how a test serves on a free port: bind port 0 and read the
+address off the listener.
 
 ## Outside HTTP
 

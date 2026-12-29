@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use rainier_routing::Router;
-use rainier_server::{Kernel, Server, ServerOptions};
+use rainier_server::{Kernel, Server};
 use rainier_support::Result;
 use rainier_websocket::{Message, Rooms, Socket, WebSocketHandler, WebSocketRoutes};
 use tokio_tungstenite::tungstenite::Message as WsMessage;
@@ -112,27 +112,13 @@ async fn start() -> Running {
     // Port 0: the OS picks a free one, so tests can run at the same time.
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let port = listener.local_addr().expect("addr").port();
-    drop(listener);
 
-    let server = Server::new(kernel)
-        .with_options(ServerOptions {
-            address: ([127, 0, 0, 1], port).into(),
-            ..Default::default()
-        })
-        .with_websockets(Arc::new(routes));
+    let server = Server::new(kernel).with_websockets(Arc::new(routes));
 
     let (shutdown, rx) = tokio::sync::watch::channel(false);
     let stopped = tokio::spawn(async move {
-        let _ = server.run_until(rx).await;
+        let _ = server.run_on(listener, rx).await;
     });
-
-    // Wait for the listener rather than sleeping a fixed amount.
-    for _ in 0..100 {
-        if tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_ok() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
 
     Running { port, rooms, shutdown, stopped }
 }
