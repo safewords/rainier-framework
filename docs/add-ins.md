@@ -23,6 +23,8 @@ that does not issue tokens has no `/oauth/token` to misconfigure.
 | `compat-php-webauthn` | `compat-php`, `passkeys`, and `php::webauthn` | [Compatibility](compat.md) | `compat_php` |
 | `telemetry` | a `telemetry` feature in every component, and the OTLP exporter | [Observability](observability.md#passive-instrumentation) | `telemetry` |
 | `lookout` | `rainier-lookout`, and the same per-component spans as `telemetry` without the exporter | [Lookout](lookout.md) | `lookout` |
+| `longmire` | `rainier-longmire`, `http-client` | [Longmire](longmire.md) | — |
+| `mcp` | `rainier-mcp` | [MCP](mcp.md) | — |
 | `captcha` | `http-client` | [Human Checks](captcha.md) | `captcha` |
 | `notify-discord` | `rainier-notify/discord`, `http-client` | [Notifications](notifications.md#discord) | `notify_discord` |
 
@@ -39,8 +41,10 @@ In the application's `Cargo.toml`:
 rainier-framework = { version = "2", features = ["accounts", "two-factor", "sso", "telemetry"] }
 ```
 
-The `rainier` facade crate mirrors every one of these names, so `rainier = {
-version = "2", features = [...] }` is the same request.
+The `rainier` facade crate forwards `lookout` and the other names in this
+table except `longmire` and `mcp`. Those two are features of
+`rainier-framework` only: `rainier = { version = "2", features = ["lookout"] }`
+is the same request, and `longmire` or `mcp` need `rainier-framework`.
 
 Each add-in is then reached through the framework's re-exports —
 `rainier_framework::billing`, `::sso`, `::accounts`, `::mfa`,

@@ -46,13 +46,14 @@ cargo run -- app:seed --fresh
 | `schedule:run` | run the tasks due this minute |
 | `schedule:work [--once]` | the same, in a loop, for a container |
 | `schedule:list` | what is scheduled and when it next runs |
+| `key:generate` | mint an application key |
 
 `<command> --help` prints its usage.
 
 ```rust
 use rainier_framework::console;
 
-// A console with all four registered.
+// A console with the built-in commands registered.
 let console = console("rainier");
 ```
 

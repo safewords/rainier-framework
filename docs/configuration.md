@@ -494,7 +494,7 @@ differ:
 | `keys::APP_BASE_PATH` | `String` | the builder's argument | |
 | `keys::APP_CIPHER` | `CryptScheme` | `APP_CIPHER` | `native` |
 | `keys::SERVER_HOST` | `String` | `SERVER_HOST` | `127.0.0.1` |
-| `keys::SERVER_PORT` | `u16` | `SERVER_PORT` | `8000` |
+| `keys::SERVER_PORT` | `u16` | `SERVER_PORT` | `8000` (also the fallback when the value is not a `u16`) |
 | `keys::SERVER_MAX_BODY_BYTES` | `u64` | `SERVER_MAX_BODY` | `2097152` (2 MiB) |
 | `keys::SERVER_REQUEST_TIMEOUT_SECS` | `u64` | `SERVER_REQUEST_TIMEOUT` | `0` (off) |
 | `keys::SERVER_COMPRESSION` | `bool` | `SERVER_COMPRESSION` | `false` |

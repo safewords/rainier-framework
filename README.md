@@ -85,22 +85,28 @@ hyper.
 | `rainier-openapi` | the **OpenAPI** document, and rules-to-schema | routing, validation |
 | `rainier-mcp` | a **Model Context Protocol** server: tools, resources, prompts | routing |
 | `rainier-request-tagging` | **request tagging**: the W3C trace id on every request and every call it makes | middleware |
-| `rainier-otel` | OpenTelemetry: real span ids, OTLP behind a feature; the log line format | middleware |
+| `rainier-otel` | OpenTelemetry: real span ids, OTLP behind a feature; the log line format | support, request-tagging |
 | `rainier-server` | the HTTP kernel and the hyper server | routing, middleware |
 | `rainier-console` | the console kernel and its commands | container |
 | `rainier-crypt` | **ciphers**, signing, key rotation, **password hashing** | support |
-| `rainier-features` | computes the feature set a deployment needs | — |
+| `rainier-features` | computes the feature set a deployment needs | support, cache, queue, mail, filesystem, crypt |
 | `cargo-rainier` | the `cargo rainier` subcommand over it | features |
 | `rainier-drivers` | Redis / Redis Cluster / Memcached / Kafka / AWS **transports** | support |
 | `rainier-cache` | the **cache** port, its drivers, and **atomic locks** | support, drivers |
 | `rainier-filesystem` | the **storage** port — local, memory, S3/R2 | support, drivers |
 | `rainier-scheduler` | **cron** tasks, `without_overlapping`, `on_one_server` | container, cache |
 | `rainier-session` | session bag, stores, middleware | http, middleware, database, cache, crypt |
-| `rainier-orm` | one `#[derive(Entity)]` across SQLite, MySQL, Postgres and D1 | — |
+| `rainier-orm` | one `#[derive(Entity)]` across SQLite, MySQL, Postgres and D1 | orm-macros |
+| `rainier-orm-macros` | `#[derive(Entity)]` | — |
+| `rainier-debug` | the debug error page | support, http, server |
+| `rainier-lookout` | the **Lookout** diagnostics dashboard | database, cache, routing, console, … |
+| `rainier-lookout-link` | the signed, sealed link Longmire uses to read a Lookout | support |
+| `rainier-longmire` | **Longmire**: one view across many Lookouts | http-client, lookout-link, routing |
+| `rainier` | `rainier-framework` re-exported under a shorter name | framework |
 | `rainier-billing` | **Stripe**: customers, Checkout, subscriptions, verified **webhooks** — feature `billing-stripe` | http-client, events, cache |
 | `rainier-sso` | **OAuth 2.0 / OpenID Connect** sign-in, PKCE, ID-token verification — feature `sso` | http-client, session, auth, crypt |
 | `rainier-accounts` | **auth scaffolding**: register, login, reset, verify — feature `accounts` | auth, routing, mail, crypt |
-| `rainier-mfa` | **TOTP** two-factor, recovery codes, **WebAuthn passkeys** — features `two-factor`, `passkeys` | crypt |
+| `rainier-mfa` | **TOTP** two-factor, recovery codes, **WebAuthn passkeys** — features `two-factor`, `passkeys` | support |
 | `rainier-oauth-server` | an **OAuth 2.0 server**: grants, scopes, revocation, the guard — feature `oauth-server` | auth, session, crypt |
 | `rainier-compat` | **interop** with the stack you migrate from, by language — features `compat-php*` | session, cache, crypt |
 | `rainier-framework` | facades, bootstrap, built-in commands, the prelude | everything |
@@ -214,7 +220,7 @@ through the event bus; a `-ing` listener returning `Err` **vetoes** the write.
 let auth = AuthManager::<User>::new("api")
     .register(Arc::new(TokenGuard::new("api", provider)));
 
-router.get("/me", me).middleware(["auth:api"]);
+router.get("/me", me).middleware(Authenticate::<User>::resolved_with_guard("api"));
 ```
 
 Authentication answers *who*, a `Gate` answers *whether they may*. An undefined
@@ -380,7 +386,7 @@ every call site sees — which is how a test installs a fake.
 let sealed = Crypt::instance().encrypt("a card number")?;   // five AEAD ciphers
 let signed = Crypt::instance().sign("unsubscribe-42")?;     // readable, not editable
 
-router.get("/dashboard", dashboard).middleware(["session"]);
+router.get("/dashboard", dashboard).middleware(groups::session());
 ```
 
 Every payload records which key wrote it, so key rotation is a deploy. Sessions
@@ -418,6 +424,9 @@ rainier-framework = { version = "2", features = ["accounts", "two-factor", "sso"
 | `oauth-server` | issue OAuth 2.0 tokens; accept them with `OAuthGuard` | `oauth_server` |
 | `compat-php*` | run beside a PHP application: its sessions, cookies, cache, CSRF, OAuth tokens, passkeys | `compat_php` |
 | `telemetry` | a span for every request, query, job and cache call; queue metrics — zero code | `telemetry` |
+| `lookout` | a per-request diagnostics dashboard | `lookout` |
+| `longmire` | one view across many Lookouts | — |
+| `mcp` | a Model Context Protocol server at `/_mcp` | — |
 | `captcha`, `notify-discord` | server-side captcha checks; a Discord channel | `captcha`, `notify_discord` |
 
 ```sh

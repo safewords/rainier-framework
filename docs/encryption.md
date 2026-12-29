@@ -262,6 +262,9 @@ for — OIDC expects RS256, which is why
 [Ed25519](#public-key-cryptography) alone was not enough for an identity
 provider.
 
+`issued_by` and `for_audience` require those claims when verifying. A token
+that omits `iss` or `aud` is refused.
+
 It is not only for issuers. Anything that **verifies** a third-party token — a
 Google ID token, an Apple one, a Kubernetes service-account token — needs the
 same ring keyed by `kid` and the same rule about which keys are still

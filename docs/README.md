@@ -46,6 +46,7 @@ rights in their names or marks.
 |---|---|
 | [Routing](routing.md) | Verbs, parameters, constraints, groups, resources, named routes |
 | [Middleware](middleware.md) | The pipeline, attaching middleware by value, groups, controller middleware |
+| [Abandoned requests](abandoned-requests.md) | What happens to work still running when the client hangs up or a timeout fires |
 | [Controllers](controllers.md) | Actions, extractors, and resource controllers |
 | [Requests](requests.md) | Input, headers, cookies, uploads, and why bodies are buffered |
 | [Responses](responses.md) | Builders, `IntoResponse`, streaming, cookies |
@@ -66,9 +67,11 @@ rights in their names or marks.
 | [Broadcasting](broadcasting.md) | Events pushed to WebSocket channels, and who may subscribe |
 | [WebSockets](websockets.md) | Sockets your own process holds, on the same port as HTTP |
 | [HTTP Client](http-client.md) | Calling somebody else's API, and the fake that makes it assertable |
+| [MCP](mcp.md) | A Model Context Protocol server: tools, resources and prompts over HTTP |
 | [Kafka](kafka.md) | A partitioned log behind broadcasting, sockets and the queue — and where it disagrees with each |
 | [Scenarios](scenarios.md) | Worked designs composing the pages above — starting with a Twitter-shaped feed |
 | [Queues](queues.md) | Jobs, drivers, the worker, retries, and the reservation protocol |
+| [Deferred work](deferred.md) | Work that belongs to a request but should not hold its response |
 | [Kubernetes jobs](kubernetes-jobs.md) | The opt-in path for jobs that need per-job resource sizing and isolation — one-shot `batch/v1 Job` pods |
 | [Cache](cache.md) | The cache port, Redis, Redis Cluster, Memcached, Workers KV, atomic locks |
 | [Filesystem](filesystem.md) | The storage port, declaring disks, signed URLs, and registering a driver |
@@ -104,6 +107,8 @@ and the runnable example for each.
 | [Compatibility](compat.md) | `compat-php`, `compat-php-oauth`, `compat-php-webauthn` | Running beside the stack you are migrating from: its serialization, encrypted cookies, sessions, cache, CSRF tokens, OAuth tokens and passkeys | `compat_php` |
 | [Passive instrumentation](observability.md#passive-instrumentation) | `telemetry` | A span for every request, query, cache call, job, mail and event; queue wait and throughput metrics; trace context across HTTP and the queue — no application code | `telemetry` |
 | [Lookout](lookout.md) | `lookout` | A per-request diagnostics dashboard: every query, cache call, job, outbound call and failure of each request, job and command, with slow-query and N+1 detection — in memory, the database or the cache, behind a gate that answers 404 | `lookout` |
+| [Longmire](longmire.md) | `longmire` | One view across many Lookouts: each service's part of a request, linked into one tree | — |
+| [MCP](mcp.md) | `mcp` | Tools, resources and prompts served at `/_mcp` for an AI client | — |
 | [Human Checks](captcha.md) | `captcha` | Turnstile, hCaptcha and reCAPTCHA tokens verified server-side | `captcha` |
 | [Notifications: Discord](notifications.md#discord) | `notify-discord` | A Discord channel, by webhook or bot | `notify_discord` |
 | [Impersonation](authentication.md#impersonation) | — | Acting as another user, with a policy, and routes it is refused on | `impersonation` |

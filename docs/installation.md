@@ -3,10 +3,13 @@
 ## Requirements
 
 - **Rust 1.100** or later. The workspace declares `rust-version = "1.100"`,
-  the toolchain the framework's own CI builds with, so that is the floor for
-  every feature. Install it with [rustup](https://rustup.rs) if you do not
-  have it. The third-party crates the drivers pull in all
-  ask for less (the highest is the AWS SDKs, at 1.94).
+  and CI still checks that floor. The rest of CI builds with Rust 1.101.0.
+  Install 1.100 or later with [rustup](https://rustup.rs) if you do not have
+  it. The third-party crates the drivers pull in all ask for less (the
+  highest is the AWS SDKs, at 1.94).
+
+- A C compiler, CMake and pkg-config. The sample project enables
+  `sea-orm-executor`, which compiles bundled SQLite and `aws-lc-sys`.
 
 - A database, or nothing at all — SQLite in memory is the default and needs no
   setup
@@ -30,8 +33,8 @@ cargo run -- app:seed      # a demo user and a few posts
 cargo run -- serve         # http://127.0.0.1:8000
 ```
 
-That works on a fresh clone with nothing installed beyond Rust, because it
-runs against SQLite in memory. `.env` is the file of per-machine settings the
+That works on a fresh clone once Rust and a C toolchain are installed, because
+it runs against SQLite in memory. `.env` is the file of per-machine settings the
 application reads at boot; `.env.example` lists every one with a comment, and
 [Configuration](configuration.md#env) covers how it is read. Point
 `DATABASE_URL` in it at a file, MySQL or Postgres when you want the data to

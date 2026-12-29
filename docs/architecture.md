@@ -1,7 +1,7 @@
 # Architecture Overview
 
 Most full-stack frameworks ship as one package that pulls in everything.
-Rainier ships as twenty-four crates, and an application depends on exactly the
+Rainier ships as forty-six crates, and an application depends on exactly the
 ones it uses. An app that wants the queue but not HTTP pays for neither the
 router nor hyper.
 
@@ -13,7 +13,8 @@ a real one.
 ## The crates
 
 Every crate depends on `rainier-support`; those edges are left out of the graph
-because they say nothing. Everything else is drawn.
+because they say nothing. The graph draws the core DAG. The table below lists
+every workspace crate.
 
 ```mermaid
 graph TD
@@ -140,9 +141,10 @@ graph TD
 Two crates are shaded because they sit under several others.
 
 **`rainier-orm`** is the DBAL itself — a hard fork, vendored rather than
-depended on, so the framework and the ORM version together. It has exactly one
-dependency, its own derive macro, and no optional ones at all: that is what
-keeps it compiling for `wasm32` with no feature dance.
+depended on, so the framework and the ORM version together. It has no optional
+dependencies at all: that is what keeps it compiling for `wasm32` with no
+feature dance. Its own derive macro is `rainier-orm-macros`; the other
+dependencies (`sea-query`, `chrono`, `serde`, …) are wasm-safe.
 
 **`rainier-drivers`** holds transports and nothing else — Redis, Memcached, the
 AWS SDKs, and the SQL executors that implement the ORM's `Executor` port. Redis
@@ -187,7 +189,20 @@ in drivers; the port crates are adapters over it.**
 | `rainier-scheduler` | cron expressions, the schedule, and its locks |
 | `rainier-filesystem` | file storage: local, memory, S3/R2 |
 | `rainier-drivers` | Redis, Memcached, AWS and SQL transports |
+| `rainier-debug` | the debug error page |
+| `rainier-lookout` | the Lookout diagnostics dashboard |
+| `rainier-lookout-link` | the signed, sealed link Longmire uses to read a Lookout |
+| `rainier-longmire` | one view across many Lookouts |
+| `rainier-features` | the cargo feature set a deployment needs |
+| `cargo-rainier` | the `cargo rainier` subcommand over `rainier-features` |
+| `rainier-billing` | Stripe customers, Checkout, subscriptions, verified webhooks |
+| `rainier-sso` | OAuth 2.0 / OpenID Connect sign-in |
+| `rainier-accounts` | registration, login, reset, verification |
+| `rainier-mfa` | TOTP two-factor, recovery codes, WebAuthn passkeys |
+| `rainier-oauth-server` | an OAuth 2.0 authorization server |
+| `rainier-compat` | interop with the stack an application is migrating from |
 | `rainier-framework` | facades, bootstrap, built-in commands, the prelude |
+| `rainier` | `rainier-framework` re-exported under a shorter name |
 
 Applications depend on `rainier-framework` and get the rest re-exported —
 `rainier_framework::http`, `rainier_framework::auth`, and so on.
@@ -235,7 +250,7 @@ the outside world is a trait an application can implement:
 | [`Hasher`](hashing.md) | `Argon2Hasher` | bcrypt, for legacy rows |
 | [`ExceptionRenderer`](errors.md) | `DefaultExceptionRenderer` | your error pages |
 | [`Middleware`](middleware.md) | a dozen built-ins | yours |
-| [`Command`](console.md) | four built-ins | yours |
+| [`Command`](console.md) | the built-in commands | yours |
 
 **Every component ships a double**, and every double refuses to let an
 assertion pass vacuously. `Dispatcher::fake()`, `QueueManager::fake()`,

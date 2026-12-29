@@ -174,7 +174,7 @@ Okta, Auth0, Keycloak, Authentik, Zitadel and any other OpenID Connect provider 
 ```rust
 use rainier_framework::sso::{login_with, LoginOutcome};
 
-router.group(GroupAttributes::new().middleware(["web"]), |router| {
+router.group(GroupAttributes::new().middleware(groups::web()), |router| {
     let sso = sso.clone();
     router.get("/auth/{provider}/redirect", move |request: Req| {
         let sso = sso.clone();
