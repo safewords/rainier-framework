@@ -33,12 +33,13 @@ impl Default for MemoryFilesystem {
 
 impl MemoryFilesystem {
     /// An empty filesystem.
+    #[must_use]
     pub fn new() -> Self {
         Self { files: Mutex::new(HashMap::new()) }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Entry>> {
-        self.files.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.files.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// How many files are held.

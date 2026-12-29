@@ -133,7 +133,7 @@ pub struct KubernetesJobSpec {
     pub tmpfs_scratch: bool,
 
     /// A whole pod template (`PodTemplateSpec`, as JSON) to build the
-    /// Job's pod on: volumes (image volumes, Secrets, ConfigMaps, PVCs),
+    /// Job's pod on: volumes (image volumes, Secrets, `ConfigMaps`, PVCs),
     /// tolerations, affinity, security contexts, `envFrom`, extra resource
     /// names, init containers, sidecars — anything a pod can say.
     ///
@@ -219,48 +219,56 @@ impl KubernetesJobSpec {
 
     /// A spec that takes its resources from the pod template: the four
     /// quantities are left empty, so the template's (or none) apply.
+    #[must_use]
     pub fn from_template(template: serde_json::Value) -> Self {
         Self::new("", "", "", "").with_pod_template(template)
     }
 
     /// Builder: build the pod on this `PodTemplateSpec` (JSON) — see
     /// [`pod_template`](Self::pod_template).
+    #[must_use]
     pub fn with_pod_template(mut self, template: serde_json::Value) -> Self {
         self.pod_template = Some(template);
         self
     }
 
     /// Builder: one more environment variable on the job's container.
+    #[must_use]
     pub fn with_env(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
         self.env.insert(name.into(), value.into());
         self
     }
 
     /// Builder: one more label on the Job and its pod.
+    #[must_use]
     pub fn with_label(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
         self.labels.insert(key.into(), value.into());
         self
     }
 
     /// Builder: one more annotation on the pod.
+    #[must_use]
     pub fn with_annotation(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
         self.annotations.insert(key.into(), value.into());
         self
     }
 
     /// Builder: the pod's `priorityClassName`.
+    #[must_use]
     pub fn with_priority_class(mut self, name: impl Into<String>) -> Self {
         self.priority_class_name = Some(name.into());
         self
     }
 
     /// Builder: the Job's `activeDeadlineSeconds`.
+    #[must_use]
     pub fn with_active_deadline_seconds(mut self, seconds: i64) -> Self {
         self.active_deadline_seconds = Some(seconds);
         self
     }
 
     /// Builder: pin the pod to a specific image rather than inheriting.
+    #[must_use]
     pub fn with_image(mut self, image: impl Into<String>) -> Self {
         self.image = Some(image.into());
         self
@@ -268,18 +276,21 @@ impl KubernetesJobSpec {
 
     /// Builder: run under a specific `ServiceAccount` rather than the
     /// dispatcher's default. CSAM-handling pods should always set this.
+    #[must_use]
     pub fn with_service_account(mut self, name: impl Into<String>) -> Self {
         self.service_account = Some(name.into());
         self
     }
 
     /// Builder: create the `Job` in a specific namespace.
+    #[must_use]
     pub fn with_namespace(mut self, namespace: impl Into<String>) -> Self {
         self.namespace = Some(namespace.into());
         self
     }
 
     /// Builder: add a nodeSelector key/value. Chainable for several keys.
+    #[must_use]
     pub fn with_node_selector(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
         self.node_selector.insert(key.into(), value.into());
         self
@@ -287,6 +298,7 @@ impl KubernetesJobSpec {
 
     /// Builder: how long to keep the finished `Job` and its logs. `0`
     /// reaps immediately.
+    #[must_use]
     pub fn with_ttl_seconds_after_finished(mut self, seconds: i32) -> Self {
         self.ttl_seconds_after_finished = seconds;
         self
@@ -294,6 +306,7 @@ impl KubernetesJobSpec {
 
     /// Builder: mount `/scratch` as `emptyDir { medium: Memory }`. For
     /// pods handling sensitive content that must not touch disk.
+    #[must_use]
     pub fn with_tmpfs_scratch(mut self) -> Self {
         self.tmpfs_scratch = true;
         self
@@ -301,6 +314,7 @@ impl KubernetesJobSpec {
 
     /// Builder: Kubernetes-side retry count. Prefer leaving this at `0`
     /// (the default) — the queue worker owns retries.
+    #[must_use]
     pub fn with_backoff_limit(mut self, limit: i32) -> Self {
         self.backoff_limit = limit;
         self
@@ -317,7 +331,7 @@ pub const SINGLE_JOB_SUBCOMMAND: &str = "--rainier-run-single-job";
 
 /// Env var the dispatcher sets on the pod carrying the serialised job
 /// payload. Env vars have a per-pod 1 MiB cap in Kubernetes; a payload
-/// larger than that would need a ConfigMap, not supported in this
+/// larger than that would need a `ConfigMap`, not supported in this
 /// prototype — the use case (match ids, upload ids) is tens of bytes.
 pub const PAYLOAD_ENV: &str = "RAINIER_JOB_PAYLOAD";
 
@@ -340,7 +354,7 @@ pub const ATTEMPT_ENV: &str = "RAINIER_JOB_ATTEMPT";
 
 /// Env var naming a file holding the dispatcher's default pod template, a
 /// `PodTemplateSpec` as JSON (a chart renders it with `toJson` into a
-/// ConfigMap and mounts it). Read once by
+/// `ConfigMap` and mounts it). Read once by
 /// [`KubernetesDispatcher::try_in_cluster`]; a file that is named but cannot
 /// be read or parsed fails it, rather than launching pods without their
 /// volumes.
@@ -437,6 +451,7 @@ mod dispatcher {
 
         /// Builder: build every Job's pod on `template` unless its spec
         /// brings its own — see [`KubernetesJobSpec::pod_template`].
+        #[must_use]
         pub fn with_pod_template(self, template: PodTemplateSpec) -> Self {
             Self {
                 inner: Arc::new(Inner {
@@ -450,6 +465,7 @@ mod dispatcher {
         }
 
         /// The pod template every Job is built on by default, if any.
+        #[must_use]
         pub fn default_pod_template(&self) -> Option<&PodTemplateSpec> {
             self.inner.default_pod_template.as_ref()
         }
@@ -480,15 +496,14 @@ mod dispatcher {
             let client = Client::try_default()
                 .await
                 .map_err(|e| Error::internal(format!("building in-cluster kube client: {e}")))?;
-            let namespace = match std::env::var("KUBERNETES_NAMESPACE") {
-                Ok(namespace) => namespace,
-                Err(_) => {
-                    tracing::warn!(
-                        "KUBERNETES_NAMESPACE not set via DownwardAPI; falling back to `default`"
-                    );
-                    crate::reporting::report(namespace_defaulted()).await;
-                    "default".into()
-                }
+            let namespace = if let Ok(namespace) = std::env::var("KUBERNETES_NAMESPACE") {
+                namespace
+            } else {
+                tracing::warn!(
+                    "KUBERNETES_NAMESPACE not set via DownwardAPI; falling back to `default`"
+                );
+                crate::reporting::report(namespace_defaulted()).await;
+                "default".into()
             };
             let default_image = std::env::var("RAINIER_K8S_DEFAULT_IMAGE").ok();
             let default_sa = std::env::var("RAINIER_K8S_DEFAULT_SA").ok();
@@ -508,11 +523,12 @@ mod dispatcher {
         }
 
         /// Namespace this dispatcher writes to by default.
+        #[must_use]
         pub fn default_namespace(&self) -> &str {
             &self.inner.default_namespace
         }
 
-        /// Ask the API what the current pod's ServiceAccount is actually
+        /// Ask the API what the current pod's `ServiceAccount` is actually
         /// allowed to do with `batch/v1 Jobs` and `pods/log` in the
         /// dispatcher's default namespace, via `SelfSubjectAccessReview`.
         /// The returned [`RbacReport`] names each verb and whether it was
@@ -659,20 +675,21 @@ mod dispatcher {
                 }
 
                 let outcome = match timeout {
-                    Some(limit) => match tokio::time::timeout(
-                        limit,
-                        watch_to_terminal(
-                            &jobs_api,
-                            &self.inner.client,
-                            &namespace,
-                            &k8s_name,
-                            queued_id,
-                        ),
-                    )
-                    .await
-                    {
-                        Ok(result) => result,
-                        Err(_) => {
+                    Some(limit) => {
+                        if let Ok(result) = tokio::time::timeout(
+                            limit,
+                            watch_to_terminal(
+                                &jobs_api,
+                                &self.inner.client,
+                                &namespace,
+                                &k8s_name,
+                                queued_id,
+                            ),
+                        )
+                        .await
+                        {
+                            result
+                        } else {
                             tracing::warn!(
                                 job_name,
                                 queued_id,
@@ -688,7 +705,7 @@ mod dispatcher {
                                 "kubernetes job `{k8s_name}` exceeded its {limit:?} timeout"
                             )))
                         }
-                    },
+                    }
                     None => {
                         watch_to_terminal(
                             &jobs_api,
@@ -754,9 +771,7 @@ mod dispatcher {
         let pods_api: Api<Pod> = Api::namespaced(client.clone(), namespace);
         let selector = format!("job-name={k8s_name}");
         match pods_api.list(&ListParams::default().labels(&selector)).await {
-            Ok(list) => {
-                list.items.first().map(|pod| pod_timing(pod, dispatched)).unwrap_or_default()
-            }
+            Ok(list) => list.items.first().map_or_default(|pod| pod_timing(pod, dispatched)),
             Err(e) => {
                 tracing::debug!(k8s_name, error = %e, "could not list pods to time the job");
                 report_call("kubernetes_measure_pod", queued_id, k8s_name, &e).await;
@@ -865,15 +880,10 @@ mod dispatcher {
     fn job_terminal() -> impl Condition<K8sJob> {
         |obj: Option<&K8sJob>| -> bool {
             let Some(job) = obj else { return true };
-            job.status
-                .as_ref()
-                .and_then(|s| s.conditions.as_ref())
-                .map(|cs| {
-                    cs.iter().any(|c| {
-                        c.status == "True" && (c.type_ == "Complete" || c.type_ == "Failed")
-                    })
-                })
-                .unwrap_or(false)
+            job.status.as_ref().and_then(|s| s.conditions.as_ref()).is_some_and(|cs| {
+                cs.iter()
+                    .any(|c| c.status == "True" && (c.type_ == "Complete" || c.type_ == "Failed"))
+            })
         }
     }
 
@@ -1093,7 +1103,7 @@ mod dispatcher {
                 "SelfSubjectAccessReview for `{verb}` on {group}/{resource}: {e}"
             ))
         })?;
-        Ok(answer.status.map(|s| s.allowed).unwrap_or(false))
+        Ok(answer.status.is_some_and(|s| s.allowed))
     }
 
     /// What `batch/v1 Jobs` operations the dispatcher's current
@@ -1119,11 +1129,13 @@ mod dispatcher {
         /// `can_read_pod_logs` is a quality-of-service bit — missing it
         /// means failed Jobs come back without the pod's log tail — so
         /// it is not required here.
+        #[must_use]
         pub fn is_dispatch_ready(&self) -> bool {
             self.can_create && self.can_get
         }
 
         /// Short human-readable summary suitable for a boot-time log line.
+        #[must_use]
         pub fn summary(&self) -> String {
             let ok = |b: bool| if b { "ok" } else { "MISSING" };
             format!(

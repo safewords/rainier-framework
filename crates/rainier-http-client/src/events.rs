@@ -49,6 +49,7 @@ impl HttpClientRequestSent {
     /// Describe an attempt at `method url` that ended in `result`.
     ///
     /// Takes the code trace here, on the thread that sent it.
+    #[must_use]
     pub fn new(method: &str, url: &str, result: &Result<RawResponse>, duration: Duration) -> Self {
         let Target { scheme, host, port, redacted } = Target::parse(url);
         let method = method.to_ascii_uppercase();
@@ -60,7 +61,7 @@ impl HttpClientRequestSent {
             port,
             url: redacted,
             status: result.as_ref().ok().map(|response| response.status),
-            error: result.as_ref().err().map(|error| error.kind()),
+            error: result.as_ref().err().map(rainier_support::Error::kind),
             duration,
             code_trace,
             trace_span_id: None,
@@ -68,6 +69,7 @@ impl HttpClientRequestSent {
     }
 
     /// The span id this attempt named in its `traceparent`.
+    #[must_use]
     pub fn with_trace_span(mut self, span_id: Option<String>) -> Self {
         self.trace_span_id = span_id;
         self

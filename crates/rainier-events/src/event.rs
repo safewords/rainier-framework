@@ -30,6 +30,7 @@ use rainier_support::{BoxedFuture, Result};
 pub trait Event: Send + Sync + 'static {
     /// A human-readable name, used by wildcard listeners and log output.
     /// Always the Rust type path; see the trait docs.
+    #[must_use]
     fn event_name() -> &'static str
     where
         Self: Sized,

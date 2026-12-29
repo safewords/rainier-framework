@@ -71,14 +71,14 @@ impl Default for Features {
             two_factor: false,
             passkeys: false,
             two_factor_attempts: 5,
-            two_factor_timeout: Duration::from_secs(5 * 60),
+            two_factor_timeout: Duration::from_mins(5),
             recovery_codes: 8,
             max_login_attempts: 5,
             login_decay: Duration::from_secs(60),
             password_min_length: 8,
-            reset_token_ttl: Duration::from_secs(60 * 60),
+            reset_token_ttl: Duration::from_hours(1),
             reset_throttle: Duration::from_secs(60),
-            verification_ttl: Duration::from_secs(60 * 60),
+            verification_ttl: Duration::from_hours(1),
             verification_throttle: Duration::from_secs(60),
         }
     }
@@ -86,12 +86,14 @@ impl Default for Features {
 
 impl Features {
     /// Every flow on, email verification included.
+    #[must_use]
     pub fn all() -> Self {
         Self { email_verification: true, ..Self::default() }
     }
 
     /// Login and logout only — an application whose accounts are made
     /// somewhere else.
+    #[must_use]
     pub fn login_only() -> Self {
         Self {
             registration: false,

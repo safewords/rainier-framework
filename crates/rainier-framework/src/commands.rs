@@ -105,8 +105,7 @@ impl Command for ServeCommand {
 
         let host = args
             .option("host")
-            .map(str::to_string)
-            .unwrap_or_else(|| config.get_or("server.host", "127.0.0.1".to_string()));
+            .map_or_else(|| config.get_or("server.host", "127.0.0.1".to_string()), str::to_string);
         let port: u16 = args.parsed_or("port", config.get_or("server.port", 8000u16));
         let max_body: usize = config.get_or("server.max_body_bytes", 2 * 1024 * 1024usize);
 
@@ -335,7 +334,7 @@ fn plan(app: &Application, queues: Vec<String>, connection: Option<&str>) -> Vec
     // are drained there whatever they declare, because the operator naming a
     // connection is answering the same question more specifically.
     if let Some(name) = connection {
-        let concurrency = declared.get(name).and_then(|c| c.concurrency());
+        let concurrency = declared.get(name).and_then(rainier_queue::ConnectionConfig::concurrency);
         let limits = queues
             .iter()
             .filter_map(|queue| Some((queue.clone(), declared.queue(queue)?.concurrency?)))
@@ -379,37 +378,34 @@ fn plan(app: &Application, queues: Vec<String>, connection: Option<&str>) -> Vec
         // `queue_limits` bounds each queue inside it.
         let budget = declared
             .get(on.as_deref().unwrap_or_else(|| declared.default_name()))
-            .and_then(|c| c.concurrency());
+            .and_then(rainier_queue::ConnectionConfig::concurrency);
         let limit = declared.queue(&queue).and_then(|q| q.concurrency);
         let timeout = declared.queue(&queue).and_then(|q| q.timeout);
 
-        match pools.iter_mut().find(|pool| pool.connection == on) {
-            Some(pool) => {
-                pool.queues.push(queue.clone());
-                if let Some(limit) = limit {
-                    pool.limits.insert(queue.clone(), limit);
-                }
-                if let Some(timeout) = timeout {
-                    pool.timeouts.insert(queue, timeout);
-                }
+        if let Some(pool) = pools.iter_mut().find(|pool| pool.connection == on) {
+            pool.queues.push(queue.clone());
+            if let Some(limit) = limit {
+                pool.limits.insert(queue.clone(), limit);
             }
-            None => {
-                let mut limits = std::collections::BTreeMap::new();
-                if let Some(limit) = limit {
-                    limits.insert(queue.clone(), limit);
-                }
-                let mut timeouts = std::collections::BTreeMap::new();
-                if let Some(timeout) = timeout {
-                    timeouts.insert(queue.clone(), timeout);
-                }
-                pools.push(Pool {
-                    connection: on,
-                    queues: vec![queue],
-                    concurrency: budget,
-                    limits,
-                    timeouts,
-                });
+            if let Some(timeout) = timeout {
+                pool.timeouts.insert(queue, timeout);
             }
+        } else {
+            let mut limits = std::collections::BTreeMap::new();
+            if let Some(limit) = limit {
+                limits.insert(queue.clone(), limit);
+            }
+            let mut timeouts = std::collections::BTreeMap::new();
+            if let Some(timeout) = timeout {
+                timeouts.insert(queue.clone(), timeout);
+            }
+            pools.push(Pool {
+                connection: on,
+                queues: vec![queue],
+                concurrency: budget,
+                limits,
+                timeouts,
+            });
         }
     }
 
@@ -559,9 +555,10 @@ impl Command for QueueWorkCommand {
             // wrong backend, accept every job pushed to it, and drain a queue
             // nothing writes to — silently, while reporting itself healthy.
             let queue = match &pool.connection {
-                Some(name) => match manager.connection(name) {
-                    Some(queue) => queue,
-                    None => {
+                Some(name) => {
+                    if let Some(queue) = manager.connection(name) {
+                        queue
+                    } else {
                         eprintln!("`{name}` is not a declared connection.");
                         let declared: Vec<&str> = manager.connection_names().collect();
                         if declared.is_empty() {
@@ -571,7 +568,7 @@ impl Command for QueueWorkCommand {
                         }
                         return Ok(exit::FAILURE);
                     }
-                },
+                }
                 None => manager.queue(),
             };
 
@@ -1335,14 +1332,14 @@ mod tests {
             Connections::new("default")
                 .with("default", ConnectionConfig::memory())
                 .with_queue(QueueDeclaration::new("latency"))
-                .with_queue(QueueDeclaration::new("intense").timeout(Duration::from_secs(900))),
+                .with_queue(QueueDeclaration::new("intense").timeout(Duration::from_mins(15))),
         )
         .await;
 
         let pools = plan(&app, vec!["latency".into(), "intense".into()], None);
 
         assert_eq!(pools.len(), 1);
-        assert_eq!(pools[0].timeouts.get("intense"), Some(&Duration::from_secs(900)));
+        assert_eq!(pools[0].timeouts.get("intense"), Some(&Duration::from_mins(15)));
         assert!(
             !pools[0].timeouts.contains_key("latency"),
             "a queue that declared nothing must fall through to the worker's default"
@@ -1358,13 +1355,13 @@ mod tests {
         let app = app_declaring(
             Connections::new("default")
                 .with("default", ConnectionConfig::memory())
-                .with_queue(QueueDeclaration::new("intense").timeout(Duration::from_secs(900))),
+                .with_queue(QueueDeclaration::new("intense").timeout(Duration::from_mins(15))),
         )
         .await;
 
         let pools = plan(&app, vec!["intense".into()], Some("default"));
 
-        assert_eq!(pools[0].timeouts.get("intense"), Some(&Duration::from_secs(900)));
+        assert_eq!(pools[0].timeouts.get("intense"), Some(&Duration::from_mins(15)));
     }
 
     #[tokio::test]

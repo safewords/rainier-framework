@@ -39,6 +39,7 @@ impl RedisBroadcaster {
 
     /// Use a client you already have — the point of sharing one connector
     /// between the cache, the queue and this.
+    #[must_use]
     pub fn new(client: RedisClient) -> Self {
         Self { client, prefix: String::new(), auth: None }
     }
@@ -48,6 +49,7 @@ impl RedisBroadcaster {
     /// Two applications sharing a
     /// Redis need it, and getting it wrong is silent: the publish succeeds and
     /// nobody is subscribed to what was published.
+    #[must_use]
     pub fn with_prefix(mut self, prefix: impl Into<String>) -> Self {
         self.prefix = prefix.into();
         self
@@ -59,6 +61,7 @@ impl RedisBroadcaster {
     /// Pusher-compatible — soketi is, and so is Pusher itself — because it
     /// will not let a browser subscribe to a private channel without a
     /// signature from you.
+    #[must_use]
     pub fn with_pusher_auth(mut self, auth: PusherAuth) -> Self {
         self.auth = Some(Arc::new(auth));
         self
@@ -187,12 +190,14 @@ impl RedisRelay {
     /// Only channels published under this prefix — the same prefix the
     /// [`RedisBroadcaster`] was given. Taken off the channel name before it
     /// is handed on.
+    #[must_use]
     pub fn with_prefix(mut self, prefix: impl Into<String>) -> Self {
         self.prefix = prefix.into();
         self
     }
 
     /// The pattern subscribed to: the prefix, then everything.
+    #[must_use]
     pub fn pattern(&self) -> String {
         format!("{}*", self.prefix)
     }
@@ -206,6 +211,7 @@ impl RedisRelay {
 
     /// The channel's wire name a published one stands for, the prefix off;
     /// `None` for a channel outside it.
+    #[must_use]
     pub fn channel_of<'a>(&self, published: &'a str) -> Option<&'a str> {
         published.strip_prefix(self.prefix.as_str())
     }

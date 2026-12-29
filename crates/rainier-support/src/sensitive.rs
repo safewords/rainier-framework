@@ -35,17 +35,18 @@ pub fn mark<S: AsRef<str>>(fields: impl IntoIterator<Item = S>) {
         return;
     }
     {
-        let known = names().read().unwrap_or_else(|e| e.into_inner());
+        let known = names().read().unwrap_or_else(std::sync::PoisonError::into_inner);
         if fields.iter().all(|f| known.contains(f)) {
             return;
         }
     }
-    names().write().unwrap_or_else(|e| e.into_inner()).extend(fields);
+    names().write().unwrap_or_else(std::sync::PoisonError::into_inner).extend(fields);
 }
 
 /// Whether `field` has been marked sensitive. Case-insensitive.
+#[must_use]
 pub fn is_marked(field: &str) -> bool {
-    let known = names().read().unwrap_or_else(|e| e.into_inner());
+    let known = names().read().unwrap_or_else(std::sync::PoisonError::into_inner);
     if known.is_empty() {
         return false;
     }
@@ -53,8 +54,9 @@ pub fn is_marked(field: &str) -> bool {
 }
 
 /// Every name marked so far, lower-cased and sorted.
+#[must_use]
 pub fn marked() -> Vec<String> {
-    names().read().unwrap_or_else(|e| e.into_inner()).iter().cloned().collect()
+    names().read().unwrap_or_else(std::sync::PoisonError::into_inner).iter().cloned().collect()
 }
 
 #[cfg(test)]

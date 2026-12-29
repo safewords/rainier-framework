@@ -20,11 +20,13 @@ pub struct Tagged {
 
 impl Tagged {
     /// Whether the attempt carried no trace.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.traceparent.is_none()
     }
 
     /// The span id this attempt named as the callee's parent.
+    #[must_use]
     pub fn span_id(&self) -> Option<String> {
         let context = TraceContext::parse(self.traceparent.as_deref()?).ok()?;
         Some(context.parent_id().to_string())

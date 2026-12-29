@@ -36,7 +36,7 @@ impl Queue for SyncQueue {
         "sync"
     }
 
-    fn push<'a>(&'a self, mut job: QueuedJob) -> BoxFuture<'a, Result<String>> {
+    fn push(&self, mut job: QueuedJob) -> BoxFuture<'_, Result<String>> {
         Box::pin(async move {
             job.attempts = 1;
             let id = job.id.clone();
@@ -103,8 +103,9 @@ pub struct PendingDispatch<'a> {
     unique: Option<(String, Duration)>,
 }
 
-impl<'a> PendingDispatch<'a> {
+impl PendingDispatch<'_> {
     /// Put the job on a named queue instead of its default.
+    #[must_use]
     pub fn on_queue(mut self, queue: impl Into<String>) -> Self {
         self.job = self.job.on_queue(queue);
         self
@@ -125,18 +126,21 @@ impl<'a> PendingDispatch<'a> {
     /// because a fallback here is invisible: the push succeeds, an id comes
     /// back, and the job waits in a backend whose worker is not the one anybody
     /// is watching.
+    #[must_use]
     pub fn on_connection(mut self, connection: impl Into<String>) -> Self {
         self.connection = Some(connection.into());
         self
     }
 
     /// Hold the job back for `delay`.
+    #[must_use]
     pub fn delay(mut self, delay: Duration) -> Self {
         self.job = self.job.delayed_by(delay);
         self
     }
 
     /// Override how many attempts the job gets.
+    #[must_use]
     pub fn tries(mut self, tries: u32) -> Self {
         self.job.max_attempts = tries.max(1);
         self
@@ -275,6 +279,7 @@ impl QueueManager {
     /// An empty list is ignored rather than obeyed: a worker draining no
     /// queues at all is never what was meant, and it fails silently — the
     /// worker starts, reports itself healthy, and processes nothing.
+    #[must_use]
     pub fn with_default_queues(
         mut self,
         queues: impl IntoIterator<Item = impl Into<String>>,
@@ -340,6 +345,7 @@ impl QueueManager {
     /// its own name and as the **same** backend — one built twice would give
     /// `connection("primary")` a different store from the default even though
     /// both name one declaration.
+    #[must_use]
     pub fn with_connection(mut self, name: impl Into<String>, queue: Arc<dyn Queue>) -> Self {
         self.connections.insert(name.into(), queue);
         self
@@ -409,6 +415,7 @@ impl QueueManager {
     ///
     /// A warning is logged the first time a unique job is dispatched without
     /// one, so the gap is visible rather than silent.
+    #[must_use]
     pub fn with_locks(mut self, locks: LockManager) -> Self {
         self.locks = Some(locks);
         self
@@ -418,6 +425,7 @@ impl QueueManager {
     ///
     /// The test-double form of `Queue::fake()`: a test can assert that an
     /// action queued the right job without a worker ever running it.
+    #[must_use]
     pub fn fake() -> Self {
         Self {
             queue: Arc::new(SyncQueue::new(
@@ -734,7 +742,7 @@ impl std::fmt::Debug for QueueManager {
             .field("connections", &self.connection_names().collect::<Vec<_>>())
             .field("jobs", &self.registry.names())
             .field("faking", &self.is_faking())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

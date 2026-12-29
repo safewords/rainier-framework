@@ -62,7 +62,7 @@ impl ClientRaw {
         if let Some(address) = self.ip.and_then(|a| mask_ip(a, ip)) {
             out.insert("ip".into(), json!(address));
         }
-        let agent = self.user_agent.as_deref().map(parse_user_agent).unwrap_or_default();
+        let agent = self.user_agent.as_deref().map_or_default(parse_user_agent);
         let unquote =
             |v: &Option<String>| v.as_deref().map(|v| v.trim().trim_matches('"').to_string());
 
@@ -109,6 +109,7 @@ impl ClientRaw {
 }
 
 /// An address cut to what [`ClientIp`] allows.
+#[must_use]
 pub fn mask_ip(address: IpAddr, mode: ClientIp) -> Option<String> {
     match mode {
         ClientIp::None => None,
@@ -163,6 +164,7 @@ pub enum Device {
 
 impl Device {
     /// The name the dashboard shows.
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             Device::Desktop => "desktop",
@@ -186,6 +188,7 @@ pub struct Agent {
 }
 
 /// Read a `User-Agent`.
+#[must_use]
 pub fn parse_user_agent(ua: &str) -> Agent {
     let lower = ua.to_ascii_lowercase();
     let bot = [

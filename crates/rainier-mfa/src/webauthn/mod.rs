@@ -148,6 +148,7 @@ impl PasskeyUser {
 
     /// A fresh random 32-byte handle — store it on the user and reuse it for
     /// every passkey they register.
+    #[must_use]
     pub fn random_handle() -> Vec<u8> {
         crate::random_bytes(32)
     }
@@ -255,6 +256,7 @@ impl PasskeyCredential {
 
     /// The id as unpadded base64url — what a browser calls it, and a good
     /// lookup key.
+    #[must_use]
     pub fn id_base64url(&self) -> String {
         B64URL.encode(&self.id)
     }
@@ -290,6 +292,7 @@ pub struct RegistrationState {
 
 impl RegistrationState {
     /// The user handle this ceremony is creating a passkey for.
+    #[must_use]
     pub fn user_handle(&self) -> &[u8] {
         &self.user_handle
     }
@@ -526,6 +529,7 @@ impl RelyingParty {
     }
 
     /// The RP ID.
+    #[must_use]
     pub fn id(&self) -> &str {
         &self.id
     }
@@ -891,7 +895,7 @@ impl AuthenticatorData {
 }
 
 fn now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 fn check_live(expires_at: u64) -> Result<()> {

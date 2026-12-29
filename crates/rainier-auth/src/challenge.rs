@@ -108,7 +108,7 @@ impl Challenges {
         Self {
             cache,
             prefix: "challenge:".to_string(),
-            ttl: Duration::from_secs(900),
+            ttl: Duration::from_mins(15),
             max_attempts: 5,
             digits: 6,
         }
@@ -152,6 +152,7 @@ impl Challenges {
     }
 
     /// Whether a challenge issued here can be consumed on another replica.
+    #[must_use]
     pub fn is_shared(&self) -> bool {
         self.cache.is_shared()
     }
@@ -235,9 +236,10 @@ impl Challenges {
             // together cannot both spend it.
             let removed = self.cache.forget(&key).await?;
             self.cache.forget(&attempts_key).await?;
-            return match removed {
-                true => Ok(()),
-                false => Err(Error::unauthorized("That code is not valid.")),
+            return if removed {
+                Ok(())
+            } else {
+                Err(Error::unauthorized("That code is not valid."))
             };
         }
 
@@ -323,7 +325,7 @@ impl std::fmt::Debug for Challenges {
             .field("shared", &self.cache.is_shared())
             .field("ttl", &self.ttl)
             .field("max_attempts", &self.max_attempts)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

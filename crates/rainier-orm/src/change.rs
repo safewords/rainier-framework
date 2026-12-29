@@ -77,11 +77,13 @@ impl RowChange {
     }
 
     /// A write to `E`'s table touching rows it does not name.
+    #[must_use]
     pub fn unknown_of<E: Entity>(kind: ChangeKind) -> Self {
         Self::unknown(E::table(), kind).of_entity::<E>()
     }
 
     /// The same change, naming `E` as the entity it was built for.
+    #[must_use]
     pub fn of_entity<E: Entity>(mut self) -> Self {
         self.entity = Some(std::any::type_name::<E>());
         self
@@ -134,6 +136,7 @@ impl RowChange {
     }
 
     /// Whether this change may have touched the row keyed `key` in `table`.
+    #[must_use]
     pub fn may_touch(&self, table: &str, key: &str) -> bool {
         self.table == table
             && match &self.keys {
@@ -154,6 +157,7 @@ fn short_type_name(path: &'static str) -> &'static str {
 ///
 /// An auto-increment key the insert leaves to the database reads as `0` and is
 /// `None` here: the row is not yet known by it.
+#[must_use]
 pub fn key_string(value: &Value) -> Option<String> {
     match value {
         Value::TinyInt(Some(n)) => nonzero(i64::from(*n)),
@@ -164,7 +168,7 @@ pub fn key_string(value: &Value) -> Option<String> {
         Value::SmallUnsigned(Some(n)) => nonzero_u(u64::from(*n)),
         Value::Unsigned(Some(n)) => nonzero_u(u64::from(*n)),
         Value::BigUnsigned(Some(n)) => nonzero_u(*n),
-        Value::String(Some(s)) => Some(s.to_string()),
+        Value::String(Some(s)) => Some(s.clone()),
         Value::Char(Some(c)) => Some(c.to_string()),
         #[allow(unreachable_patterns)]
         _ => None,

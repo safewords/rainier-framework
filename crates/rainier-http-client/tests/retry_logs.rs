@@ -1,4 +1,5 @@
 use std::fmt::Debug;
+use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -18,7 +19,7 @@ struct Line(String);
 
 impl Visit for Line {
     fn record_debug(&mut self, field: &Field, value: &dyn Debug) {
-        self.0.push_str(&format!(" {field}={value:?}"));
+        let _ = write!(self.0, " {field}={value:?}");
     }
 }
 
@@ -43,7 +44,7 @@ impl Subscriber for Lines {
 struct Unreachable;
 
 impl Transport for Unreachable {
-    fn send<'a>(&'a self, _: OutboundRequest) -> BoxFuture<'a, Result<RawResponse>> {
+    fn send(&self, _: OutboundRequest) -> BoxFuture<'_, Result<RawResponse>> {
         Box::pin(async { Err(Error::service_unavailable("nobody answered")) })
     }
 
@@ -55,7 +56,7 @@ impl Transport for Unreachable {
 struct Busy;
 
 impl Transport for Busy {
-    fn send<'a>(&'a self, _: OutboundRequest) -> BoxFuture<'a, Result<RawResponse>> {
+    fn send(&self, _: OutboundRequest) -> BoxFuture<'_, Result<RawResponse>> {
         Box::pin(async {
             Ok(RawResponse { status: 503, headers: Default::default(), body: Vec::new() })
         })

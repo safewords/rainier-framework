@@ -204,7 +204,7 @@ struct Running(Arc<std::sync::Mutex<BTreeMap<String, usize>>>);
 
 impl Running {
     fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, usize>> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn started(&self, queue: &str) {
@@ -524,18 +524,21 @@ impl Default for WorkerOptions {
 impl WorkerOptions {
     /// Renew a running job's reservation this often — see
     /// [`renew_every`](Self::renew_every). `None` never renews.
+    #[must_use]
     pub fn renew_every(mut self, every: Option<Duration>) -> Self {
         self.renew_every = every.filter(|d| !d.is_zero());
         self
     }
 
     /// Serve these queues, in priority order.
+    #[must_use]
     pub fn queues(mut self, queues: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.queues = queues.into_iter().map(Into::into).collect();
         self
     }
 
     /// Wait this long between polls of an empty queue.
+    #[must_use]
     pub fn sleep(mut self, sleep: Duration) -> Self {
         self.sleep = sleep;
         self
@@ -543,12 +546,14 @@ impl WorkerOptions {
 
     /// Back off while idle: double the wait after each empty poll in a row, up
     /// to `max`. See [`max_idle_sleep`](Self::max_idle_sleep).
+    #[must_use]
     pub fn idle_backoff(mut self, max: Duration) -> Self {
         self.max_idle_sleep = Some(max);
         self
     }
 
     /// The wait after `consecutive` empty polls in a row (the first is `1`).
+    #[must_use]
     pub fn idle_sleep(&self, consecutive: u32) -> Duration {
         match self.max_idle_sleep {
             None => self.sleep,
@@ -560,6 +565,7 @@ impl WorkerOptions {
     }
 
     /// Stop after `max` jobs — for a worker that should recycle periodically.
+    #[must_use]
     pub fn max_jobs(mut self, max: u64) -> Self {
         self.max_jobs = Some(max);
         self
@@ -570,6 +576,7 @@ impl WorkerOptions {
     /// Clamped to at least one: a worker admitting zero jobs is a process that
     /// reports itself healthy and drains nothing, which is the failure this
     /// crate spends the most effort avoiding.
+    #[must_use]
     pub fn concurrency(mut self, concurrency: usize) -> Self {
         self.concurrency = concurrency.max(1);
         self
@@ -580,12 +587,14 @@ impl WorkerOptions {
     ///
     /// Clamped to at least one, for the same reason: a queue admitting zero is
     /// drained by nobody while the worker reports itself healthy.
+    #[must_use]
     pub fn queue_limit(mut self, queue: impl Into<String>, limit: usize) -> Self {
         self.queue_limits.insert(queue.into(), limit.max(1));
         self
     }
 
     /// Return as soon as there is nothing left to do.
+    #[must_use]
     pub fn stop_when_empty(mut self) -> Self {
         self.stop_when_empty = true;
         self
@@ -596,6 +605,7 @@ impl WorkerOptions {
     ///
     /// The worker's own default. To overrule a declaration, use
     /// [`override_timeout`](Self::override_timeout).
+    #[must_use]
     pub fn timeout(mut self, timeout: Option<Duration>) -> Self {
         self.timeout = timeout;
         self
@@ -606,6 +616,7 @@ impl WorkerOptions {
     /// For an operator taking the wheel — draining a backlog, reproducing a
     /// hang. `None` means no limit at all. Not for a chart: see
     /// [`WorkerOptions::timeout_override`].
+    #[must_use]
     pub fn override_timeout(mut self, timeout: Option<Duration>) -> Self {
         self.timeout_override = Some(timeout);
         self
@@ -617,12 +628,14 @@ impl WorkerOptions {
     /// Set from [`QueueDeclaration::timeout`](crate::QueueDeclaration::timeout)
     /// when the worker is planned; naming it here is what a test or a
     /// hand-built worker does.
+    #[must_use]
     pub fn queue_timeout(mut self, queue: impl Into<String>, timeout: Duration) -> Self {
         self.queue_timeouts.insert(queue.into(), timeout);
         self
     }
 
     /// Stop once the worker has run this long, so a supervisor can replace it.
+    #[must_use]
     pub fn max_time(mut self, max_time: Duration) -> Self {
         self.max_time = Some(max_time);
         self
@@ -632,6 +645,7 @@ impl WorkerOptions {
     ///
     /// Raises a job's own `max_attempts` if it asked for fewer; never lowers
     /// one that asked for more.
+    #[must_use]
     pub fn tries(mut self, tries: u32) -> Self {
         self.tries = Some(tries);
         self
@@ -640,18 +654,21 @@ impl WorkerOptions {
     /// Give up after this many back-to-back broker failures.
     ///
     /// One is the old behaviour: exit as soon as the broker refuses once.
+    #[must_use]
     pub fn max_consecutive_errors(mut self, max: u32) -> Self {
         self.max_consecutive_errors = max.max(1);
         self
     }
 
     /// Cap the wait between broker retries.
+    #[must_use]
     pub fn max_error_backoff(mut self, backoff: Duration) -> Self {
         self.max_error_backoff = backoff;
         self
     }
 
     /// How many attempts this job actually gets under these options.
+    #[must_use]
     pub fn attempts_for(&self, job_max_attempts: u32) -> u32 {
         job_max_attempts.max(self.tries.unwrap_or(0)).max(1)
     }
@@ -663,6 +680,7 @@ impl WorkerOptions {
     /// much as not exiting: a worker that retried a dead shard in a tight loop
     /// would answer an outage with load, and every replica would do it at
     /// once.
+    #[must_use]
     pub fn error_backoff(&self, consecutive: u32) -> Duration {
         let doublings = consecutive.saturating_sub(1).min(16);
         self.sleep.saturating_mul(1u32 << doublings).min(self.max_error_backoff)
@@ -691,6 +709,7 @@ pub struct WorkerStats {
 
 impl WorkerStats {
     /// How many jobs finished, one way or the other.
+    #[must_use]
     pub fn total(&self) -> u64 {
         self.processed + self.failed
     }
@@ -743,6 +762,7 @@ impl Worker {
     ///
     /// The same manager the dispatching side uses, or the release will not find
     /// the key. `Worker::from_manager` wires it for you.
+    #[must_use]
     pub fn with_locks(mut self, locks: LockManager) -> Self {
         self.locks = Some(locks);
         self
@@ -778,6 +798,7 @@ impl Worker {
     /// `queue:work` sets one over the application's `Metrics` registry when
     /// one is bound — see `rainier_framework::observability`.
     #[cfg(feature = "telemetry")]
+    #[must_use]
     pub fn with_observer(mut self, observer: Arc<dyn crate::telemetry::QueueObserver>) -> Self {
         self.observer = Some(observer);
         self
@@ -798,6 +819,7 @@ impl Worker {
     /// [`QueueSampled`](crate::QueueSampled) — the depth with this worker's
     /// running jobs and its slots for the queue, which is what Lookout's
     /// queue view reads.
+    #[must_use]
     pub fn sample_depth_every(mut self, interval: Option<Duration>) -> Self {
         self.depth_interval = interval.filter(|interval| !interval.is_zero());
         self
@@ -815,12 +837,14 @@ impl Worker {
     /// and bookkeeping cover both paths equally, because the pod watch
     /// returns success/failure the way `handle()` does.
     #[cfg(feature = "kubernetes")]
+    #[must_use]
     pub fn with_kubernetes(mut self, runner: Arc<crate::kubernetes::KubernetesDispatcher>) -> Self {
         self.k8s_runner = Some(runner);
         self
     }
 
     /// Fire lifecycle events through `events`.
+    #[must_use]
     pub fn with_events(mut self, events: Arc<Dispatcher>) -> Self {
         self.events = Some(events);
         self
@@ -839,6 +863,7 @@ impl Worker {
     /// ([`rainier_events::report::install`]), and nowhere when none is
     /// installed. Independent of [`with_events`](Self::with_events): the
     /// reporter dispatches on its own dispatcher.
+    #[must_use]
     pub fn with_reporter(mut self, reporter: Reporter) -> Self {
         self.reporter = Some(reporter);
         self
@@ -855,6 +880,7 @@ impl Worker {
     /// Without one, reports carry the driver's own label (`"redis"`, `"sqs"`,
     /// `"database"`, …) — which cannot tell two connections on the same
     /// driver apart.
+    #[must_use]
     pub fn with_connection(mut self, name: impl Into<String>) -> Self {
         self.connection = Some(name.into());
         self
@@ -867,6 +893,7 @@ impl Worker {
     }
 
     /// Configure the loop.
+    #[must_use]
     pub fn with_options(mut self, options: WorkerOptions) -> Self {
         self.options = options;
         self
@@ -1192,7 +1219,7 @@ impl Worker {
                             tokio::time::sleep(backoff).await;
                         } else {
                             tokio::select! {
-                                _ = tokio::time::sleep(backoff) => {}
+                                () = tokio::time::sleep(backoff) => {}
                                 Some((queue, outcome)) = in_flight.next() => {
                                     running.finished(&queue);
                                     tally(&mut stats, outcome);
@@ -1420,7 +1447,7 @@ impl Worker {
                 .or(self.options.timeout),
         };
 
-        let outcome = self.run_renewing(&job, &context, timeout, ran).await;
+        let outcome = Box::pin(self.run_renewing(&job, &context, timeout, ran)).await;
         ran.handle = started.elapsed();
 
         match outcome {
@@ -1487,7 +1514,7 @@ impl Worker {
         timeout: Option<Duration>,
         ran: &mut Ran,
     ) -> std::result::Result<(), Box<JobFailure>> {
-        let handler = self.run_handler(job, context, timeout, ran);
+        let handler = Box::pin(self.run_handler(job, context, timeout, ran));
         let Some(every) = self.options.renew_every else {
             return handler.await;
         };
@@ -1598,13 +1625,14 @@ impl Worker {
         // [`CatchPanic`].
         let run = CatchPanic(self.registry.run(job, Arc::clone(context)));
         let outcome = match timeout {
-            Some(timeout) => match tokio::time::timeout(timeout, run).await {
-                Ok(result) => result,
-                Err(_) => {
+            Some(timeout) => {
+                if let Ok(result) = tokio::time::timeout(timeout, run).await {
+                    result
+                } else {
                     ran.timed_out = true;
                     Ok(Err(Error::internal(format!("the job exceeded its {timeout:?} timeout"))))
                 }
-            },
+            }
             None => run.await,
         };
         match outcome {
@@ -1784,7 +1812,7 @@ fn kubernetes_attempt(job: &QueuedJob) -> u32 {
 /// inverts in a queue worker, where the "saying so" is the process dying. A
 /// deployment configured `MAIL_DRIVER=smtp` without the matching cargo
 /// feature, and the first job to send mail put the worker into
-/// CrashLoopBackOff, taking the whole default queue with it.
+/// `CrashLoopBackOff`, taking the whole default queue with it.
 ///
 /// So a panicking job becomes a failing job: it retries on the normal
 /// schedule, lands in the failed-job table when its attempts run out, and the
@@ -1853,7 +1881,7 @@ impl std::fmt::Debug for Worker {
             .field("stopping", &self.is_stopping())
             .field("reporter", &self.reporter.is_some())
             .field("connection", &self.connection())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -2050,7 +2078,7 @@ mod tests {
     /// last: a poisoned mutex here would turn one real failure into a cascade
     /// of unrelated ones.
     fn observing() -> std::sync::MutexGuard<'static, ()> {
-        OBSERVED.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        OBSERVED.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Sleeps, so overlapping runs are observable.
@@ -2276,7 +2304,7 @@ mod tests {
     /// Take the serial lock and configure `Flaky` for this test. The guard
     /// must be bound, or the lock is released immediately.
     fn reset(succeed_from: u32) -> std::sync::MutexGuard<'static, ()> {
-        let guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let guard = SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         ATTEMPTS.store(0, Ordering::SeqCst);
         SUCCEED_FROM.store(succeed_from, Ordering::SeqCst);
         guard
@@ -2968,7 +2996,7 @@ mod tests {
         fn name(&self) -> &str {
             "renewing"
         }
-        fn push<'q>(&'q self, job: QueuedJob) -> BoxFuture<'q, Result<String>> {
+        fn push(&self, job: QueuedJob) -> BoxFuture<'_, Result<String>> {
             self.inner.push(job)
         }
         fn reserve<'q>(&'q self, queue: &'q str) -> BoxFuture<'q, Result<Option<QueuedJob>>> {
@@ -3066,7 +3094,7 @@ mod tests {
         fn name(&self) -> &str {
             "unsettled"
         }
-        fn push<'q>(&'q self, job: QueuedJob) -> BoxFuture<'q, Result<String>> {
+        fn push(&self, job: QueuedJob) -> BoxFuture<'_, Result<String>> {
             self.inner.push(job)
         }
         fn reserve<'q>(&'q self, queue: &'q str) -> BoxFuture<'q, Result<Option<QueuedJob>>> {
@@ -3462,7 +3490,7 @@ mod tests {
             "flaky-broker"
         }
 
-        fn push<'q>(&'q self, job: QueuedJob) -> BoxFuture<'q, Result<String>> {
+        fn push(&self, job: QueuedJob) -> BoxFuture<'_, Result<String>> {
             self.inner.push(job)
         }
 

@@ -48,6 +48,7 @@ impl Channel {
     ///
     /// What an [authoriser](crate::ChannelRegistry) pattern is matched
     /// against: `orders.7`, not `private-orders.7`.
+    #[must_use]
     pub fn name(&self) -> &str {
         match self {
             Channel::Public(name) | Channel::Private(name) | Channel::Presence(name) => name,
@@ -55,6 +56,7 @@ impl Channel {
     }
 
     /// The name as it appears on the wire, prefix and all.
+    #[must_use]
     pub fn wire_name(&self) -> String {
         match self {
             Channel::Public(name) => name.clone(),
@@ -64,11 +66,13 @@ impl Channel {
     }
 
     /// Whether subscribing to it has to be authorised.
+    #[must_use]
     pub fn needs_authorisation(&self) -> bool {
         !matches!(self, Channel::Public(_))
     }
 
     /// Whether it carries a roster.
+    #[must_use]
     pub fn is_presence(&self) -> bool {
         matches!(self, Channel::Presence(_))
     }
@@ -78,6 +82,7 @@ impl Channel {
     /// What the authorisation endpoint receives: the client sends
     /// `private-orders.7` and the prefix is the only thing saying which kind it
     /// meant.
+    #[must_use]
     pub fn from_wire_name(wire: &str) -> Self {
         if let Some(name) = wire.strip_prefix("private-") {
             Channel::Private(name.to_string())

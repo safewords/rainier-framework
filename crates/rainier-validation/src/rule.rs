@@ -120,6 +120,7 @@ impl std::fmt::Debug for Rule {
 
 impl Rule {
     /// The rule's name, as it appears in a failure message.
+    #[must_use]
     pub fn name(&self) -> &'static str {
         match self {
             Rule::Required => "required",
@@ -159,6 +160,7 @@ impl Rule {
     ///
     /// Only the presence rules do. Everything else defers to them, which is
     /// what makes optional fields work without a rule combinator.
+    #[must_use]
     pub fn applies_to_missing(&self) -> bool {
         matches!(self, Rule::Required | Rule::Present | Rule::NotNull)
     }
@@ -167,6 +169,7 @@ impl Rule {
     ///
     /// `field` names it for the message, and `all` is the whole input, which
     /// the cross-field rules need.
+    #[must_use]
     pub fn check(&self, field: &str, value: Option<&Value>, all: &Value) -> Outcome {
         self.check_among(field, value, all, false)
     }
@@ -175,6 +178,7 @@ impl Rule {
     /// [`Rule::String`]. A field that is text is measured by its length
     /// whatever it spells: `"1e9"` is three characters of password, not a
     /// billion, and a megabyte of zeros is not the number nought.
+    #[must_use]
     pub fn check_among(
         &self,
         field: &str,
@@ -263,6 +267,7 @@ impl Rule {
                     (n - *size).abs() < f64::EPSILON,
                     format!("The {name} field must be {}.", trim_float(*size)),
                 ),
+                #[allow(clippy::float_cmp, reason = "a length is whole, so equality is exact")]
                 Measure::Length(len) => check(
                     len as f64 == *size,
                     format!("The {name} field must be {} {}.", trim_float(*size), unit(value)),

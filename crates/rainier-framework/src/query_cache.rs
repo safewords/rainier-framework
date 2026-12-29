@@ -144,7 +144,7 @@ pub const DEFAULT_NAME: &str = "query_cache";
 impl rainier_cache::inventory::CacheGauge for Inner {
     fn snapshot(&self) -> rainier_cache::inventory::CacheSnapshot {
         let (name, purpose) =
-            self.label.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+            self.label.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
         let stats = &self.stats;
         rainier_cache::inventory::CacheSnapshot::new(name, "query_cache")
             .driver("in-process")
@@ -207,11 +207,13 @@ impl QueryCache {
     ///
     /// Without a shared store only this process's writes are seen, which is
     /// right for a single process and a test.
+    #[must_use]
     pub fn new(db: &Database, shared: Option<Arc<dyn Cache>>) -> Self {
         Self::with_config(db, shared, QueryCacheConfig::default())
     }
 
     /// As [`new`](Self::new), with `config`.
+    #[must_use]
     pub fn with_config(
         db: &Database,
         shared: Option<Arc<dyn Cache>>,
@@ -232,7 +234,7 @@ impl QueryCache {
         });
         let gauge: Arc<dyn rainier_cache::inventory::CacheGauge> = Arc::clone(&inner) as _;
         let listed = rainier_cache::inventory::register_unique(DEFAULT_NAME, &gauge);
-        inner.label.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).0 = listed;
+        inner.label.lock().unwrap_or_else(std::sync::PoisonError::into_inner).0 = listed;
         let subscriber = Arc::downgrade(&inner);
         db.on_change(move |change: RowChange| {
             let inner = subscriber.upgrade();
@@ -249,6 +251,7 @@ impl QueryCache {
     /// Announce writes to `tables` from now on, whether or not this process
     /// has cached anything read from them yet. See the module docs: every
     /// table a cached result depends on belongs here, in every process.
+    #[must_use]
     pub fn watching(self, tables: &[&str]) -> Self {
         for table in tables {
             self.inner.table(table);
@@ -259,20 +262,22 @@ impl QueryCache {
     /// List this cache in the [`inventory`](rainier_cache::inventory) as
     /// `name`, with a sentence on what it holds — so a dashboard shows
     /// "results" and "embeddings" apart rather than two `query_cache`s.
+    #[must_use]
     pub fn named(self, name: &str, purpose: &str) -> Self {
         let gauge: Arc<dyn rainier_cache::inventory::CacheGauge> = Arc::clone(&self.inner) as _;
         let old =
-            self.inner.label.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).0.clone();
+            self.inner.label.lock().unwrap_or_else(std::sync::PoisonError::into_inner).0.clone();
         rainier_cache::inventory::deregister(&old, &gauge);
         let listed = rainier_cache::inventory::register_unique(name, &gauge);
-        *self.inner.label.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) =
+        *self.inner.label.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
             (listed, Some(purpose.to_string()));
         self
     }
 
     /// The tables this cache announces writes to.
+    #[must_use]
     pub fn watched(&self) -> Vec<String> {
-        let tables = self.inner.tables.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let tables = self.inner.tables.read().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut names: Vec<String> = tables.keys().cloned().collect();
         names.sort();
         names
@@ -340,6 +345,7 @@ impl QueryCache {
     }
 
     /// Counts since start.
+    #[must_use]
     pub fn stats(&self) -> QueryCacheStats {
         let stats = &self.inner.stats;
         QueryCacheStats {
@@ -351,11 +357,13 @@ impl QueryCache {
     }
 
     /// How many entries this process holds.
+    #[must_use]
     pub fn len(&self) -> usize {
         self.inner.lock_entries().map.len()
     }
 
     /// Whether this process holds none.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
@@ -368,16 +376,16 @@ impl QueryCache {
 
 impl Inner {
     fn lock_entries(&self) -> std::sync::MutexGuard<'_, Entries> {
-        self.entries.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.entries.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn table(&self, table: &str) -> Arc<TableGeneration> {
         if let Some(found) =
-            self.tables.read().unwrap_or_else(|poisoned| poisoned.into_inner()).get(table)
+            self.tables.read().unwrap_or_else(std::sync::PoisonError::into_inner).get(table)
         {
             return Arc::clone(found);
         }
-        let mut tables = self.tables.write().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut tables = self.tables.write().unwrap_or_else(std::sync::PoisonError::into_inner);
         Arc::clone(tables.entry(table.to_string()).or_insert_with(|| {
             Arc::new(TableGeneration {
                 table: table.to_string(),
@@ -389,7 +397,7 @@ impl Inner {
     }
 
     fn tracked(&self, table: &str) -> Option<Arc<TableGeneration>> {
-        self.tables.read().unwrap_or_else(|poisoned| poisoned.into_inner()).get(table).cloned()
+        self.tables.read().unwrap_or_else(std::sync::PoisonError::into_inner).get(table).cloned()
     }
 
     fn lookup<T: Send + Sync + 'static>(&self, key: &str) -> Option<Arc<T>> {
@@ -431,7 +439,7 @@ impl Inner {
     }
 
     fn gate(&self, key: &str) -> Arc<tokio::sync::Mutex<()>> {
-        let mut loading = self.loading.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut loading = self.loading.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(gate) = loading.get(key).and_then(Weak::upgrade) {
             return gate;
         }
@@ -471,7 +479,7 @@ impl Inner {
             let behind = generation
                 .refreshed
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .is_none_or(|at| at.elapsed() > limit);
             if behind {
                 match self.refresh_one(generation).await {
@@ -488,7 +496,7 @@ impl Inner {
         let generations: Vec<Arc<TableGeneration>> = self
             .tables
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .values()
             .cloned()
             .collect();
@@ -510,7 +518,7 @@ impl Inner {
             .and_then(|text| text.trim().parse::<u64>().ok())
             .unwrap_or(0);
         generation.shared.fetch_max(seen, Ordering::AcqRel);
-        *generation.refreshed.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) =
+        *generation.refreshed.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
             Some(Instant::now());
         Ok(())
     }
@@ -673,7 +681,7 @@ mod tests {
             match setting {
                 OnCacheFailure::Bypass => assert_eq!(*read.unwrap(), vec!["a"]),
                 OnCacheFailure::Halt => {
-                    assert_eq!(read.unwrap_err().message(), "the store is down")
+                    assert_eq!(read.unwrap_err().message(), "the store is down");
                 }
             }
         }

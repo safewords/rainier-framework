@@ -20,6 +20,7 @@ pub struct ValidationErrors {
 
 impl ValidationErrors {
     /// No failures.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -30,23 +31,26 @@ impl ValidationErrors {
     }
 
     /// Whether anything failed.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.errors.is_empty()
     }
 
     /// How many fields failed.
+    #[must_use]
     pub fn len(&self) -> usize {
         self.errors.len()
     }
 
     /// Whether `field` failed.
+    #[must_use]
     pub fn has(&self, field: &str) -> bool {
         self.errors.contains_key(field)
     }
 
     /// Every message for `field`.
     pub fn get(&self, field: &str) -> &[String] {
-        self.errors.get(field).map(Vec::as_slice).unwrap_or(&[])
+        self.errors.get(field).map_or(&[][..], Vec::as_slice)
     }
 
     /// The first message for `field`.
@@ -124,11 +128,13 @@ pub struct Validator {
 
 impl Validator {
     /// An empty validator.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Build from a [`RuleSet`].
+    #[must_use]
     pub fn from_rules(rules: RuleSet) -> Self {
         Self {
             rules: rules.into_iter().map(|(field, rules)| (field.to_string(), rules)).collect(),
@@ -140,6 +146,7 @@ impl Validator {
     ///
     /// `field` may be a dotted path (`address.city`) or contain `*` to reach
     /// into an array (`items.*.quantity`).
+    #[must_use]
     pub fn rules(mut self, field: impl Into<String>, rules: Vec<Rule>) -> Self {
         self.rules.push((field.into(), rules));
         self
@@ -147,12 +154,14 @@ impl Validator {
 
     /// Override the message for one `field.rule` pair —
     /// `custom_message("email.required", "We need your email.")`.
+    #[must_use]
     pub fn custom_message(mut self, key: impl Into<String>, message: impl Into<String>) -> Self {
         self.messages.push((key.into(), message.into()));
         self
     }
 
     /// Add several custom messages.
+    #[must_use]
     pub fn custom_messages(
         mut self,
         messages: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>,
@@ -231,8 +240,7 @@ impl Validator {
         self.messages
             .iter()
             .find(|(candidate, _)| *candidate == key)
-            .map(|(_, message)| message.clone())
-            .unwrap_or(default)
+            .map_or(default, |(_, message)| message.clone())
     }
 }
 

@@ -110,7 +110,7 @@ impl std::fmt::Debug for ProviderConfig {
             .field("userinfo_url", &self.userinfo_url)
             .field("timeout_seconds", &self.timeout_seconds)
             .field("tenant", &self.tenant)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -221,6 +221,7 @@ pub struct Sso {
 
 impl Sso {
     /// No providers.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -258,6 +259,7 @@ impl Sso {
     }
 
     /// Whether `name` is registered.
+    #[must_use]
     pub fn has(&self, name: &str) -> bool {
         self.providers.contains_key(name)
     }

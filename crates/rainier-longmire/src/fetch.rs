@@ -2,6 +2,7 @@
 
 use rainier_http_client::Http;
 use serde_json::Value;
+use std::fmt::Write as _;
 
 use crate::{Longmire, Source};
 
@@ -74,7 +75,7 @@ pub(crate) async fn send(
     if !(200..300).contains(&response.status()) {
         // A refusal Lookout explains (a validation error, a case that is not
         // there) is said in its own words, when they can be read.
-        if let Some(message) = refusal(&signed, &response) {
+        if let Some(message) = refusal(signed.as_ref(), &response) {
             return Err(message);
         }
         return Err(explain(response.status()));
@@ -101,7 +102,7 @@ fn path_and_query(url: &str) -> &str {
 /// The `message` of a 4xx answer other than a 404 (which says nothing, by
 /// design), opened from the link when it is sealed.
 fn refusal(
-    signed: &Option<(&rainier_lookout_link::LinkKey, rainier_lookout_link::Signed)>,
+    signed: Option<&(&rainier_lookout_link::LinkKey, rainier_lookout_link::Signed)>,
     response: &rainier_http_client::HttpResponse,
 ) -> Option<String> {
     let status = response.status();
@@ -126,7 +127,7 @@ fn refusal(
             .map(str::to_string)
             .collect();
         if !details.is_empty() {
-            text.push_str(&format!(" ({})", details.join(" ")));
+            let _ = write!(text, " ({})", details.join(" "));
         }
     }
     Some(text)

@@ -102,6 +102,7 @@ pub fn row_key_condition<E: Entity>(entity: &E) -> Cond {
 /// A composite key can mix a shard-encoded part with an ordinary one — a table
 /// keyed `(user_id, slot)` routes by the `user_id` half — so the scan runs over
 /// every part rather than assuming the first one decides.
+#[must_use]
 pub fn key_route<E: Entity>(values: &[Value]) -> ShardRoute {
     if E::shard_columns().is_empty() {
         return ShardRoute::Global;

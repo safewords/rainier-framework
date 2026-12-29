@@ -39,6 +39,7 @@ pub struct MiddlewareRegistry {
 
 impl MiddlewareRegistry {
     /// An empty registry.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -94,7 +95,7 @@ impl MiddlewareRegistry {
 impl std::fmt::Debug for MiddlewareRegistry {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("MiddlewareRegistry")
-            .field("global", &self.global.read().map(|g| g.labels()).unwrap_or_default())
+            .field("global", &self.global.read().map_or_default(|g| g.labels()))
             .finish()
     }
 }

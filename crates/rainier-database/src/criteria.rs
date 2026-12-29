@@ -70,6 +70,7 @@ pub enum Constraint {
 
 impl Constraint {
     /// The column this constraint applies to.
+    #[must_use]
     pub fn column(&self) -> &str {
         match self {
             Constraint::EqCi(column, _)
@@ -92,6 +93,7 @@ impl Constraint {
     ///
     /// Shard routing keys off equalities specifically: `user_id = 42` names one
     /// shard, whereas `user_id > 42` could span all of them.
+    #[must_use]
     pub fn as_equality(&self) -> Option<(&str, &Value)> {
         match self {
             Constraint::Eq(column, value) => Some((column, value)),
@@ -100,6 +102,7 @@ impl Constraint {
     }
 
     /// Render as a `sea_query` expression against an already-resolved column.
+    #[must_use]
     pub fn to_expr(&self, column: ColumnRef) -> SimpleExpr {
         let expr = Expr::col(column);
         match self {
@@ -249,21 +252,25 @@ impl Operand {
     }
 
     /// `self * other`.
+    #[must_use]
     pub fn times(self, other: Operand) -> Self {
         Self::Arithmetic(Box::new(self), Operator::Multiply, Box::new(other))
     }
 
     /// `self + other`.
+    #[must_use]
     pub fn plus(self, other: Operand) -> Self {
         Self::Arithmetic(Box::new(self), Operator::Add, Box::new(other))
     }
 
     /// `self - other`.
+    #[must_use]
     pub fn minus(self, other: Operand) -> Self {
         Self::Arithmetic(Box::new(self), Operator::Subtract, Box::new(other))
     }
 
     /// `self / other`. See [`Operator::Divide`] on what a zero divisor does.
+    #[must_use]
     pub fn divided_by(self, other: Operand) -> Self {
         Self::Arithmetic(Box::new(self), Operator::Divide, Box::new(other))
     }
@@ -272,6 +279,7 @@ impl Operand {
     ///
     /// Used to decide typing and qualification, both of which have to consider
     /// the whole expression rather than one side of it.
+    #[must_use]
     pub fn columns(&self) -> Vec<&str> {
         let mut found = Vec::new();
         self.collect_columns(&mut found);
@@ -307,6 +315,7 @@ pub enum AggregateFn {
 
 impl Projection {
     /// The column this reads, for qualification against the model's table.
+    #[must_use]
     pub fn column(&self) -> Option<&str> {
         match self {
             Projection::CountAll => None,
@@ -462,6 +471,7 @@ impl Subquery {
     }
 
     /// Correlate on a further column pair — see [`SubqueryDraft::correlate`].
+    #[must_use]
     pub fn correlate(
         mut self,
         inner_column: impl Into<String>,
@@ -472,51 +482,61 @@ impl Subquery {
     }
 
     /// `column = value`, on the subquery's own table.
+    #[must_use]
     pub fn where_eq(self, column: impl Into<String>, value: impl Into<Value>) -> Self {
         self.and(Constraint::Eq(column.into(), value.into()))
     }
 
     /// `column <> value`.
+    #[must_use]
     pub fn where_ne(self, column: impl Into<String>, value: impl Into<Value>) -> Self {
         self.and(Constraint::Ne(column.into(), value.into()))
     }
 
     /// `LOWER(column) = LOWER(value)` — see [`Criteria::where_eq_ci`].
+    #[must_use]
     pub fn where_eq_ci(self, column: impl Into<String>, value: impl Into<Value>) -> Self {
         self.and(Constraint::EqCi(column.into(), value.into()))
     }
 
     /// `column > value`.
+    #[must_use]
     pub fn where_gt(self, column: impl Into<String>, value: impl Into<Value>) -> Self {
         self.and(Constraint::Gt(column.into(), value.into()))
     }
 
     /// `column >= value`.
+    #[must_use]
     pub fn where_gte(self, column: impl Into<String>, value: impl Into<Value>) -> Self {
         self.and(Constraint::Gte(column.into(), value.into()))
     }
 
     /// `column < value`.
+    #[must_use]
     pub fn where_lt(self, column: impl Into<String>, value: impl Into<Value>) -> Self {
         self.and(Constraint::Lt(column.into(), value.into()))
     }
 
     /// `column <= value`.
+    #[must_use]
     pub fn where_lte(self, column: impl Into<String>, value: impl Into<Value>) -> Self {
         self.and(Constraint::Lte(column.into(), value.into()))
     }
 
     /// `column LIKE pattern`.
+    #[must_use]
     pub fn where_like(self, column: impl Into<String>, pattern: impl Into<String>) -> Self {
         self.and(Constraint::Like(column.into(), pattern.into()))
     }
 
     /// `column NOT LIKE pattern`.
+    #[must_use]
     pub fn where_not_like(self, column: impl Into<String>, pattern: impl Into<String>) -> Self {
         self.and(Constraint::NotLike(column.into(), pattern.into()))
     }
 
     /// `column IN (values)`. An empty set matches nothing.
+    #[must_use]
     pub fn where_in<V: Into<Value>>(
         self,
         column: impl Into<String>,
@@ -527,6 +547,7 @@ impl Subquery {
     }
 
     /// `column NOT IN (values)`.
+    #[must_use]
     pub fn where_not_in<V: Into<Value>>(
         self,
         column: impl Into<String>,
@@ -537,11 +558,13 @@ impl Subquery {
     }
 
     /// `column IS NULL`.
+    #[must_use]
     pub fn where_null(self, column: impl Into<String>) -> Self {
         self.and(Constraint::Null(column.into()))
     }
 
     /// `column IS NOT NULL`.
+    #[must_use]
     pub fn where_not_null(self, column: impl Into<String>) -> Self {
         self.and(Constraint::NotNull(column.into()))
     }
@@ -552,22 +575,26 @@ impl Subquery {
     }
 
     /// The table the subquery reads.
+    #[must_use]
     pub fn table(&self) -> &str {
         &self.table
     }
 
     /// What it selects — ignored where only existence is asked for.
+    #[must_use]
     pub fn projection(&self) -> &Projection {
         &self.projection
     }
 
     /// The `(inner_column, outer_column)` pairs tying it to the outer row.
     /// Never empty.
+    #[must_use]
     pub fn correlations(&self) -> &[(String, String)] {
         &self.correlations
     }
 
     /// Its own predicates, `AND`-combined with the correlations.
+    #[must_use]
     pub fn constraints(&self) -> &[Constraint] {
         &self.constraints
     }
@@ -592,6 +619,7 @@ pub enum SubqueryPredicate {
 
 impl SubqueryPredicate {
     /// The subquery this predicate runs.
+    #[must_use]
     pub fn subquery(&self) -> &Subquery {
         match self {
             SubqueryPredicate::Exists(sub)
@@ -640,56 +668,67 @@ pub struct OrGroup {
 
 impl OrGroup {
     /// An empty group — nothing to `OR`.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// `LOWER(column) = LOWER(value)` — see [`Criteria::where_eq_ci`].
+    #[must_use]
     pub fn where_eq_ci(self, column: impl Into<String>, value: impl Into<Value>) -> Self {
         self.or(Constraint::EqCi(column.into(), value.into()))
     }
 
     /// `column = value`.
+    #[must_use]
     pub fn where_eq(self, column: impl Into<String>, value: impl Into<Value>) -> Self {
         self.or(Constraint::Eq(column.into(), value.into()))
     }
 
     /// `column <> value`.
+    #[must_use]
     pub fn where_ne(self, column: impl Into<String>, value: impl Into<Value>) -> Self {
         self.or(Constraint::Ne(column.into(), value.into()))
     }
 
     /// `column > value`.
+    #[must_use]
     pub fn where_gt(self, column: impl Into<String>, value: impl Into<Value>) -> Self {
         self.or(Constraint::Gt(column.into(), value.into()))
     }
 
     /// `column >= value`.
+    #[must_use]
     pub fn where_gte(self, column: impl Into<String>, value: impl Into<Value>) -> Self {
         self.or(Constraint::Gte(column.into(), value.into()))
     }
 
     /// `column < value`.
+    #[must_use]
     pub fn where_lt(self, column: impl Into<String>, value: impl Into<Value>) -> Self {
         self.or(Constraint::Lt(column.into(), value.into()))
     }
 
     /// `column <= value`.
+    #[must_use]
     pub fn where_lte(self, column: impl Into<String>, value: impl Into<Value>) -> Self {
         self.or(Constraint::Lte(column.into(), value.into()))
     }
 
     /// `column LIKE pattern` — use `%` and `_` wildcards.
+    #[must_use]
     pub fn where_like(self, column: impl Into<String>, pattern: impl Into<String>) -> Self {
         self.or(Constraint::Like(column.into(), pattern.into()))
     }
 
     /// `column NOT LIKE pattern`.
+    #[must_use]
     pub fn where_not_like(self, column: impl Into<String>, pattern: impl Into<String>) -> Self {
         self.or(Constraint::NotLike(column.into(), pattern.into()))
     }
 
     /// `column IN (values)`. An empty set matches nothing.
+    #[must_use]
     pub fn where_in<V: Into<Value>>(
         self,
         column: impl Into<String>,
@@ -700,6 +739,7 @@ impl OrGroup {
     }
 
     /// `column NOT IN (values)`.
+    #[must_use]
     pub fn where_not_in<V: Into<Value>>(
         self,
         column: impl Into<String>,
@@ -710,17 +750,20 @@ impl OrGroup {
     }
 
     /// `column IS NULL`.
+    #[must_use]
     pub fn where_null(self, column: impl Into<String>) -> Self {
         self.or(Constraint::Null(column.into()))
     }
 
     /// `column IS NOT NULL`.
+    #[must_use]
     pub fn where_not_null(self, column: impl Into<String>) -> Self {
         self.or(Constraint::NotNull(column.into()))
     }
 
     /// `EXISTS (<subquery>)` as one branch of the `OR` — see
     /// [`Criteria::where_exists`].
+    #[must_use]
     pub fn where_exists(mut self, subquery: Subquery) -> Self {
         self.subqueries.push(SubqueryPredicate::Exists(subquery));
         self
@@ -728,6 +771,7 @@ impl OrGroup {
 
     /// `NOT EXISTS (<subquery>)` as one branch — see
     /// [`Criteria::where_not_exists`].
+    #[must_use]
     pub fn where_not_exists(mut self, subquery: Subquery) -> Self {
         self.subqueries.push(SubqueryPredicate::NotExists(subquery));
         self
@@ -735,6 +779,7 @@ impl OrGroup {
 
     /// `(<subquery>) <op> value` as one branch — see
     /// [`Criteria::where_subquery`].
+    #[must_use]
     pub fn where_subquery(
         mut self,
         subquery: Subquery,
@@ -746,12 +791,14 @@ impl OrGroup {
     }
 
     /// The column predicates in this group.
+    #[must_use]
     pub fn constraints(&self) -> &[Constraint] {
         &self.constraints
     }
 
     /// The subquery predicates in this group, `OR`-ed with the constraints
     /// rather than `AND`-ed with the query.
+    #[must_use]
     pub fn subquery_predicates(&self) -> &[SubqueryPredicate] {
         &self.subqueries
     }
@@ -761,6 +808,7 @@ impl OrGroup {
     /// Every kind counts. Reporting a group of one `EXISTS` as empty is what let
     /// the `AND (…)` around it disappear, and a disappearing filter returns
     /// *more* rows — the direction that leaks.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.constraints.is_empty() && self.subqueries.is_empty()
     }
@@ -906,68 +954,80 @@ impl Derived {
     }
 
     /// Select a projection under a name the outer query can read.
+    #[must_use]
     pub fn select(mut self, projection: Projection, alias: impl Into<String>) -> Self {
         self.projections.push((projection, alias.into()));
         self
     }
 
     /// `GROUP BY projection`.
+    #[must_use]
     pub fn group_by(mut self, projection: Projection) -> Self {
         self.groups.push(projection);
         self
     }
 
     /// `column = value`.
+    #[must_use]
     pub fn where_eq(mut self, column: impl Into<String>, value: impl Into<Value>) -> Self {
         self.constraints.push(Constraint::Eq(column.into(), value.into()));
         self
     }
 
     /// `column <> value`.
+    #[must_use]
     pub fn where_ne(mut self, column: impl Into<String>, value: impl Into<Value>) -> Self {
         self.constraints.push(Constraint::Ne(column.into(), value.into()));
         self
     }
 
     /// `column IS NULL`.
+    #[must_use]
     pub fn where_null(mut self, column: impl Into<String>) -> Self {
         self.constraints.push(Constraint::Null(column.into()));
         self
     }
 
     /// `column IS NOT NULL`.
+    #[must_use]
     pub fn where_not_null(mut self, column: impl Into<String>) -> Self {
         self.constraints.push(Constraint::NotNull(column.into()));
         self
     }
 
     /// `column LIKE pattern`.
+    #[must_use]
     pub fn where_like(mut self, column: impl Into<String>, pattern: impl Into<String>) -> Self {
         self.constraints.push(Constraint::Like(column.into(), pattern.into()));
         self
     }
 
     /// The table this selects from.
+    #[must_use]
     pub fn table(&self) -> &str {
         &self.table
     }
 
     /// The name the outer query refers to it by.
+    #[must_use]
     pub fn alias(&self) -> &str {
         &self.alias
     }
 
     /// What it selects.
+    #[must_use]
     pub fn projections(&self) -> &[(Projection, String)] {
         &self.projections
     }
 
     /// What it groups by.
+    #[must_use]
     pub fn groups(&self) -> &[Projection] {
         &self.groups
     }
 
     /// Its own filters.
+    #[must_use]
     pub fn constraints(&self) -> &[Constraint] {
         &self.constraints
     }
@@ -1020,6 +1080,7 @@ pub struct Criteria {
 
 impl Criteria {
     /// No constraints — every row.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -1032,12 +1093,14 @@ impl Criteria {
     /// application ported from MySQL keeps working in production and starts
     /// failing to find rows in its own test suite — the same shape of bug as a
     /// dialect-specific function, arrived at through a default nobody set.
+    #[must_use]
     pub fn where_eq_ci(mut self, column: impl Into<String>, value: impl Into<Value>) -> Self {
         self.constraints.push(Constraint::EqCi(column.into(), value.into()));
         self
     }
 
     /// `SELECT DISTINCT …`.
+    #[must_use]
     pub fn distinct(mut self) -> Self {
         self.distinct = true;
         self
@@ -1073,6 +1136,7 @@ impl Criteria {
     /// which refuses that case at compile time, a `Criteria` is built without
     /// knowing which model it will be run against, so there is no type here to
     /// refuse it with.
+    #[must_use]
     pub fn with_trashed(mut self) -> Self {
         self.trash = TrashScope::WithTrashed;
         self
@@ -1086,6 +1150,7 @@ impl Criteria {
     /// cannot delete rows has no deleted ones — and it is the safe direction:
     /// the alternative reading ("no column, so no predicate") hands a trash view
     /// every live row in the table.
+    #[must_use]
     pub fn only_trashed(mut self) -> Self {
         self.trash = TrashScope::OnlyTrashed;
         self
@@ -1096,64 +1161,75 @@ impl Criteria {
     /// [`Active`](TrashScope::Active) unless [`with_trashed`](Self::with_trashed)
     /// or [`only_trashed`](Self::only_trashed) was called — the default that
     /// makes forgetting to choose the safe outcome rather than the leaky one.
+    #[must_use]
     pub fn trash_scope(&self) -> TrashScope {
         self.trash
     }
 
     /// Whether the query is `DISTINCT`.
+    #[must_use]
     pub fn is_distinct(&self) -> bool {
         self.distinct
     }
 
     /// `column = value`.
+    #[must_use]
     pub fn where_eq(mut self, column: impl Into<String>, value: impl Into<Value>) -> Self {
         self.constraints.push(Constraint::Eq(column.into(), value.into()));
         self
     }
 
     /// `column <> value`.
+    #[must_use]
     pub fn where_ne(mut self, column: impl Into<String>, value: impl Into<Value>) -> Self {
         self.constraints.push(Constraint::Ne(column.into(), value.into()));
         self
     }
 
     /// `column > value`.
+    #[must_use]
     pub fn where_gt(mut self, column: impl Into<String>, value: impl Into<Value>) -> Self {
         self.constraints.push(Constraint::Gt(column.into(), value.into()));
         self
     }
 
     /// `column >= value`.
+    #[must_use]
     pub fn where_gte(mut self, column: impl Into<String>, value: impl Into<Value>) -> Self {
         self.constraints.push(Constraint::Gte(column.into(), value.into()));
         self
     }
 
     /// `column < value`.
+    #[must_use]
     pub fn where_lt(mut self, column: impl Into<String>, value: impl Into<Value>) -> Self {
         self.constraints.push(Constraint::Lt(column.into(), value.into()));
         self
     }
 
     /// `column <= value`.
+    #[must_use]
     pub fn where_lte(mut self, column: impl Into<String>, value: impl Into<Value>) -> Self {
         self.constraints.push(Constraint::Lte(column.into(), value.into()));
         self
     }
 
     /// `column LIKE pattern` — use `%` and `_` wildcards.
+    #[must_use]
     pub fn where_like(mut self, column: impl Into<String>, pattern: impl Into<String>) -> Self {
         self.constraints.push(Constraint::Like(column.into(), pattern.into()));
         self
     }
 
     /// `column NOT LIKE pattern`.
+    #[must_use]
     pub fn where_not_like(mut self, column: impl Into<String>, pattern: impl Into<String>) -> Self {
         self.constraints.push(Constraint::NotLike(column.into(), pattern.into()));
         self
     }
 
     /// `column IN (values)`. An empty set matches nothing.
+    #[must_use]
     pub fn where_in<V: Into<Value>>(
         mut self,
         column: impl Into<String>,
@@ -1165,6 +1241,7 @@ impl Criteria {
     }
 
     /// `column NOT IN (values)`.
+    #[must_use]
     pub fn where_not_in<V: Into<Value>>(
         mut self,
         column: impl Into<String>,
@@ -1176,12 +1253,14 @@ impl Criteria {
     }
 
     /// `column IS NULL`.
+    #[must_use]
     pub fn where_null(mut self, column: impl Into<String>) -> Self {
         self.constraints.push(Constraint::Null(column.into()));
         self
     }
 
     /// `column IS NOT NULL`.
+    #[must_use]
     pub fn where_not_null(mut self, column: impl Into<String>) -> Self {
         self.constraints.push(Constraint::NotNull(column.into()));
         self
@@ -1192,6 +1271,7 @@ impl Criteria {
     /// For filtering the root model only — the joined table is not decoded, and
     /// the join cannot span backends. Compose across entities in your own code
     /// instead; see Rainier ORM's notes on why relationships stay explicit.
+    #[must_use]
     pub fn join(
         mut self,
         table: impl Into<String>,
@@ -1207,6 +1287,7 @@ impl Criteria {
     /// See [`Derived`] for what this is for — chiefly aggregating twice, which
     /// SQL will not let a single statement do, and joining the latest row per
     /// group without multiplying by every row in it.
+    #[must_use]
     pub fn join_derived(
         mut self,
         derived: Derived,
@@ -1221,6 +1302,7 @@ impl Criteria {
     ///
     /// Keeps the outer row when the derived table has nothing for it — which
     /// for an aggregate means the joined columns come back `NULL`, not zero.
+    #[must_use]
     pub fn left_join_derived(
         mut self,
         derived: Derived,
@@ -1232,6 +1314,7 @@ impl Criteria {
     }
 
     /// `LEFT JOIN table ON model.local = table.foreign`.
+    #[must_use]
     pub fn left_join(
         mut self,
         table: impl Into<String>,
@@ -1261,6 +1344,7 @@ impl Criteria {
     /// `DECIMAL` whatever it aggregated, so asking for an integer emits the
     /// `CAST` that makes it one. Otherwise this would document the mismatch
     /// rather than fix it.
+    #[must_use]
     pub fn select_as(
         mut self,
         projection: Projection,
@@ -1274,6 +1358,7 @@ impl Criteria {
     }
 
     /// The type a caller asked for an alias to be read back as, if any.
+    #[must_use]
     pub fn projection_type(&self, alias: &str) -> Option<ColumnType> {
         self.projection_types.iter().find(|(name, _)| name == alias).map(|(_, ty)| *ty)
     }
@@ -1283,6 +1368,7 @@ impl Criteria {
     /// Selecting anything at all switches the query from "the model's columns"
     /// to exactly what was asked for, so a result is read by alias rather than
     /// decoded into the entity.
+    #[must_use]
     pub fn select(mut self, projection: Projection, alias: impl Into<String>) -> Self {
         self.projections.push((projection, alias.into()));
         self
@@ -1315,6 +1401,7 @@ impl Criteria {
     /// A group with no predicates at all is dropped, because `AND ()` is not
     /// SQL. That is the one empty case: a group holding only a subquery
     /// predicate is *not* empty and is not dropped.
+    #[must_use]
     pub fn or_where(mut self, group: impl FnOnce(OrGroup) -> OrGroup) -> Self {
         let built = group(OrGroup::new());
         if !built.is_empty() {
@@ -1324,6 +1411,7 @@ impl Criteria {
     }
 
     /// The `OR` groups, each `AND`-ed with the top-level predicates.
+    #[must_use]
     pub fn or_groups(&self) -> &[OrGroup] {
         &self.or_groups
     }
@@ -1347,6 +1435,7 @@ impl Criteria {
     ///     Subquery::count("comments").correlate("post_id", "id").where_null("deleted_at"),
     /// );
     /// ```
+    #[must_use]
     pub fn where_exists(mut self, subquery: Subquery) -> Self {
         self.subqueries.push(SubqueryPredicate::Exists(subquery));
         self
@@ -1359,6 +1448,7 @@ impl Criteria {
     /// NULL` — reads "no matching row" off a null, so it is wrong for any
     /// column the matching row could itself hold null in: the row is there and
     /// the test says it is not.
+    #[must_use]
     pub fn where_not_exists(mut self, subquery: Subquery) -> Self {
         self.subqueries.push(SubqueryPredicate::NotExists(subquery));
         self
@@ -1383,6 +1473,7 @@ impl Criteria {
     ///     2_i64,
     /// );
     /// ```
+    #[must_use]
     pub fn where_subquery(
         mut self,
         subquery: Subquery,
@@ -1394,33 +1485,39 @@ impl Criteria {
     }
 
     /// The subquery predicates, each `AND`-ed with the rest.
+    #[must_use]
     pub fn subquery_predicates(&self) -> &[SubqueryPredicate] {
         &self.subqueries
     }
 
     /// `GROUP BY projection`.
+    #[must_use]
     pub fn group_by(mut self, projection: Projection) -> Self {
         self.groups.push(projection);
         self
     }
 
     /// `ORDER BY alias` — ordering by something [`select`](Self::select) named.
+    #[must_use]
     pub fn order_by_alias(mut self, alias: impl Into<String>, descending: bool) -> Self {
         self.alias_orders.push((alias.into(), descending));
         self
     }
 
     /// The selected projections, if any.
+    #[must_use]
     pub fn projections(&self) -> &[(Projection, String)] {
         &self.projections
     }
 
     /// What the query groups by.
+    #[must_use]
     pub fn groups(&self) -> &[Projection] {
         &self.groups
     }
 
     /// Ordering expressed against selected aliases.
+    #[must_use]
     pub fn alias_orders(&self) -> &[(String, bool)] {
         &self.alias_orders
     }
@@ -1436,12 +1533,14 @@ impl Criteria {
     }
 
     /// `ORDER BY column ASC`.
+    #[must_use]
     pub fn order_by(mut self, column: impl Into<String>) -> Self {
         self.orders.push((column.into(), false));
         self
     }
 
     /// `ORDER BY column DESC`.
+    #[must_use]
     pub fn order_by_desc(mut self, column: impl Into<String>) -> Self {
         self.orders.push((column.into(), true));
         self
@@ -1454,6 +1553,7 @@ impl Criteria {
     /// write "no limit", used to take the process down inside sea-query rather
     /// than return an error. No table has more than `i64::MAX` rows, so the
     /// clamp changes no result.
+    #[must_use]
     pub fn limit(mut self, n: u64) -> Self {
         self.limit = Some(Ord::min(n, i64::MAX as u64));
         self
@@ -1461,6 +1561,7 @@ impl Criteria {
 
     /// `OFFSET n`. Clamped like [`limit`](Self::limit), and for the same
     /// reason.
+    #[must_use]
     pub fn offset(mut self, n: u64) -> Self {
         self.offset = Some(Ord::min(n, i64::MAX as u64));
         self
@@ -1473,6 +1574,7 @@ impl Criteria {
     /// It filters every statement this criteria builds — the `SELECT`, its
     /// `COUNT`, and an `UPDATE` or `DELETE` by it — exactly as the `where_*`
     /// methods do.
+    #[must_use]
     pub fn where_expr(mut self, predicate: Predicate) -> Self {
         self.predicates.push(predicate);
         self
@@ -1481,6 +1583,7 @@ impl Criteria {
     /// `HAVING predicate` — a filter on groups, after aggregation. Only an
     /// aggregate query ([`Repository::aggregate`](crate::Repository::aggregate))
     /// has groups to filter.
+    #[must_use]
     pub fn having(mut self, predicate: Predicate) -> Self {
         self.havings.push(predicate);
         self
@@ -1488,11 +1591,13 @@ impl Criteria {
 
     /// Select an [`Expression`] as `alias`. The expression form of
     /// [`select`](Criteria::select).
+    #[must_use]
     pub fn select_expr(self, expression: Expression, alias: impl Into<String>) -> Self {
         self.select(Projection::from(expression), alias)
     }
 
     /// `GROUP BY expression`.
+    #[must_use]
     pub fn group_by_expr(self, expression: Expression) -> Self {
         self.group_by(Projection::from(expression))
     }
@@ -1503,6 +1608,7 @@ impl Criteria {
     /// [`order_by`](Criteria::order_by), whatever order they were called in.
     /// When the two are mixed and the order matters, write every term here —
     /// `order_by_expr(col("x"), false)` is a column order.
+    #[must_use]
     pub fn order_by_expr(mut self, expression: Expression, descending: bool) -> Self {
         self.expr_orders.push((expression, descending));
         self
@@ -1513,6 +1619,7 @@ impl Criteria {
     /// The general join: any `ON` condition, and an alias, which is what
     /// joining one table twice needs — a follower of a follower, or both ends
     /// of a block list. Columns of the joined table are `"alias.column"`.
+    #[must_use]
     pub fn join_as(
         mut self,
         table: impl Into<String>,
@@ -1529,6 +1636,7 @@ impl Criteria {
     /// in the `WHERE`, this is an anti-join: "rows with no matching row for
     /// *this* viewer", which a `WHERE` alone cannot say without losing the
     /// rows that have no match at all.
+    #[must_use]
     pub fn left_join_as(
         mut self,
         table: impl Into<String>,
@@ -1540,16 +1648,19 @@ impl Criteria {
     }
 
     /// The recorded general predicates.
+    #[must_use]
     pub fn predicates(&self) -> &[Predicate] {
         &self.predicates
     }
 
     /// The recorded `HAVING` predicates.
+    #[must_use]
     pub fn havings(&self) -> &[Predicate] {
         &self.havings
     }
 
     /// The recorded expression orders.
+    #[must_use]
     pub fn expr_orders(&self) -> &[(Expression, bool)] {
         &self.expr_orders
     }
@@ -1563,6 +1674,7 @@ impl Criteria {
     /// of it is appended,
     /// its paging wins wherever it sets any, and a soft-delete scope on either
     /// side survives.
+    #[must_use]
     pub fn merge(mut self, other: Criteria) -> Self {
         self.constraints.extend(other.constraints);
         self.joins.extend(other.joins);
@@ -1601,6 +1713,7 @@ impl Criteria {
     }
 
     /// Apply `scope` only if `condition` holds.
+    #[must_use]
     pub fn when(self, condition: bool, scope: impl FnOnce(Self) -> Self) -> Self {
         if condition {
             scope(self)
@@ -1616,6 +1729,7 @@ impl Criteria {
     /// constraints. A criteria whose only predicate is an `OR` group or an
     /// `EXISTS` is filtering just as hard, and reporting it empty invites a
     /// caller to skip the `WHERE` and read the whole table.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.constraints.is_empty()
             && self.joins.is_empty()
@@ -1628,6 +1742,7 @@ impl Criteria {
     }
 
     /// The recorded predicates.
+    #[must_use]
     pub fn constraints(&self) -> &[Constraint] {
         &self.constraints
     }
@@ -1638,16 +1753,19 @@ impl Criteria {
     }
 
     /// The recorded ordering, as `(column, descending)`.
+    #[must_use]
     pub fn orders(&self) -> &[(String, bool)] {
         &self.orders
     }
 
     /// The recorded limit.
+    #[must_use]
     pub fn limit_value(&self) -> Option<u64> {
         self.limit
     }
 
     /// The recorded offset.
+    #[must_use]
     pub fn offset_value(&self) -> Option<u64> {
         self.offset
     }

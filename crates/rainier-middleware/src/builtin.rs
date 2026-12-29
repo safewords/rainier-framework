@@ -29,11 +29,13 @@ impl Default for TrimStrings {
 
 impl TrimStrings {
     /// Trim everything except `password` and `password_confirmation`.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Replace the exception list.
+    #[must_use]
     pub fn except(mut self, keys: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.except = keys.into_iter().map(Into::into).collect();
         self
@@ -113,6 +115,7 @@ pub struct AddHeaders {
 
 impl AddHeaders {
     /// No headers yet.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -123,6 +126,7 @@ impl AddHeaders {
     /// `Content-Security-Policy`: HSTS is unsafe to set before HTTPS is
     /// definitely working everywhere, and a CSP that is not tailored to the app
     /// either breaks it or is too loose to help.
+    #[must_use]
     pub fn security_defaults() -> Self {
         Self::new()
             .with("x-content-type-options", "nosniff")
@@ -131,6 +135,7 @@ impl AddHeaders {
     }
 
     /// Add a header.
+    #[must_use]
     pub fn with(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
         self.headers.push((name.into(), value.into()));
         self
@@ -231,11 +236,11 @@ impl Default for HandleCors {
             origins: AllowedOrigins::Any,
             methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
                 .iter()
-                .map(|m| m.to_string())
+                .map(std::string::ToString::to_string)
                 .collect(),
             headers: ["content-type", "authorization", "x-requested-with"]
                 .iter()
-                .map(|h| h.to_string())
+                .map(std::string::ToString::to_string)
                 .collect(),
             exposed: Vec::new(),
             credentials: false,
@@ -251,6 +256,7 @@ impl HandleCors {
     /// authenticates nobody from a browser. Wrong for anything a browser logs
     /// in to — see the table on [`HandleCors`], and reach for
     /// [`for_origins`](Self::for_origins) instead.
+    #[must_use]
     pub fn any_origin() -> Self {
         Self::default()
     }
@@ -270,24 +276,28 @@ impl HandleCors {
     }
 
     /// Restrict to an explicit origin list.
+    #[must_use]
     pub fn allow_origins(mut self, origins: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.origins = AllowedOrigins::List(origins.into_iter().map(Into::into).collect());
         self
     }
 
     /// Set the allowed methods.
+    #[must_use]
     pub fn allow_methods(mut self, methods: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.methods = methods.into_iter().map(Into::into).collect();
         self
     }
 
     /// Set the allowed request headers.
+    #[must_use]
     pub fn allow_headers(mut self, headers: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.headers = headers.into_iter().map(Into::into).collect();
         self
     }
 
     /// Expose extra response headers to the browser.
+    #[must_use]
     pub fn expose_headers(mut self, headers: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.exposed = headers.into_iter().map(Into::into).collect();
         self
@@ -309,6 +319,7 @@ impl HandleCors {
     /// the origins with [`for_origins`](Self::for_origins) and the reflection
     /// never applies — [`reflects_every_origin`](Self::reflects_every_origin)
     /// is how a test asserts it does not.
+    #[must_use]
     pub fn allow_credentials(mut self, allow: bool) -> Self {
         self.credentials = allow;
         self
@@ -320,11 +331,13 @@ impl HandleCors {
     /// True only for `any_origin().allow_credentials(true)` — the middle row of
     /// the table on [`HandleCors`], and the one worth an assertion in an
     /// application's own tests, because nothing about it fails at runtime.
+    #[must_use]
     pub fn reflects_every_origin(&self) -> bool {
         self.credentials && matches!(self.origins, AllowedOrigins::Any)
     }
 
     /// How long a browser may cache the preflight result.
+    #[must_use]
     pub fn max_age(mut self, seconds: u32) -> Self {
         self.max_age = seconds;
         self
@@ -450,6 +463,7 @@ type KeyFn = Arc<dyn Fn(&Request) -> Option<String> + Send + Sync>;
 
 impl ThrottleRequests {
     /// `max_attempts` per `window`, counted in this process.
+    #[must_use]
     pub fn new(max_attempts: u32, window: Duration) -> Self {
         Self {
             max_attempts,
@@ -462,18 +476,21 @@ impl ThrottleRequests {
     }
 
     /// `max_attempts` per minute.
+    #[must_use]
     pub fn per_minute(max_attempts: u32) -> Self {
         Self::new(max_attempts, Duration::from_secs(60))
     }
 
     /// `max_attempts` per hour.
+    #[must_use]
     pub fn per_hour(max_attempts: u32) -> Self {
         Self::new(max_attempts, Duration::from_secs(3600))
     }
 
     /// `max_attempts` per day.
+    #[must_use]
     pub fn per_day(max_attempts: u32) -> Self {
-        Self::new(max_attempts, Duration::from_secs(86_400))
+        Self::new(max_attempts, Duration::from_hours(24))
     }
 
     /// Count in `store` rather than in this process.
@@ -549,16 +566,19 @@ impl ThrottleRequests {
     /// Whether the counters behind this limiter are shared between instances.
     ///
     /// `false` means a limit of `n` is really `n × replicas`.
+    #[must_use]
     pub fn is_shared(&self) -> bool {
         self.store.is_shared()
     }
 
     /// The limit.
+    #[must_use]
     pub fn max_attempts(&self) -> u32 {
         self.max_attempts
     }
 
     /// Its name, if it has one.
+    #[must_use]
     pub fn limiter_name(&self) -> Option<&str> {
         self.name.as_deref()
     }
@@ -1167,13 +1187,14 @@ fn storable_key(key: String) -> String {
 fn rate_limit_address(ip: std::net::IpAddr) -> String {
     match ip {
         std::net::IpAddr::V4(v4) => v4.to_string(),
-        std::net::IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
-            Some(v4) => v4.to_string(),
-            None => {
+        std::net::IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                v4.to_string()
+            } else {
                 let network = u128::from(v6) & (u128::MAX << 64);
                 format!("{}/64", std::net::Ipv6Addr::from(network))
             }
-        },
+        }
     }
 }
 

@@ -49,6 +49,7 @@ setting_enum! {
 
 impl SessionDriver {
     /// Whether sessions survive a restart of the process that made them.
+    #[must_use]
     pub fn is_durable(&self) -> bool {
         matches!(self, Self::Database | Self::Cookie)
     }
@@ -58,11 +59,13 @@ impl SessionDriver {
     /// `false` for [`Cookie`](Self::Cookie), and that is the property that
     /// decides whether it is usable: a logout, a password change and a stolen
     /// cookie all need this.
+    #[must_use]
     pub fn is_revocable(&self) -> bool {
         !matches!(self, Self::Cookie)
     }
 
     /// Whether every instance of the application sees the same sessions.
+    #[must_use]
     pub fn is_shared(&self) -> bool {
         !matches!(self, Self::Memory)
     }

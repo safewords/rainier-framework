@@ -114,26 +114,31 @@ impl CloudflareEmailConnector {
     }
 
     /// The SMTP host. Not configurable — there is one.
+    #[must_use]
     pub fn host(&self) -> &'static str {
         HOST
     }
 
     /// The port. 465, and only 465.
+    #[must_use]
     pub fn port(&self) -> u16 {
         PORT
     }
 
     /// The SASL username, which is this string for every account.
+    #[must_use]
     pub fn username(&self) -> &'static str {
         USERNAME
     }
 
     /// The API token, which is the SASL password.
+    #[must_use]
     pub fn token(&self) -> &str {
         &self.token
     }
 
     /// How long to allow the whole exchange.
+    #[must_use]
     pub fn timeout(&self) -> Duration {
         TIMEOUT
     }
@@ -145,6 +150,7 @@ impl CloudflareEmailConnector {
 /// The codes are standard and the *meanings* are not: `550 5.7.1` is spelled
 /// "relay denied", which reads as a permissions problem with the token when it
 /// is nearly always a domain that has not been onboarded.
+#[must_use]
 pub fn explain(code: u16, enhanced: &str) -> Option<&'static str> {
     match (code, enhanced) {
         (235, "2.7.0") => Some("authentication succeeded"),

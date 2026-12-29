@@ -22,6 +22,7 @@ pub struct SesTransport {
 impl SesTransport {
     /// Over a client you configured — a specific region, an endpoint override,
     /// a role.
+    #[must_use]
     pub fn new(client: aws_sdk_sesv2::Client) -> Self {
         Self { client: tokio::sync::OnceCell::new_with(Some(client)) }
     }
@@ -33,6 +34,7 @@ impl SesTransport {
     /// fail, only produce credentials the first request will reject — which
     /// keeps construction synchronous, and a service provider is a
     /// synchronous place.
+    #[must_use]
     pub fn from_env() -> Self {
         Self { client: tokio::sync::OnceCell::new() }
     }

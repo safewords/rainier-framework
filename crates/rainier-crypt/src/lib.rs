@@ -140,6 +140,7 @@ impl Encryption {
     }
 
     /// The default pairing — XChaCha20-Poly1305 and HMAC-SHA256 over one ring.
+    #[must_use]
     pub fn from_keys(keys: KeyRing) -> Self {
         Self::from_keys_with(keys, Cipher::default())
     }
@@ -148,6 +149,7 @@ impl Encryption {
     ///
     /// Reading is unaffected: a payload names its own algorithm, so switching
     /// this does not strand anything already written.
+    #[must_use]
     pub fn from_keys_with(keys: KeyRing, cipher: Cipher) -> Self {
         Self {
             encrypter: Arc::new(AeadEncrypter::new(keys.clone()).with_cipher(cipher)),
@@ -161,16 +163,19 @@ impl Encryption {
     /// `None` when the encrypter and signer were supplied separately — see
     /// [`new`](Self::new). A caller that needs a ring of its own should ask
     /// for one rather than assume.
+    #[must_use]
     pub fn keys(&self) -> Option<&KeyRing> {
         self.keys.as_ref()
     }
 
     /// The encrypter.
+    #[must_use]
     pub fn encrypter(&self) -> &Arc<dyn Encrypter> {
         &self.encrypter
     }
 
     /// The signer.
+    #[must_use]
     pub fn signer(&self) -> &Arc<dyn Signer> {
         &self.signer
     }
@@ -216,6 +221,7 @@ impl Encryption {
     }
 
     /// Whether a signed value is intact.
+    #[must_use]
     pub fn is_valid(&self, signed: &str) -> bool {
         self.signer.is_valid(signed)
     }

@@ -135,6 +135,7 @@ pub trait SessionStore: Send + Sync + 'static {
 
 /// Whether an id looks like one [`generate_session_id`](crate::generate_session_id)
 /// produced: 64 hexadecimal characters.
+#[must_use]
 pub fn is_well_formed(id: &str) -> bool {
     id.len() == 64 && id.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
@@ -164,13 +165,14 @@ impl Default for MemorySessionStore {
 
 impl MemorySessionStore {
     /// Sessions expiring after `lifetime`.
+    #[must_use]
     pub fn new(lifetime: Duration) -> Self {
         Self { entries: Mutex::new(HashMap::new()), lifetime }
     }
 
     /// How many sessions are held, expired ones included.
     pub fn len(&self) -> usize {
-        self.entries.lock().unwrap_or_else(|e| e.into_inner()).len()
+        self.entries.lock().unwrap_or_else(std::sync::PoisonError::into_inner).len()
     }
 
     /// Whether no sessions are held.
@@ -186,7 +188,8 @@ impl SessionStore for MemorySessionStore {
 
     fn read<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Option<SessionData>>> {
         Box::pin(async move {
-            let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+            let mut entries =
+                self.entries.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             match entries.get(id) {
                 Some(entry) if entry.expires_at > Utc::now() => Ok(Some(entry.data.clone())),
                 Some(_) => {
@@ -201,7 +204,7 @@ impl SessionStore for MemorySessionStore {
 
     fn write<'a>(&'a self, id: &'a str, data: &'a SessionData) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
-            self.entries.lock().unwrap_or_else(|e| e.into_inner()).insert(
+            self.entries.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(
                 id.to_string(),
                 Entry { data: data.clone(), expires_at: Utc::now() + self.lifetime },
             );
@@ -211,7 +214,7 @@ impl SessionStore for MemorySessionStore {
 
     fn destroy<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
-            self.entries.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+            self.entries.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(id);
             Ok(())
         })
     }
@@ -224,7 +227,8 @@ impl SessionStore for MemorySessionStore {
         Box::pin(async move {
             // The check and the write under one lock.
             let now = Utc::now();
-            let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+            let mut entries =
+                self.entries.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             match entries.get_mut(id).filter(|entry| entry.expires_at > now) {
                 Some(entry) => {
                     *entry = Entry { data: data.clone(), expires_at: now + self.lifetime };
@@ -238,7 +242,8 @@ impl SessionStore for MemorySessionStore {
     fn touch<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
             let now = Utc::now();
-            let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+            let mut entries =
+                self.entries.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Some(entry) = entries.get_mut(id).filter(|entry| entry.expires_at > now) {
                 entry.expires_at = now + self.lifetime;
             }
@@ -248,7 +253,8 @@ impl SessionStore for MemorySessionStore {
 
     fn gc(&self) -> BoxFuture<'_, Result<u64>> {
         Box::pin(async move {
-            let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+            let mut entries =
+                self.entries.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             let now = Utc::now();
             let before = entries.len();
             entries.retain(|_, entry| entry.expires_at > now);

@@ -229,18 +229,21 @@ pub struct DatabaseStore {
 
 impl DatabaseStore {
     /// A store on `db`. Run [`migrations`](Self::migrations) first.
+    #[must_use]
     pub fn new(db: Database) -> Self {
         Self { db, max_bind_params: 900 }
     }
 
     /// The most bind parameters one statement may carry — 100 on Cloudflare
     /// D1. Inserts and deletes are chunked to stay under it.
+    #[must_use]
     pub fn with_max_bind_params(mut self, max: usize) -> Self {
         self.max_bind_params = max.max(16);
         self
     }
 
     /// The migrations this store needs, named `rainier_lookout_000N_…`.
+    #[must_use]
     pub fn migrations() -> Migrator {
         Migrator::new()
             .create_table::<BatchRow>("rainier_lookout_0001_batches")

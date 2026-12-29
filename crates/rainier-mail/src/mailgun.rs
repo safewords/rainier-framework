@@ -6,6 +6,7 @@
 //! The form carries only the envelope recipients — which is also how `Bcc`
 //! stays blind, since the MIME never contains the header.
 
+use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -44,12 +45,14 @@ impl MailgunTransport {
 
     /// Talk to a different base URL — `https://api.eu.mailgun.net` for a
     /// domain in the EU region, or a test double.
+    #[must_use]
     pub fn with_base_url(mut self, base: impl Into<String>) -> Self {
         self.base = base.into();
         self
     }
 
     /// The wall clock on the API call. Thirty seconds by default.
+    #[must_use]
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self
@@ -91,7 +94,7 @@ impl std::fmt::Debug for MailgunTransport {
         f.debug_struct("MailgunTransport")
             .field("domain", &self.domain)
             .field("base", &self.base)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -101,17 +104,19 @@ fn multipart(message: &Message, boundary: &str) -> Vec<u8> {
     let mut body = String::new();
 
     for recipient in message.envelope.recipients() {
-        body.push_str(&format!(
+        let _ = write!(
+            body,
             "--{boundary}\r\nContent-Disposition: form-data; name=\"to\"\r\n\r\n{}\r\n",
             recipient.email
-        ));
+        );
     }
 
-    body.push_str(&format!(
+    let _ = write!(
+        body,
         "--{boundary}\r\nContent-Disposition: form-data; name=\"message\"; \
          filename=\"message.mime\"\r\nContent-Type: message/rfc822\r\n\r\n{}\r\n--{boundary}--\r\n",
         render_eml(message)
-    ));
+    );
 
     body.into_bytes()
 }

@@ -225,6 +225,7 @@ impl std::fmt::Debug for MailgunMailer {
 
 impl MailerConfig {
     /// The driver this declares, by the name the configuration uses.
+    #[must_use]
     pub fn driver_name(&self) -> &'static str {
         match self {
             Self::Log => "log",
@@ -241,6 +242,7 @@ impl MailerConfig {
     }
 
     /// The driver as the enum the rest of the framework matches on.
+    #[must_use]
     pub fn driver(&self) -> MailDriver {
         match self {
             Self::Log => MailDriver::Log,
@@ -262,6 +264,7 @@ impl MailerConfig {
     /// Surfaced because "mail is configured" and "mail leaves the building"
     /// are different questions, and a deployment that answers the first and
     /// not the second looks healthy until somebody needs a password reset.
+    #[must_use]
     pub fn delivers(&self) -> bool {
         !matches!(self, Self::Log | Self::Memory | Self::File(_))
     }

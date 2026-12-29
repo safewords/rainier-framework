@@ -292,12 +292,9 @@ mod boot_tests {
     }
 
     fn tool_names(answer: &Value) -> Vec<String> {
-        answer["result"]["tools"]
-            .as_array()
-            .map(|tools| {
-                tools.iter().filter_map(|t| t["name"].as_str().map(String::from)).collect()
-            })
-            .unwrap_or_default()
+        answer["result"]["tools"].as_array().map_or_default(|tools| {
+            tools.iter().filter_map(|t| t["name"].as_str().map(String::from)).collect()
+        })
     }
 
     #[tokio::test]

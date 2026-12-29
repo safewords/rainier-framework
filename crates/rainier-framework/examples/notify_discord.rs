@@ -84,7 +84,7 @@ impl Notification<Club> for ChargeFinished {
                 .embed(
                     DiscordEmbed::new()
                         .title(self.vehicle)
-                        .color(0x2E7D32)
+                        .color(0x002E_7D32)
                         .field("Added", format!("{:.1} kWh", self.added_kwh), true)
                         .field("Cost", self.cost, true),
                 )

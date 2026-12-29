@@ -48,13 +48,14 @@ pub fn commands(store: Arc<dyn Store>, config: Arc<LookoutConfig>) -> Vec<Arc<dy
 fn number(args: &Arguments, name: &str, out: &mut String) -> std::result::Result<Option<u64>, ()> {
     match args.option(name) {
         None => Ok(None),
-        Some(raw) => match raw.parse::<u64>() {
-            Ok(n) => Ok(Some(n)),
-            Err(_) => {
+        Some(raw) => {
+            if let Ok(n) = raw.parse::<u64>() {
+                Ok(Some(n))
+            } else {
                 let _ = writeln!(out, "--{name} must be a whole number, like --{name}=48.");
                 Err(())
             }
-        },
+        }
     }
 }
 
@@ -159,20 +160,15 @@ impl ClearCommand {
         let local = crate::http::is_local(environment);
         if !local && !args.flag("force") {
             let question = format!("Delete everything Lookout has recorded in `{environment}`?");
-            match confirm {
-                Some(ask) => {
-                    if !ask(&question)? {
-                        let _ = writeln!(out, "Nothing was deleted.");
-                        return Ok(exit::FAILURE);
-                    }
-                }
-                None => {
-                    let _ = writeln!(
-                        out,
-                        "Refusing to clear Lookout in `{environment}` without --force."
-                    );
+            if let Some(ask) = confirm {
+                if !ask(&question)? {
+                    let _ = writeln!(out, "Nothing was deleted.");
                     return Ok(exit::FAILURE);
                 }
+            } else {
+                let _ =
+                    writeln!(out, "Refusing to clear Lookout in `{environment}` without --force.");
+                return Ok(exit::FAILURE);
             }
         }
         self.store.clear().await?;
@@ -284,7 +280,7 @@ impl StatusCommand {
                     t.as_str().to_string(),
                     if w.enabled { "on" } else { "off" }.to_string(),
                     w.sample_rate.to_string(),
-                    w.slow_ms.map(|ms| format!("{ms}ms")).unwrap_or_else(|| "—".to_string()),
+                    w.slow_ms.map_or_else(|| "—".to_string(), |ms| format!("{ms}ms")),
                 ]
             })
             .collect();
@@ -343,7 +339,7 @@ mod tests {
         let (b, a) = store.pruned_with.lock().unwrap().unwrap();
         let hours = (Utc::now() - b).num_minutes();
         assert!((119..=121).contains(&hours), "{hours}");
-        assert!((Utc::now() - a).num_days() == 30);
+        assert_eq!((Utc::now() - a).num_days(), 30);
     }
 
     #[tokio::test]

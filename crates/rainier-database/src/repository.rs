@@ -348,6 +348,7 @@ impl<M> Clone for EntityRepository<M> {
 /// somewhere it cannot be indexed.
 impl<E: Entity> EntityRepository<E> {
     /// A repository over `db`, with no lifecycle hooks.
+    #[must_use]
     pub fn new(db: Database) -> Self {
         // A model with `#[orm(sensitive)]` fields makes them known to whatever
         // shows payloads, before any of its rows can be in one. Most have
@@ -360,6 +361,7 @@ impl<E: Entity> EntityRepository<E> {
     }
 
     /// Dispatch lifecycle hooks through `events`.
+    #[must_use]
     pub fn with_events(mut self, events: Arc<Dispatcher>) -> Self {
         self.events = Some(events);
         self
@@ -367,6 +369,7 @@ impl<E: Entity> EntityRepository<E> {
 
     /// The underlying database handle — the escape hatch for queries this
     /// contract does not cover. Reach for it rather than growing the trait.
+    #[must_use]
     pub fn database(&self) -> &Database {
         &self.db
     }
@@ -513,8 +516,7 @@ impl<M: Model> Repository<M> for EntityRepository<M> {
         let key_type = M::columns()
             .iter()
             .find(|spec| spec.pk)
-            .map(|spec| spec.ty)
-            .unwrap_or(rainier_orm::ColumnType::BigInt);
+            .map_or(rainier_orm::ColumnType::BigInt, |spec| spec.ty);
 
         let columns = vec![
             crate::row::ColumnRequest::new(&query.parent_column, key_type),
@@ -563,7 +565,7 @@ impl<M: Model> Repository<M> for EntityRepository<M> {
         let prepared = statement::insert::<M>(self.db.dialect(), &model, assigned);
         let outcome = self.db.execute(prepared).await?;
 
-        let id = assigned.map(|id| id as i64).unwrap_or(outcome.last_insert_id);
+        let id = assigned.map_or(outcome.last_insert_id, |id| id as i64);
 
         // Re-read only when the *database* assigned the key, so the caller
         // sees the row as it actually is — defaults, triggers and generated
@@ -647,7 +649,7 @@ fn has_auto_increment_key<M: Model>() -> bool {
 /// A readable rendering of a primary key, for the delete hooks.
 fn describe(key: &Value) -> String {
     match key {
-        Value::String(Some(text)) => text.to_string(),
+        Value::String(Some(text)) => text.clone(),
         Value::BigInt(Some(n)) => n.to_string(),
         Value::Int(Some(n)) => n.to_string(),
         Value::BigUnsigned(Some(n)) => n.to_string(),
@@ -661,7 +663,7 @@ impl<M> std::fmt::Debug for EntityRepository<M> {
         f.debug_struct("EntityRepository")
             .field("model", &std::any::type_name::<M>())
             .field("hooks", &self.events.is_some())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

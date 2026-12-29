@@ -49,6 +49,7 @@ enum Inner {
 
 impl SoftwareKey {
     /// A fresh P-256 key.
+    #[must_use]
     pub fn es256() -> Self {
         loop {
             // A random 32 bytes is a valid scalar unless it is zero or above
@@ -61,18 +62,21 @@ impl SoftwareKey {
     }
 
     /// A fresh Ed25519 key.
+    #[must_use]
     pub fn ed25519() -> Self {
         let seed: [u8; 32] = crate::random_bytes(32).try_into().expect("thirty-two bytes");
         Self(Inner::Ed25519(ed25519_dalek::SigningKey::from_bytes(&seed)))
     }
 
     /// A fresh 2048-bit RSA key. Slow in a debug build — a second or two.
+    #[must_use]
     pub fn rs256() -> Self {
         let key = rsa::PrivateKey::new(&mut rand::rng(), 2048).expect("an RSA key generates");
         Self(Inner::Rs256(Box::new(key)))
     }
 
     /// The algorithm.
+    #[must_use]
     pub fn algorithm(&self) -> CoseAlgorithm {
         match &self.0 {
             Inner::Es256(_) => CoseAlgorithm::Es256,
@@ -82,6 +86,7 @@ impl SoftwareKey {
     }
 
     /// The public key, COSE-encoded.
+    #[must_use]
     pub fn cose(&self) -> Vec<u8> {
         let key = match &self.0 {
             Inner::Es256(key) => {
@@ -102,6 +107,7 @@ impl SoftwareKey {
     }
 
     /// Sign `message` the way WebAuthn wants: DER for ES256, raw otherwise.
+    #[must_use]
     pub fn sign(&self, message: &[u8]) -> Vec<u8> {
         match &self.0 {
             Inner::Es256(key) => {
@@ -208,6 +214,7 @@ impl SoftwareAuthenticator {
     }
 
     /// The credential id.
+    #[must_use]
     pub fn credential_id(&self) -> &[u8] {
         &self.credential_id
     }

@@ -174,17 +174,20 @@ impl Stores {
     }
 
     /// Declare a store under `name`.
+    #[must_use]
     pub fn with(mut self, name: impl Into<String>, store: impl Into<StoreConfig>) -> Self {
         self.stores.insert(name.into(), store.into());
         self
     }
 
     /// The name of the store that will be the default.
+    #[must_use]
     pub fn default_name(&self) -> &str {
         &self.default
     }
 
     /// The declaration filed under `name`.
+    #[must_use]
     pub fn get(&self, name: &str) -> Option<&StoreConfig> {
         self.stores.get(name)
     }
@@ -195,6 +198,7 @@ impl Stores {
     }
 
     /// Whether anything is declared at all.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.stores.is_empty()
     }
@@ -296,12 +300,14 @@ pub struct CacheResources {
 
 impl CacheResources {
     /// Nothing supplied, which is right for every driver but `kv`.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// The transport a `kv` store is built over.
     #[cfg(feature = "cloudflare-kv")]
+    #[must_use]
     pub fn with_kv_transport(mut self, transport: Arc<dyn crate::kv::KvTransport>) -> Self {
         self.kv = Some(transport);
         self
@@ -309,6 +315,7 @@ impl CacheResources {
 
     /// The KV transport, if one was given.
     #[cfg(feature = "cloudflare-kv")]
+    #[must_use]
     pub fn kv_transport(&self) -> Option<&Arc<dyn crate::kv::KvTransport>> {
         self.kv.as_ref()
     }
@@ -362,6 +369,7 @@ impl StoreConfig {
     /// does not wrap, without composing a second URL that could drift from the
     /// cache's.
     #[cfg(feature = "redis-driver")]
+    #[must_use]
     pub fn shared_redis(&self) -> Option<Result<rainier_drivers::SharedRedis>> {
         match self {
             Self::Redis(store) => Some(store.shared()),
@@ -376,6 +384,7 @@ impl StoreConfig {
     }
 
     /// Values in this process's memory. The shorthand.
+    #[must_use]
     pub fn memory() -> Self {
         Self::Memory(MemoryStore::default())
     }
@@ -386,6 +395,7 @@ impl StoreConfig {
     }
 
     /// Which driver this declares.
+    #[must_use]
     pub fn driver(&self) -> CacheDriver {
         match self {
             Self::Memory(_) => CacheDriver::Memory,
@@ -398,6 +408,7 @@ impl StoreConfig {
     }
 
     /// The key prefix this store namespaces with, if one was declared.
+    #[must_use]
     pub fn prefix(&self) -> Option<&str> {
         match self {
             Self::Memory(store) => store.prefix.as_deref(),
@@ -566,11 +577,13 @@ pub struct MemoryStore {
 
 impl MemoryStore {
     /// An in-process store.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Namespace every key.
+    #[must_use]
     pub fn prefix(mut self, prefix: impl Into<String>) -> Self {
         self.prefix = Some(prefix.into());
         self
@@ -606,12 +619,14 @@ impl RedisStore {
     /// What keeps two applications on one Redis database from reading each
     /// other's values, and the symptom of not having it is a user seeing another
     /// application's data.
+    #[must_use]
     pub fn prefix(mut self, prefix: impl Into<String>) -> Self {
         self.prefix = Some(prefix.into());
         self
     }
 
     /// How long opening the connection may take before it fails.
+    #[must_use]
     pub fn connect_timeout(mut self, timeout: Duration) -> Self {
         self.connection.connect_timeout = Some(timeout);
         self
@@ -623,6 +638,7 @@ impl RedisStore {
     /// command and went quiet stalls every request that touches a session, a
     /// cached value or a rate limit, all at once — and the symptom is "the whole
     /// site is slow", which names nothing.
+    #[must_use]
     pub fn response_timeout(mut self, timeout: Duration) -> Self {
         self.connection.response_timeout = Some(timeout);
         self
@@ -635,6 +651,7 @@ impl RedisStore {
     /// by a proxy that had seen no traffic for a few minutes breaks this store
     /// for the life of the process — every read, every write, every lock and
     /// every rate limit, until it is restarted.
+    #[must_use]
     pub fn reconnect(mut self) -> Self {
         self.connection.reconnect = true;
         self
@@ -645,12 +662,14 @@ impl RedisStore {
     /// Exposed so a deployment can assert what it believes it configured. A
     /// store that does not reconnect works until its first dropped socket and
     /// then fails every command for the life of the process.
+    #[must_use]
     pub fn reconnects(&self) -> bool {
         self.connection.reconnects()
     }
 
     /// How many times to retry re-establishing the connection. Turns
     /// reconnection on.
+    #[must_use]
     pub fn reconnect_attempts(mut self, attempts: u32) -> Self {
         self.connection.reconnect = true;
         self.connection.reconnect_attempts = Some(attempts);
@@ -659,6 +678,7 @@ impl RedisStore {
 
     /// A ceiling on the wait between reconnection attempts. Turns reconnection
     /// on.
+    #[must_use]
     pub fn reconnect_max_backoff(mut self, ceiling: Duration) -> Self {
         self.connection.reconnect = true;
         self.connection.reconnect_max_backoff = Some(ceiling);
@@ -666,11 +686,13 @@ impl RedisStore {
     }
 
     /// The key prefix, if one was declared.
+    #[must_use]
     pub fn prefix_name(&self) -> Option<&str> {
         self.prefix.as_deref()
     }
 
     /// The connection settings this store was declared with.
+    #[must_use]
     pub fn connection_settings(&self) -> &ConnectionSettings {
         &self.connection
     }
@@ -680,6 +702,7 @@ impl RedisStore {
     /// The only reading of the URL there is, because a Redis URL routinely
     /// carries a password in its userinfo — `redis://default:hunter2@host:6379`
     /// — and the driver underneath deliberately never echoes one either.
+    #[must_use]
     pub fn url_without_credentials(&self) -> String {
         without_credentials(&self.url)
     }
@@ -763,6 +786,7 @@ impl RedisClusterStore {
     }
 
     /// Namespace every key.
+    #[must_use]
     pub fn prefix(mut self, prefix: impl Into<String>) -> Self {
         self.prefix = Some(prefix.into());
         self
@@ -776,18 +800,21 @@ impl RedisClusterStore {
     /// whose sockets survived keep answering, which is exactly what makes the
     /// failure hard to see. A single-key health check reads one shard and
     /// reports the cache healthy while the others hang.
+    #[must_use]
     pub fn reconnect(mut self) -> Self {
         self.connection.reconnect = true;
         self
     }
 
     /// How long opening a connection may take before it fails.
+    #[must_use]
     pub fn connect_timeout(mut self, timeout: Duration) -> Self {
         self.connection.connect_timeout = Some(timeout);
         self
     }
 
     /// How long a command may wait for its reply before it fails.
+    #[must_use]
     pub fn response_timeout(mut self, timeout: Duration) -> Self {
         self.connection.response_timeout = Some(timeout);
         self
@@ -800,6 +827,7 @@ impl RedisClusterStore {
     /// a wait that grows to roughly **eleven minutes**, which is a long time for
     /// a command on a hot path to be neither answered nor failed — so here this
     /// tightens a policy rather than turning one on.
+    #[must_use]
     pub fn reconnect_attempts(mut self, attempts: u32) -> Self {
         self.connection.reconnect = true;
         self.connection.reconnect_attempts = Some(attempts);
@@ -807,6 +835,7 @@ impl RedisClusterStore {
     }
 
     /// A ceiling on the wait between attempts.
+    #[must_use]
     pub fn reconnect_max_backoff(mut self, ceiling: Duration) -> Self {
         self.connection.reconnect = true;
         self.connection.reconnect_max_backoff = Some(ceiling);
@@ -818,21 +847,25 @@ impl RedisClusterStore {
     /// Exposed so a deployment can assert what it believes it configured. A
     /// store that does not reconnect works until its first dropped socket and
     /// then fails every command for the life of the process.
+    #[must_use]
     pub fn reconnects(&self) -> bool {
         self.connection.reconnects()
     }
 
     /// How many seeds were declared.
+    #[must_use]
     pub fn seed_count(&self) -> usize {
         self.seeds.len()
     }
 
     /// The key prefix, if one was declared.
+    #[must_use]
     pub fn prefix_name(&self) -> Option<&str> {
         self.prefix.as_deref()
     }
 
     /// The connection settings this store was declared with.
+    #[must_use]
     pub fn connection_settings(&self) -> &ConnectionSettings {
         &self.connection
     }
@@ -915,31 +948,37 @@ pub struct ConnectionSettings {
 
 impl ConnectionSettings {
     /// The connect timeout, if one was declared.
+    #[must_use]
     pub fn connect_timeout(&self) -> Option<Duration> {
         self.connect_timeout
     }
 
     /// The response timeout, if one was declared.
+    #[must_use]
     pub fn response_timeout(&self) -> Option<Duration> {
         self.response_timeout
     }
 
     /// Whether this connection re-opens itself after losing its socket.
+    #[must_use]
     pub fn reconnects(&self) -> bool {
         self.reconnect
     }
 
     /// The retry limit, if one was declared.
+    #[must_use]
     pub fn reconnect_attempt_limit(&self) -> Option<u32> {
         self.reconnect_attempts
     }
 
     /// The ceiling on the wait between attempts, if one was declared.
+    #[must_use]
     pub fn reconnect_backoff_ceiling(&self) -> Option<Duration> {
         self.reconnect_max_backoff
     }
 
     /// Whether nothing at all is declared.
+    #[must_use]
     pub fn is_unset(&self) -> bool {
         *self == Self::default()
     }
@@ -1029,6 +1068,7 @@ impl MemcachedStore {
     }
 
     /// Namespace every key.
+    #[must_use]
     pub fn prefix(mut self, prefix: impl Into<String>) -> Self {
         self.prefix = Some(prefix.into());
         self
@@ -1040,28 +1080,33 @@ impl MemcachedStore {
     /// still opened and simply dropped rather than returned. That keeps a burst
     /// from queueing behind a lock, at the cost of some churn — the right trade
     /// for a cache, and the reason there is no acquire timeout to set.
+    #[must_use]
     pub fn pool_size(mut self, size: usize) -> Self {
         self.pool_size = Some(size);
         self
     }
 
     /// The server address.
+    #[must_use]
     pub fn address(&self) -> &str {
         &self.url
     }
 
     /// The key prefix, if one was declared.
+    #[must_use]
     pub fn prefix_name(&self) -> Option<&str> {
         self.prefix.as_deref()
     }
 
     /// The pool size, if one was declared.
+    #[must_use]
     pub fn pool_limit(&self) -> Option<usize> {
         self.pool_size
     }
 
     /// Build the store, as its concrete driver.
     #[cfg(feature = "memcached")]
+    #[must_use]
     pub fn build(&self) -> crate::memcached::MemcachedCache {
         use rainier_drivers::MemcachedConnector;
 
@@ -1099,18 +1144,21 @@ impl DynamoDbStore {
     }
 
     /// Namespace every key.
+    #[must_use]
     pub fn prefix(mut self, prefix: impl Into<String>) -> Self {
         self.prefix = Some(prefix.into());
         self
     }
 
     /// The region to sign for.
+    #[must_use]
     pub fn region(mut self, region: impl Into<String>) -> Self {
         self.region = Some(region.into());
         self
     }
 
     /// Talk to something other than AWS — a local DynamoDB, for tests.
+    #[must_use]
     pub fn endpoint(mut self, endpoint: impl Into<String>) -> Self {
         self.endpoint = Some(endpoint.into());
         self
@@ -1119,6 +1167,7 @@ impl DynamoDbStore {
     /// Authenticate with an explicit key pair rather than the ambient chain.
     ///
     /// A [`region`](Self::region) becomes required — see [`StoreCredentials`].
+    #[must_use]
     pub fn credentials(
         mut self,
         access_key_id: impl Into<String>,
@@ -1132,21 +1181,25 @@ impl DynamoDbStore {
     }
 
     /// The table name.
+    #[must_use]
     pub fn table_name(&self) -> &str {
         &self.table
     }
 
     /// The key prefix, if one was declared.
+    #[must_use]
     pub fn prefix_name(&self) -> Option<&str> {
         self.prefix.as_deref()
     }
 
     /// The region, if one was declared.
+    #[must_use]
     pub fn region_name(&self) -> Option<&str> {
         self.region.as_deref()
     }
 
     /// How this store authenticates.
+    #[must_use]
     pub fn credential_source(&self) -> &StoreCredentials {
         &self.credentials
     }
@@ -1263,11 +1316,13 @@ pub struct KvStore {
 
 impl KvStore {
     /// A store over the transport in [`CacheResources`].
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Namespace every key.
+    #[must_use]
     pub fn prefix(mut self, prefix: impl Into<String>) -> Self {
         self.prefix = Some(prefix.into());
         self
@@ -1717,7 +1772,7 @@ impl From<StoreConfig> for RawStore {
 /// anyone will wait" into a handful of milliseconds — the wrong direction for a
 /// timeout to be wrong in.
 fn millis(duration: Duration) -> u64 {
-    duration.as_millis().min(u64::MAX as u128) as u64
+    duration.as_millis().min(u128::from(u64::MAX)) as u64
 }
 
 #[cfg(test)]

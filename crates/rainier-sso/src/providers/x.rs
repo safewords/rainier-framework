@@ -29,6 +29,7 @@ pub struct X;
 
 impl X {
     /// x.com.
+    #[must_use]
     pub fn new() -> Self {
         Self
     }

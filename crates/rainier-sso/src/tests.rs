@@ -24,7 +24,7 @@ fn credentials() -> ClientCredentials {
 }
 
 fn query_of(url: &str) -> BTreeMap<String, String> {
-    let query = url.split_once('?').map(|(_, q)| q).unwrap_or("");
+    let query = url.split_once('?').map_or("", |(_, q)| q);
     form_urlencoded::parse(query.as_bytes()).into_owned().collect()
 }
 
@@ -76,7 +76,7 @@ impl Routes {
 }
 
 impl Transport for Routes {
-    fn send<'a>(&'a self, request: OutboundRequest) -> BoxFuture<'a, Result<RawResponse>> {
+    fn send(&self, request: OutboundRequest) -> BoxFuture<'_, Result<RawResponse>> {
         Box::pin(async move {
             let url = request.url.split('?').next().unwrap_or_default().to_string();
             self.recorded.lock().unwrap().push(request);
@@ -1403,7 +1403,7 @@ async fn a_refresh_the_provider_refused_is_told_apart_from_one_it_never_judged()
 struct AnswersOnlyTogether(tokio::sync::Barrier);
 
 impl Transport for AnswersOnlyTogether {
-    fn send<'a>(&'a self, _: OutboundRequest) -> BoxFuture<'a, Result<RawResponse>> {
+    fn send(&self, _: OutboundRequest) -> BoxFuture<'_, Result<RawResponse>> {
         Box::pin(async move {
             self.0.wait().await;
             Ok(RawResponse { status: 503, headers: BTreeMap::new(), body: Vec::new() })

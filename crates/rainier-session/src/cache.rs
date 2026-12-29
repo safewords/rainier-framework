@@ -53,10 +53,11 @@ pub struct CacheSessionStore {
 impl CacheSessionStore {
     /// A store over `cache`, with two-hour sessions.
     pub fn new(cache: Arc<dyn Cache>) -> Self {
-        Self { cache, lifetime: Duration::from_secs(2 * 60 * 60) }
+        Self { cache, lifetime: Duration::from_hours(2) }
     }
 
     /// Sessions expiring after `lifetime`.
+    #[must_use]
     pub fn with_lifetime(mut self, lifetime: ChronoDuration) -> Self {
         if let Ok(lifetime) = lifetime.to_std() {
             self.lifetime = lifetime;
@@ -65,11 +66,13 @@ impl CacheSessionStore {
     }
 
     /// The cache underneath, for sharing it.
+    #[must_use]
     pub fn cache(&self) -> &Arc<dyn Cache> {
         &self.cache
     }
 
     /// How long a session lives without being touched.
+    #[must_use]
     pub fn lifetime(&self) -> Duration {
         self.lifetime
     }
@@ -249,12 +252,12 @@ mod tests {
     fn the_lifetime_is_configurable_and_ignores_a_negative_one() {
         let (store, _) = store();
         let store = store.with_lifetime(ChronoDuration::days(14));
-        assert_eq!(store.lifetime(), Duration::from_secs(14 * 24 * 60 * 60));
+        assert_eq!(store.lifetime(), Duration::from_hours(336));
 
         // A negative duration has no `std` equivalent; keeping the previous
         // value beats panicking or silently meaning "expire immediately".
         let store = store.with_lifetime(ChronoDuration::seconds(-1));
-        assert_eq!(store.lifetime(), Duration::from_secs(14 * 24 * 60 * 60));
+        assert_eq!(store.lifetime(), Duration::from_hours(336));
     }
 
     #[tokio::test]

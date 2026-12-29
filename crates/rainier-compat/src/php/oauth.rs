@@ -150,6 +150,7 @@ pub struct LeagueOAuthStore {
 
 impl LeagueOAuthStore {
     /// A store over `db`, with the default table names, datetimes in UTC.
+    #[must_use]
     pub fn new(db: Arc<Database>) -> Self {
         Self {
             db,
@@ -161,6 +162,7 @@ impl LeagueOAuthStore {
     }
 
     /// Different table names.
+    #[must_use]
     pub fn tables(mut self, tables: Tables) -> Self {
         self.tables = tables;
         self
@@ -169,6 +171,7 @@ impl LeagueOAuthStore {
     /// The timezone the PHP application writes datetimes in — its configured
     /// application timezone. Datetime columns carry no zone, so reading them
     /// in the wrong one shifts every expiry by the offset.
+    #[must_use]
     pub fn timezone(mut self, offset: FixedOffset) -> Self {
         self.timezone = offset;
         self
@@ -177,6 +180,7 @@ impl LeagueOAuthStore {
     /// The user provider a client with no `provider` belongs to — what the
     /// PHP side calls its default API guard's provider. A personal access
     /// client with no provider serves this one.
+    #[must_use]
     pub fn default_provider(mut self, provider: impl Into<String>) -> Self {
         self.default_provider = Some(provider.into());
         self
@@ -610,6 +614,7 @@ impl std::fmt::Debug for LeagueOAuthStore {
 ///
 /// The owner is read from an `owner_ref` column — the store selects the
 /// schema's owner column under that name.
+#[must_use]
 pub fn client_from_row(row: &OwnedRow) -> Client {
     let owner_id = text(row, "owner_ref").filter(|s| !s.is_empty());
     let secret_hash = text(row, "secret").filter(|s| !s.is_empty());
@@ -618,32 +623,29 @@ pub fn client_from_row(row: &OwnedRow) -> Client {
 
     let redirect_uris: Vec<String> = match text(row, "redirect_uris").filter(|s| !s.is_empty()) {
         Some(json) => serde_json::from_str::<Vec<String>>(&json).unwrap_or_default(),
-        None => text(row, "redirect")
-            .map(|list| {
-                list.split(',').map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect()
-            })
-            .unwrap_or_default(),
+        None => text(row, "redirect").map_or_default(|list| {
+            list.split(',').map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect()
+        }),
     };
 
-    let grant_types = match text(row, "grant_types").filter(|s| !s.is_empty()) {
-        Some(json) => serde_json::from_str::<Vec<String>>(&json).unwrap_or_default(),
-        None => {
-            let mut grants = Vec::new();
-            if !redirect_uris.is_empty() {
-                grants.push(grant::AUTHORIZATION_CODE.to_string());
-            }
-            if confidential && first_party {
-                grants.push(grant::CLIENT_CREDENTIALS.to_string());
-            }
-            if boolean(row, "password_client") {
-                grants.push(grant::PASSWORD.to_string());
-            }
-            if boolean(row, "personal_access_client") && confidential {
-                grants.push(grant::PERSONAL_ACCESS.to_string());
-            }
-            grants.push(grant::REFRESH_TOKEN.to_string());
-            grants
+    let grant_types = if let Some(json) = text(row, "grant_types").filter(|s| !s.is_empty()) {
+        serde_json::from_str::<Vec<String>>(&json).unwrap_or_default()
+    } else {
+        let mut grants = Vec::new();
+        if !redirect_uris.is_empty() {
+            grants.push(grant::AUTHORIZATION_CODE.to_string());
         }
+        if confidential && first_party {
+            grants.push(grant::CLIENT_CREDENTIALS.to_string());
+        }
+        if boolean(row, "password_client") {
+            grants.push(grant::PASSWORD.to_string());
+        }
+        if boolean(row, "personal_access_client") && confidential {
+            grants.push(grant::PERSONAL_ACCESS.to_string());
+        }
+        grants.push(grant::REFRESH_TOKEN.to_string());
+        grants
     };
 
     Client {

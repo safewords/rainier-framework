@@ -1,4 +1,4 @@
-//! # rainier_orm
+//! # `rainier_orm`
 //!
 //! A dynamic, multi-dialect DBAL/ORM. You define a plain struct, derive
 //! [`Entity`] on it, and run generic CRUD across **SQLite / Cloudflare D1 /

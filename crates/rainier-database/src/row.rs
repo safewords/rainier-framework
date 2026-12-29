@@ -37,6 +37,7 @@ impl ColumnRequest {
 
     /// Every column of an entity, in declaration order — what a `SELECT *`
     /// of that entity should be read back as.
+    #[must_use]
     pub fn for_entity<E: rainier_orm::Entity>() -> Vec<ColumnRequest> {
         E::columns().iter().map(|column| ColumnRequest::new(column.name, column.ty)).collect()
     }
@@ -70,6 +71,7 @@ impl Cell {
     ///
     /// A driver may report the count as signed or unsigned depending on the
     /// engine; a negative one is impossible, so it clamps rather than failing.
+    #[must_use]
     pub fn as_u64(&self) -> Option<u64> {
         match self {
             Cell::Int(value) => Some((*value).max(0) as u64),
@@ -86,6 +88,7 @@ impl Cell {
     ///
     /// `Null` is `None`: a NULL key links nothing, and binding it would make
     /// `IN (NULL)` match no row while looking like it might.
+    #[must_use]
     pub fn to_value(&self) -> Option<rainier_orm::sea_query::Value> {
         use rainier_orm::sea_query::Value as V;
         match self {
@@ -138,7 +141,7 @@ impl From<&str> for Cell {
 
 impl<T: Into<Cell>> From<Option<T>> for Cell {
     fn from(value: Option<T>) -> Self {
-        value.map(Into::into).unwrap_or(Cell::Null)
+        value.map_or(Cell::Null, Into::into)
     }
 }
 
@@ -150,11 +153,13 @@ pub struct OwnedRow {
 
 impl OwnedRow {
     /// An empty row.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Set a column.
+    #[must_use]
     pub fn with(mut self, name: impl Into<String>, value: impl Into<Cell>) -> Self {
         self.columns.insert(name.into(), value.into());
         self
@@ -192,16 +197,19 @@ impl OwnedRow {
     }
 
     /// Whether the row holds no columns.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.columns.is_empty()
     }
 
     /// How many columns the row holds.
+    #[must_use]
     pub fn len(&self) -> usize {
         self.columns.len()
     }
 
     /// The raw cell at `name`, if it was read.
+    #[must_use]
     pub fn cell(&self, name: &str) -> Option<&Cell> {
         self.columns.get(name)
     }
@@ -241,7 +249,7 @@ impl Row for OwnedRow {
             None => Ok(None),
             Some(Cell::Int(value)) => Ok(Some(*value)),
             Some(Cell::Uint(value)) => Ok(Some(*value as i64)),
-            Some(Cell::Bool(value)) => Ok(Some(*value as i64)),
+            Some(Cell::Bool(value)) => Ok(Some(i64::from(*value))),
             Some(other) => wrong_type(col, other, "an integer"),
         }
     }
@@ -258,7 +266,7 @@ impl Row for OwnedRow {
             // column comes back signed and is cast — the same accommodation
             // Rainier ORM makes in its own drivers.
             Some(Cell::Int(value)) => Ok(Some(*value as u64)),
-            Some(Cell::Bool(value)) => Ok(Some(*value as u64)),
+            Some(Cell::Bool(value)) => Ok(Some(u64::from(*value))),
             Some(other) => wrong_type(col, other, "an unsigned integer"),
         }
     }

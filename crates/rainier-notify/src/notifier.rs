@@ -61,11 +61,13 @@ impl Notifier {
     ///
     /// Sending through it delivers nothing and says so per channel — see
     /// [`Sent::NotRegistered`].
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Register a channel.
+    #[must_use]
     pub fn with<C: Channel>(self, channel: C) -> Self {
         self.with_arc(Arc::new(channel))
     }
@@ -74,6 +76,7 @@ impl Notifier {
     ///
     /// For one a test holds a handle to — a [`MemoryChannel`](crate::MemoryChannel)
     /// it will assert on.
+    #[must_use]
     pub fn with_arc<C: Channel>(mut self, channel: Arc<C>) -> Self {
         let id = TypeId::of::<C>();
         if self.channels.insert(id, channel).is_none() {
@@ -83,11 +86,13 @@ impl Notifier {
     }
 
     /// Whether a channel of this type is registered.
+    #[must_use]
     pub fn has<C: Channel>(&self) -> bool {
         self.channels.contains_key(&TypeId::of::<C>())
     }
 
     /// The registered channels' names, in registration order.
+    #[must_use]
     pub fn channel_names(&self) -> Vec<&'static str> {
         self.order.iter().filter_map(|id| self.channels.get(id)).map(|c| c.name()).collect()
     }
@@ -281,8 +286,7 @@ fn snapshot(error: &Error) -> Exception {
         details: error.details().cloned(),
         sources: error
             .source_error()
-            .map(|source| source.chain().map(ToString::to_string).collect())
-            .unwrap_or_default(),
+            .map_or_default(|source| source.chain().map(ToString::to_string).collect()),
         backtrace: error.backtrace_text().map(str::to_string),
         ..Exception::message(error.kind(), error.message())
     }

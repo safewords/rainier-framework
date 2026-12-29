@@ -38,6 +38,7 @@ impl Default for Trace {
 
 impl Trace {
     /// Sampling everything, and echoing the header back.
+    #[must_use]
     pub fn new() -> Self {
         Self { sample: true, respond_with_header: true, request_id_header: None }
     }
@@ -47,6 +48,7 @@ impl Trace {
     /// Only applies when there is no incoming `traceparent`: a decision made
     /// upstream is honoured, because a trace sampled in half its services is a
     /// trace with holes in it.
+    #[must_use]
     pub fn sampling(mut self, sample: bool) -> Self {
         self.sample = sample;
         self
@@ -67,6 +69,7 @@ impl Trace {
     /// let trace = Trace::new().request_id_header("x-request-id");
     /// # let _ = trace;
     /// ```
+    #[must_use]
     pub fn request_id_header(mut self, header: impl Into<String>) -> Self {
         let header = header.into().trim().to_ascii_lowercase();
         self.request_id_header = (!header.is_empty()).then_some(header);
@@ -78,6 +81,7 @@ impl Trace {
     /// On by default, and it is what lets somebody paste a trace id from a
     /// browser's network tab into a trace viewer. Turn it off if you would
     /// rather not tell a client your trace ids.
+    #[must_use]
     pub fn respond_with_header(mut self, respond: bool) -> Self {
         self.respond_with_header = respond;
         self
@@ -180,8 +184,7 @@ mod tests {
                 Box::pin(async move {
                     let context = request
                         .extension::<TraceContext>()
-                        .map(|c| c.trace_id().to_string())
-                        .unwrap_or_default();
+                        .map_or_default(|c| c.trace_id().to_string());
 
                     Response::ok(context)
                 })

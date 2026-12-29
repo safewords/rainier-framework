@@ -42,35 +42,41 @@ pub struct CustomerParams {
 
 impl CustomerParams {
     /// Nothing set.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// The email.
+    #[must_use]
     pub fn email(mut self, email: impl Into<String>) -> Self {
         self.params.insert("email", email.into());
         self
     }
 
     /// The name.
+    #[must_use]
     pub fn name(mut self, name: impl Into<String>) -> Self {
         self.params.insert("name", name.into());
         self
     }
 
     /// A phone number.
+    #[must_use]
     pub fn phone(mut self, phone: impl Into<String>) -> Self {
         self.params.insert("phone", phone.into());
         self
     }
 
     /// A description, for the dashboard.
+    #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.params.insert("description", description.into());
         self
     }
 
     /// The payment method invoices are charged to.
+    #[must_use]
     pub fn default_payment_method(mut self, payment_method: impl Into<String>) -> Self {
         self.params.insert(
             "invoice_settings",
@@ -81,24 +87,28 @@ impl CustomerParams {
 
     /// One metadata entry. The application's own user id belongs here — it
     /// is how a webhook about this customer finds its way back to a row.
+    #[must_use]
     pub fn metadata(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
         self.params = self.params.metadata(key, value);
         self
     }
 
     /// Any other parameter.
+    #[must_use]
     pub fn set(mut self, key: impl Into<String>, value: impl Serialize) -> Self {
         self.params.insert(key, value);
         self
     }
 
     /// Use this idempotency key.
+    #[must_use]
     pub fn idempotency_key(mut self, key: impl Into<String>) -> Self {
         self.params = self.params.idempotency_key(key);
         self
     }
 
     /// The parameters.
+    #[must_use]
     pub fn into_params(self) -> Params {
         self.params
     }

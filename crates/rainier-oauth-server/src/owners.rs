@@ -43,6 +43,7 @@ impl<U: Authenticatable> UserProviderOwners<U> {
     }
 
     /// Look users up by a different column.
+    #[must_use]
     pub fn by(mut self, column: impl Into<String>) -> Self {
         self.column = column.into();
         self
@@ -71,6 +72,6 @@ impl<U: Authenticatable> ResourceOwners for UserProviderOwners<U> {
 
 impl<U: Authenticatable> std::fmt::Debug for UserProviderOwners<U> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("UserProviderOwners").field("column", &self.column).finish()
+        f.debug_struct("UserProviderOwners").field("column", &self.column).finish_non_exhaustive()
     }
 }

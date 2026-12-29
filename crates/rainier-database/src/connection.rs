@@ -378,7 +378,7 @@ struct Subscribers(std::sync::RwLock<Vec<ChangeSubscriber>>);
 
 impl Subscribers {
     fn snapshot(&self) -> Vec<ChangeSubscriber> {
-        self.0.read().map(|list| list.clone()).unwrap_or_default()
+        self.0.read().map_or_default(|list| list.clone())
     }
 }
 
@@ -480,17 +480,20 @@ impl Database {
     ///
     /// The write endpoint on a split connection: the one every statement can
     /// run against, and the one an ordinary handle has always returned.
+    #[must_use]
     pub fn connection(&self) -> &Arc<dyn Connection> {
         &self.connection
     }
 
     /// Whether this connection reads and writes through separate endpoints.
+    #[must_use]
     pub fn is_split(&self) -> bool {
         self.split.is_some()
     }
 
     /// Whether a write pins this connection's reads for the rest of the
     /// [scope](crate::sticky).
+    #[must_use]
     pub fn is_sticky(&self) -> bool {
         self.split.as_ref().is_some_and(|split| split.sticky)
     }
@@ -517,16 +520,19 @@ impl Database {
     }
 
     /// The dialect the backend speaks.
+    #[must_use]
     pub fn dialect(&self) -> Dialect {
         self.connection.dialect()
     }
 
     /// Whether the backend is a sharded fleet.
+    #[must_use]
     pub fn is_sharded(&self) -> bool {
         self.connection.shard_family().is_some()
     }
 
     /// The shard family, if any.
+    #[must_use]
     pub fn shard_family(&self) -> Option<String> {
         self.connection.shard_family()
     }
@@ -656,6 +662,7 @@ impl Database {
     /// What lets something subscribing to several handles — every connection
     /// a [`DatabaseManager`](crate::DatabaseManager) holds, where the default
     /// is also registered by name — subscribe to each feed once.
+    #[must_use]
     pub fn shares_changes_with(&self, other: &Database) -> bool {
         Arc::ptr_eq(&self.subscribers, &other.subscribers)
     }
@@ -665,7 +672,7 @@ impl Database {
     /// Inside a [transaction](Self::transaction) it is held until the commit.
     pub async fn notify(&self, change: RowChange) {
         if let Some(pending) = &self.pending {
-            pending.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(change);
+            pending.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(change);
             return;
         }
         let subscribers = self.subscribers.snapshot();
@@ -750,7 +757,7 @@ impl Database {
                         if let Err(rollback) = transaction.rollback().await {
                             tracing::warn!(error = %rollback.message(), "could not roll a lost transaction back");
                         }
-                        pending.lock().unwrap_or_else(|p| p.into_inner()).clear();
+                        pending.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
                         still_in?;
                         if let Some(error) = aborted {
                             // The abort, reported on the restore. Worded as
@@ -766,8 +773,9 @@ impl Database {
                     }
                 }
                 let committed = transaction.commit().await;
-                let changes =
-                    std::mem::take(&mut *pending.lock().unwrap_or_else(|p| p.into_inner()));
+                let changes = std::mem::take(
+                    &mut *pending.lock().unwrap_or_else(std::sync::PoisonError::into_inner),
+                );
                 for change in changes {
                     self.notify(change).await;
                 }
@@ -860,12 +868,14 @@ impl Database {
     ///
     /// Not needed while every write goes through one node: the abort needs a
     /// conflicting writeset from another node to happen at all.
+    #[must_use]
     pub fn guarding_lost_transactions(mut self, on: bool) -> Self {
         self.guard_lost = on;
         self
     }
 
     /// Whether this handle is inside a [transaction](Self::transaction).
+    #[must_use]
     pub fn in_transaction(&self) -> bool {
         self.pending.is_some()
     }
@@ -995,7 +1005,7 @@ impl std::fmt::Debug for Database {
                 .field("read_endpoints", &split.reads.len())
                 .field("sticky", &split.sticky);
         }
-        out.finish()
+        out.finish_non_exhaustive()
     }
 }
 

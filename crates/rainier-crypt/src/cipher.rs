@@ -63,6 +63,7 @@ impl Cipher {
     ];
 
     /// The short identifier written into a payload.
+    #[must_use]
     pub fn id(self) -> &'static str {
         match self {
             Cipher::XChaCha20Poly1305 => "xc20p",
@@ -78,6 +79,7 @@ impl Cipher {
     /// `v1` is accepted as an alias for XChaCha20-Poly1305: it is what the
     /// first release wrote, before payloads named their algorithm, and those
     /// payloads still have to open.
+    #[must_use]
     pub fn from_id(id: &str) -> Option<Self> {
         match id {
             "xc20p" | "v1" => Some(Cipher::XChaCha20Poly1305),
@@ -90,6 +92,7 @@ impl Cipher {
     }
 
     /// The key length this cipher needs, in bytes.
+    #[must_use]
     pub fn key_len(self) -> usize {
         match self {
             Cipher::Aes128Gcm => 16,
@@ -98,6 +101,7 @@ impl Cipher {
     }
 
     /// The nonce length this cipher needs, in bytes.
+    #[must_use]
     pub fn nonce_len(self) -> usize {
         match self {
             Cipher::XChaCha20Poly1305 => 24,
@@ -106,6 +110,7 @@ impl Cipher {
     }
 
     /// Whether repeating a nonce is survivable.
+    #[must_use]
     pub fn is_nonce_misuse_resistant(self) -> bool {
         matches!(self, Cipher::Aes256GcmSiv)
     }
@@ -217,6 +222,7 @@ impl Cipher {
     }
 
     /// A fresh nonce of the right length for this cipher.
+    #[must_use]
     pub fn nonce(self) -> Vec<u8> {
         let mut nonce = vec![0u8; self.nonce_len()];
         crate::fill_random(&mut nonce);

@@ -62,11 +62,13 @@ pub const DEFAULT_LIMIT: usize = 50;
 pub const MAX_LIMIT: usize = 200;
 
 /// The listing limit a [`BatchQuery`] resolves to.
+#[must_use]
 pub fn effective_limit(limit: Option<usize>) -> usize {
     limit.unwrap_or(DEFAULT_LIMIT).min(MAX_LIMIT)
 }
 
 /// Whether `batch` passes every filter of `query` except `limit`.
+#[must_use]
 pub fn matches(query: &BatchQuery, batch: &BatchSummary) -> bool {
     if query.kind.is_some_and(|kind| kind != batch.kind) {
         return false;
@@ -117,6 +119,7 @@ pub fn matches(query: &BatchQuery, batch: &BatchSummary) -> bool {
 }
 
 /// The listing order: newest first, ties by id descending.
+#[must_use]
 pub fn newest_first(a: &BatchSummary, b: &BatchSummary) -> Ordering {
     b.started_at.cmp(&a.started_at).then_with(|| b.id.cmp(&a.id))
 }
@@ -174,11 +177,13 @@ pub const T0: i64 = 1_767_225_600;
 
 /// `T0 + seconds`, plus `micros` — fixtures carry a sub-second part so a store
 /// that drops it is caught.
+#[must_use]
 pub fn at(seconds: i64, micros: u32) -> DateTime<Utc> {
     Utc.timestamp_opt(T0 + seconds, micros * 1_000).single().expect("a valid fixture instant")
 }
 
 /// An entry of `entry_type` in `batch_id`, keyed `key`, at `occurred_at`.
+#[must_use]
 pub fn entry(
     batch_id: &str,
     n: usize,
@@ -203,6 +208,7 @@ pub fn entry(
 }
 
 /// A request batch with no entries yet.
+#[must_use]
 pub fn batch(id: &str, kind: BatchKind, started_at: DateTime<Utc>) -> Batch {
     Batch {
         id: id.to_string(),
@@ -234,6 +240,7 @@ pub fn batch(id: &str, kind: BatchKind, started_at: DateTime<Utc>) -> Batch {
 /// | b3 | job (queued by b2: same trace) | +30s | | | slow | slow | job |
 /// | b4 | command | +40s | | | | user:1 | command |
 /// | b5 | request | +50s | posts.index | 1 | | vip, route:posts.index | request, cache |
+#[must_use]
 pub fn sample() -> Vec<Batch> {
     let mut b1 = batch("b1", BatchKind::Request, at(10, 1));
     b1.route_name = Some("posts.index".into());
@@ -272,7 +279,7 @@ pub fn sample() -> Vec<Batch> {
 
     let mut b3 = batch("b3", BatchKind::Job, at(30, 3));
     // Queued by b2: the same trace, a batch of its own.
-    b3.trace_id = b2.trace_id.clone();
+    b3.trace_id.clone_from(&b2.trace_id);
     b3.summary = "job SendInvoice".into();
     b3.has_slow = true;
     b3.duration_us = 5_000_000;

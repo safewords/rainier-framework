@@ -45,16 +45,19 @@ impl RateLimits {
     }
 
     /// The store.
+    #[must_use]
     pub fn store(&self) -> Arc<dyn RateLimitStore> {
         Arc::clone(&self.0)
     }
 
     /// Whether counters here are visible to other instances.
+    #[must_use]
     pub fn is_shared(&self) -> bool {
         self.0.is_shared()
     }
 
     /// What is behind it — `"memory"`, `"redis"`.
+    #[must_use]
     pub fn name(&self) -> &str {
         self.0.name()
     }
@@ -78,6 +81,7 @@ impl std::fmt::Debug for RateLimits {
 /// Without this a throttle counts in its own process. With it, every limiter in
 /// the application counts in one place and a deployment moves them all at once
 /// by changing `CACHE_DRIVER`.
+#[must_use]
 pub fn shared(throttle: ThrottleRequests) -> MiddlewareStack {
     MiddlewareStack::new()
         .resolved(move |limits: Arc<RateLimits>| throttle.clone().stored_in(limits.store()))

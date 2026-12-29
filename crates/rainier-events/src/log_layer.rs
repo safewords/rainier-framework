@@ -102,6 +102,7 @@ pub struct LogWritten {
 
 impl LogWritten {
     /// The `message` field, if the event had one.
+    #[must_use]
     pub fn message(&self) -> Option<&str> {
         self.fields.text("message")
     }
@@ -143,6 +144,7 @@ pub struct LogLayer {
 
 impl LogLayer {
     /// The layer.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }

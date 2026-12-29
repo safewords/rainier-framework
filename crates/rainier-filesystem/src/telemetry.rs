@@ -127,7 +127,7 @@ impl Filesystem for TracedFilesystem {
 
     fn put<'a>(&'a self, path: &'a str, contents: Bytes) -> BoxFuture<'a, Result<()>> {
         let size = contents.len();
-        traced!(self, "storage.put", "put", self.inner.put(path, contents), move |_: &()| Some(
+        traced!(self, "storage.put", "put", self.inner.put(path, contents), move |(): &()| Some(
             size
         ))
     }

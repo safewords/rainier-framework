@@ -80,6 +80,7 @@ pub struct MemoryBroadcaster {
 
 impl MemoryBroadcaster {
     /// An empty broadcaster.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -155,7 +156,7 @@ impl MemoryBroadcaster {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Vec<Broadcast>> {
-        self.sent.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.sent.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 

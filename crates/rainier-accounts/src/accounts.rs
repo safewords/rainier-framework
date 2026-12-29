@@ -269,6 +269,7 @@ impl<U: AccountUser> Accounts<U> {
     }
 
     /// The features in force.
+    #[must_use]
     pub fn enabled(&self) -> &Features {
         &self.features
     }
@@ -527,7 +528,7 @@ impl<U: AccountUser> Accounts<U> {
         let email = normalise_email(&string(&input, "email"));
         let password = string(&input, "password");
         let ip = request.ip();
-        let key = format!("{email}|{}", ip.map(|ip| ip.to_string()).unwrap_or_default());
+        let key = format!("{email}|{}", ip.map_or_default(|ip| ip.to_string()));
         let limiter = self.limiter();
 
         // Counted before the password is looked at, in one atomic step, and
@@ -542,15 +543,15 @@ impl<U: AccountUser> Accounts<U> {
         }
 
         let user = self.users.find_by_email(&email).await?;
-        let verified = match user.as_ref().and_then(|user| user.auth_password_hash()) {
-            Some(hash) => self.hasher.verify(&password, hash),
-            None => {
-                // No such account, or one with no password: spend the time a
-                // real verification would, so the answer's latency does not
-                // say which addresses have accounts.
-                self.hasher.dummy_verify(&password);
-                false
-            }
+        let verified = if let Some(hash) = user.as_ref().and_then(|user| user.auth_password_hash())
+        {
+            self.hasher.verify(&password, hash)
+        } else {
+            // No such account, or one with no password: spend the time a
+            // real verification would, so the answer's latency does not
+            // say which addresses have accounts.
+            self.hasher.dummy_verify(&password);
+            false
         };
 
         let Some(user) = user.filter(|_| verified) else {
@@ -849,6 +850,7 @@ impl<U: AccountUser> Accounts<U> {
     // --- helpers ------------------------------------------------------------
 
     /// The password reset broker these flows use.
+    #[must_use]
     pub fn broker(&self) -> PasswordBroker {
         PasswordBroker::new(Arc::clone(&self.cache))
             .lasting(self.features.reset_token_ttl)
@@ -949,7 +951,7 @@ impl<U: AccountUser> std::fmt::Debug for Accounts<U> {
             .field("guard", &self.guard.name())
             .field("prefix", &self.prefix)
             .field("features", &self.features)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

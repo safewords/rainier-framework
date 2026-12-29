@@ -19,9 +19,11 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 pub struct Base64Bytes(pub Vec<u8>);
 
 impl Base64Bytes {
+    #[must_use]
     pub fn into_vec(self) -> Vec<u8> {
         self.0
     }
+    #[must_use]
     pub fn as_slice(&self) -> &[u8] {
         &self.0
     }

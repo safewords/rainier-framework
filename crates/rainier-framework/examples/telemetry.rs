@@ -106,12 +106,9 @@ where
         let Some(span) = context.span(&id) else { return };
         let depth = span.scope().count() - 1;
         let extensions = span.extensions();
-        let fields = extensions
-            .get::<Fields>()
-            .map(|fields| {
-                fields.0.iter().map(|(key, value)| format!("{key}={value}")).collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
+        let fields = extensions.get::<Fields>().map_or_default(|fields| {
+            fields.0.iter().map(|(key, value)| format!("{key}={value}")).collect::<Vec<_>>()
+        });
         println!("  {}{}  {}", "  ".repeat(depth), span.name(), fields.join(" "));
     }
 }
@@ -213,8 +210,7 @@ async fn main() -> Result<()> {
     let request_trace = response
         .header("traceparent")
         .and_then(|header| TraceContext::parse(header).ok())
-        .map(|context| context.trace_id().to_string())
-        .unwrap_or_default();
+        .map_or_default(|context| context.trace_id().to_string());
     println!("  [http] {} — trace {request_trace}", response.status());
 
     println!("\n== 2. what the outbound call carried ==");
@@ -228,8 +224,7 @@ async fn main() -> Result<()> {
         .traceparent
         .as_deref()
         .and_then(|header| TraceContext::parse(header).ok())
-        .map(|context| context.trace_id().to_string())
-        .unwrap_or_default();
+        .map_or_default(|context| context.trace_id().to_string());
     println!("  [queue] job carries trace {job_trace}");
     println!("  [queue] same trace as the request: {}", job_trace == request_trace);
 

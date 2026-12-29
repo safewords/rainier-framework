@@ -91,22 +91,26 @@ pub struct AeadEncrypter {
 
 impl AeadEncrypter {
     /// An encrypter over `keys`, using the default cipher.
+    #[must_use]
     pub fn new(keys: KeyRing) -> Self {
         Self { keys, cipher: Cipher::default() }
     }
 
     /// Write with a specific cipher. Reading is unaffected.
+    #[must_use]
     pub fn with_cipher(mut self, cipher: Cipher) -> Self {
         self.cipher = cipher;
         self
     }
 
     /// The key ring, for a diagnostic command.
+    #[must_use]
     pub fn keys(&self) -> &KeyRing {
         &self.keys
     }
 
     /// The cipher new payloads are written with.
+    #[must_use]
     pub fn cipher(&self) -> Cipher {
         self.cipher
     }

@@ -372,11 +372,13 @@ impl OAuth2Provider {
     }
 
     /// The registration this provider was built with.
+    #[must_use]
     pub fn credentials(&self) -> &ClientCredentials {
         &self.credentials
     }
 
     /// The scopes requested.
+    #[must_use]
     pub fn requested_scopes(&self) -> &[String] {
         &self.scopes
     }
@@ -536,7 +538,7 @@ impl std::fmt::Debug for OAuth2Provider {
             .field("credentials", &self.credentials)
             .field("scopes", &self.scopes)
             .field("client_auth", &self.client_auth)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -573,6 +575,7 @@ fn is_a_judgement_on_the_grant(response: &RawResponse) -> bool {
 /// `state` has matched the one this session started with, so the code is the
 /// provider's answer to this sign-in and not something a third party put in
 /// the address. Branch on this, never on the request's own `error` parameter.
+#[must_use]
 pub fn refused_with(error: &Error) -> Option<&str> {
     error.details()?.get(PROVIDER_ERROR)?.as_str()
 }

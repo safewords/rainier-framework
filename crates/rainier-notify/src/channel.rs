@@ -74,6 +74,7 @@ pub struct Recorded {
 
 impl MemoryChannel {
     /// An empty channel.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -104,7 +105,7 @@ impl MemoryChannel {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Vec<Recorded>> {
-        self.sent.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.sent.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 

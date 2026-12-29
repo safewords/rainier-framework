@@ -138,7 +138,7 @@ pub fn compute(env: &[(String, String)], sources: &str) -> Report {
     match get("CACHE_DRIVER") {
         Some("redis") => want(&mut report, "redis", "CACHE_DRIVER=redis".into()),
         Some("redis-cluster") => {
-            want(&mut report, "redis-cluster", "CACHE_DRIVER=redis-cluster".into())
+            want(&mut report, "redis-cluster", "CACHE_DRIVER=redis-cluster".into());
         }
         Some("memcached") => want(&mut report, "memcached", "CACHE_DRIVER=memcached".into()),
         Some("kv") => want(&mut report, "cloudflare-kv", "CACHE_DRIVER=kv".into()),
@@ -153,7 +153,7 @@ pub fn compute(env: &[(String, String)], sources: &str) -> Report {
     match get("QUEUE_DRIVER") {
         Some("redis") => want(&mut report, "redis", "QUEUE_DRIVER=redis".into()),
         Some("redis-cluster") => {
-            want(&mut report, "redis-cluster", "QUEUE_DRIVER=redis-cluster".into())
+            want(&mut report, "redis-cluster", "QUEUE_DRIVER=redis-cluster".into());
         }
         Some("sqs") => want(&mut report, "sqs", "QUEUE_DRIVER=sqs".into()),
         Some("kafka") => {
@@ -267,29 +267,27 @@ pub const ADDINS: &[&str] = &[
 /// deployment, silently. Previewing against the example is one flag away —
 /// `--env .env.example` — and saying so is this error's job.
 pub fn resolve_env(explicit: Option<std::path::PathBuf>) -> Result<std::path::PathBuf, String> {
-    match explicit {
-        Some(path) => {
-            if path.exists() {
-                Ok(path)
-            } else {
-                Err(format!("{} does not exist", path.display()))
-            }
+    if let Some(path) = explicit {
+        if path.exists() {
+            Ok(path)
+        } else {
+            Err(format!("{} does not exist", path.display()))
         }
-        None => {
-            let dot_env = std::path::PathBuf::from(".env");
-            if dot_env.exists() {
-                Ok(dot_env)
-            } else {
-                Err("sizing a build needs the deployment's environment: pass --env <file> or \
-                     create .env (preview against the defaults with --env .env.example)"
-                    .to_string())
-            }
+    } else {
+        let dot_env = std::path::PathBuf::from(".env");
+        if dot_env.exists() {
+            Ok(dot_env)
+        } else {
+            Err("sizing a build needs the deployment's environment: pass --env <file> or \
+                 create .env (preview against the defaults with --env .env.example)"
+                .to_string())
         }
     }
 }
 
 /// Parse `KEY=VALUE` lines — later lines win, comments and blanks skipped,
 /// single and double quotes stripped.
+#[must_use]
 pub fn parse_env(text: &str) -> Vec<(String, String)> {
     text.lines()
         .filter_map(|line| {
@@ -308,6 +306,7 @@ pub fn parse_env(text: &str) -> Vec<(String, String)> {
 ///
 /// Comments are not stripped — a commented-out `Http::` costs one feature,
 /// which is the cheap direction to be wrong in.
+#[must_use]
 pub fn read_sources(root: &Path) -> String {
     let mut out = String::new();
     let mut stack = vec![root.to_path_buf()];
@@ -360,8 +359,10 @@ mod tests {
             "CACHE_DRIVER=redis\nQUEUE_DRIVER=sqs\nMAIL_DRIVER=smtp\nHASH_DRIVER=bcrypt\nSTORAGE_DRIVER=s3",
         );
 
-        let expected: BTreeSet<String> =
-            ["redis", "sqs", "mail-smtp", "bcrypt", "s3"].iter().map(|s| s.to_string()).collect();
+        let expected: BTreeSet<String> = ["redis", "sqs", "mail-smtp", "bcrypt", "s3"]
+            .iter()
+            .map(std::string::ToString::to_string)
+            .collect();
         assert_eq!(report.features, expected);
         assert_eq!(report.reasons.len(), report.features.len());
     }
@@ -456,7 +457,7 @@ mod tests {
                 || !report.unforwarded.is_empty()
                 || matches!(driver, CacheDriver::Memory);
 
-            assert!(accounted, "CACHE_DRIVER={} maps to nothing — teach `compute`", driver);
+            assert!(accounted, "CACHE_DRIVER={driver} maps to nothing — teach `compute`");
         }
     }
 
@@ -471,8 +472,7 @@ mod tests {
 
             assert!(
                 needs_nothing || !report.features.is_empty() || !report.unforwarded.is_empty(),
-                "QUEUE_DRIVER={} maps to nothing — teach `compute`",
-                driver
+                "QUEUE_DRIVER={driver} maps to nothing — teach `compute`"
             );
         }
     }
@@ -489,8 +489,7 @@ mod tests {
 
             assert!(
                 needs_nothing || !report.features.is_empty(),
-                "MAIL_DRIVER={} maps to nothing — teach `compute`",
-                driver
+                "MAIL_DRIVER={driver} maps to nothing — teach `compute`"
             );
         }
     }
@@ -506,8 +505,7 @@ mod tests {
 
             assert!(
                 needs_nothing || !report.features.is_empty(),
-                "STORAGE_DRIVER={} maps to nothing — teach `compute`",
-                driver
+                "STORAGE_DRIVER={driver} maps to nothing — teach `compute`"
             );
         }
     }
@@ -522,8 +520,7 @@ mod tests {
 
             assert!(
                 needs_nothing || !report.features.is_empty(),
-                "HASH_DRIVER={} maps to nothing — teach `compute`",
-                driver
+                "HASH_DRIVER={driver} maps to nothing — teach `compute`"
             );
         }
     }

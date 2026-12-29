@@ -222,6 +222,7 @@ fn cloudflare(_: &CloudflareMailer) -> Result<Arc<dyn Transport>> {
 }
 
 #[cfg(feature = "mail-ses")]
+#[allow(clippy::unnecessary_wraps, reason = "without its feature this one is an error")]
 fn ses() -> Result<Arc<dyn Transport>> {
     // Lazy on purpose: the AWS chain is walked on the first send, so building
     // the transport stays synchronous — a service provider is a synchronous
@@ -235,6 +236,7 @@ fn ses() -> Result<Arc<dyn Transport>> {
 }
 
 #[cfg(feature = "mail-postmark")]
+#[allow(clippy::unnecessary_wraps, reason = "without its feature this one is an error")]
 fn postmark(declared: &TokenMailer) -> Result<Arc<dyn Transport>> {
     Ok(Arc::new(PostmarkTransport::new(http(), &declared.token)))
 }
@@ -245,6 +247,7 @@ fn postmark(_: &TokenMailer) -> Result<Arc<dyn Transport>> {
 }
 
 #[cfg(feature = "mail-mailgun")]
+#[allow(clippy::unnecessary_wraps, reason = "without its feature this one is an error")]
 fn mailgun(declared: &MailgunMailer) -> Result<Arc<dyn Transport>> {
     let mut transport = MailgunTransport::new(http(), &declared.domain, &declared.secret);
     if let Some(endpoint) = &declared.endpoint {
@@ -259,6 +262,7 @@ fn mailgun(_: &MailgunMailer) -> Result<Arc<dyn Transport>> {
 }
 
 #[cfg(feature = "mail-sendgrid")]
+#[allow(clippy::unnecessary_wraps, reason = "without its feature this one is an error")]
 fn sendgrid(declared: &TokenMailer) -> Result<Arc<dyn Transport>> {
     Ok(Arc::new(SendGridTransport::new(http(), &declared.token)))
 }
@@ -269,6 +273,7 @@ fn sendgrid(_: &TokenMailer) -> Result<Arc<dyn Transport>> {
 }
 
 #[cfg(feature = "mail-resend")]
+#[allow(clippy::unnecessary_wraps, reason = "without its feature this one is an error")]
 fn resend(declared: &TokenMailer) -> Result<Arc<dyn Transport>> {
     Ok(Arc::new(ResendTransport::new(http(), &declared.token)))
 }

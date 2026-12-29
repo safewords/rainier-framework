@@ -32,11 +32,13 @@ pub enum Backoff {
 
 impl Backoff {
     /// Doubling from 100ms, capped at ten seconds.
+    #[must_use]
     pub fn exponential() -> Self {
         Self::Exponential { base: Duration::from_millis(100), max: Duration::from_secs(10) }
     }
 
     /// The same wait every time.
+    #[must_use]
     pub fn fixed(wait: Duration) -> Self {
         Self::Fixed(wait)
     }
@@ -44,6 +46,7 @@ impl Backoff {
     /// How long to wait before attempt `attempt`, counting the first as 1.
     ///
     /// Zero before the first, because nothing has failed yet.
+    #[must_use]
     pub fn wait_before(&self, attempt: u32) -> Duration {
         if attempt <= 1 {
             return Duration::ZERO;
@@ -83,6 +86,7 @@ impl Default for Backoff {
 /// The last row is the one that matters. Retrying a `422` four times does not
 /// fix the payload; retrying a `402` charges the card again if the other end
 /// is not idempotent.
+#[must_use]
 pub fn is_retryable(status: Option<u16>) -> bool {
     match status {
         // A transport failure — nothing came back at all.

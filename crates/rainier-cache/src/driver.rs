@@ -61,6 +61,7 @@ impl CacheDriver {
     /// The question a production checklist is really asking. A rate limiter, a
     /// lock, or a cached authorisation decision needs `true` here; a memoised
     /// computation does not.
+    #[must_use]
     pub fn is_shared(&self) -> bool {
         !matches!(self, Self::Memory)
     }
@@ -77,6 +78,7 @@ impl CacheDriver {
     /// the built store rather than the configured name; this answers the same
     /// question about a driver nobody has built yet, for a boot-time
     /// configuration check.
+    #[must_use]
     pub fn can_hold_a_lock(&self) -> bool {
         self.is_shared() && !matches!(self, Self::Kv)
     }
@@ -84,6 +86,7 @@ impl CacheDriver {
     /// The cargo feature that has to be on for this driver to be built.
     ///
     /// `None` for the ones that are always available.
+    #[must_use]
     pub fn feature(&self) -> Option<&'static str> {
         match self {
             Self::Memory => None,

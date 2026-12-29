@@ -12,6 +12,7 @@
 use chrono::{TimeZone, Utc};
 use rainier_events::report::{Exception, Failure};
 use serde_json::Value;
+use std::fmt::Write as _;
 
 use crate::config::LookoutConfig;
 use crate::entry::{Entry, EntryType};
@@ -65,7 +66,7 @@ pub fn entry(config: &LookoutConfig, failure: &Failure) -> Entry {
         let lines: Vec<&str> = trace.as_str().unwrap_or_default().lines().collect();
         let mut kept = lines[..lines.len().min(BACKTRACE_LINES)].join("\n");
         if lines.len() > BACKTRACE_LINES {
-            kept.push_str(&format!("\n… {} more lines", lines.len() - BACKTRACE_LINES));
+            let _ = write!(kept, "\n… {} more lines", lines.len() - BACKTRACE_LINES);
         }
         *trace = Value::String(kept);
     }
@@ -119,6 +120,7 @@ pub fn entry(config: &LookoutConfig, failure: &Failure) -> Entry {
 }
 
 /// What makes two failures the same one.
+#[must_use]
 pub fn fingerprint(failure: &Failure) -> String {
     let exception = failure.exception();
     let mut key = format!(
@@ -217,6 +219,7 @@ fn without_closures(mut symbol: &str) -> &str {
 }
 
 /// The first frame of the backtrace that is the application's own code.
+#[must_use]
 pub fn first_app_frame(exception: &Exception) -> Option<String> {
     let trace = exception.backtrace.as_deref()?;
     trace.lines().find_map(|line| {

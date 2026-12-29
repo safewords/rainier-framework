@@ -139,6 +139,7 @@ impl Upsert {
     }
 
     /// On a conflict, overwrite `columns` with the values being inserted.
+    #[must_use]
     pub fn replace<I, S>(mut self, columns: I) -> Self
     where
         I: IntoIterator<Item = S>,
@@ -153,6 +154,7 @@ impl Upsert {
     /// The accumulating-counter case: `INSERT … VALUES (…, 1)` with
     /// `increment(["n"])` raises the stored `n` by one, atomically, without ever
     /// reading it into the process.
+    #[must_use]
     pub fn increment<I, S>(mut self, columns: I) -> Self
     where
         I: IntoIterator<Item = S>,
@@ -164,6 +166,7 @@ impl Upsert {
 
     /// On a conflict, keep the **larger** of the stored value and the one
     /// being inserted — a running maximum, atomically.
+    #[must_use]
     pub fn maximum<I, S>(mut self, columns: I) -> Self
     where
         I: IntoIterator<Item = S>,
@@ -174,16 +177,19 @@ impl Upsert {
     }
 
     /// The columns whose collision this plan handles.
+    #[must_use]
     pub fn conflict_columns(&self) -> &[String] {
         &self.conflict
     }
 
     /// The per-column actions, in declaration order.
+    #[must_use]
     pub fn actions(&self) -> &[(String, UpsertAction)] {
         &self.actions
     }
 
     /// Whether this plan keeps the stored row untouched on a conflict.
+    #[must_use]
     pub fn is_ignore(&self) -> bool {
         self.actions.is_empty()
     }

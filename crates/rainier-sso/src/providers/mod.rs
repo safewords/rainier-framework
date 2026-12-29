@@ -46,17 +46,20 @@ pub use oidc::{KnownEndpoints, Oidc};
 pub use x::X;
 
 /// Sign in with GitHub — `read:user` and `user:email`.
+#[must_use]
 pub fn github(credentials: ClientCredentials, api: Api) -> OAuth2Provider {
     OAuth2Provider::new("github", credentials, GitHub::new(), api)
         .scopes(["read:user", "user:email"])
 }
 
 /// Sign in with GitLab.com — `read_user`.
+#[must_use]
 pub fn gitlab(credentials: ClientCredentials, api: Api) -> OAuth2Provider {
     OAuth2Provider::new("gitlab", credentials, GitLab::new(), api).scopes(["read_user"])
 }
 
 /// Sign in with Discord — `identify` and `email`.
+#[must_use]
 pub fn discord(credentials: ClientCredentials, api: Api) -> OAuth2Provider {
     OAuth2Provider::new("discord", credentials, Discord::new(), api).scopes(["identify", "email"])
 }
@@ -67,6 +70,7 @@ pub fn discord(credentials: ClientCredentials, api: Api) -> OAuth2Provider {
 /// no refresh token without `offline.access`. Add `users.email` to the scopes
 /// once the app has email access, to receive a confirmed address. X requires
 /// HTTP Basic client authentication for a confidential client.
+#[must_use]
 pub fn x(credentials: ClientCredentials, api: Api) -> OAuth2Provider {
     OAuth2Provider::new("x", credentials, X::new(), api)
         .scopes(["tweet.read", "users.read", "offline.access"])
@@ -74,6 +78,7 @@ pub fn x(credentials: ClientCredentials, api: Api) -> OAuth2Provider {
 }
 
 /// Sign in with Google — OpenID Connect against `https://accounts.google.com`.
+#[must_use]
 pub fn google(credentials: ClientCredentials, api: Api) -> OAuth2Provider {
     let source = Oidc::new("https://accounts.google.com", &credentials.client_id)
         // Google's ID tokens carry either form of its issuer.
@@ -88,6 +93,7 @@ pub fn google(credentials: ClientCredentials, api: Api) -> OAuth2Provider {
 /// **any** tenant's users can sign in — the ID token's `tid` (in
 /// [`raw`](crate::SocialUser::raw)) says which, and checking it is the
 /// application's job.
+#[must_use]
 pub fn microsoft(tenant: &str, credentials: ClientCredentials, api: Api) -> OAuth2Provider {
     let source = Oidc::new(
         format!("https://login.microsoftonline.com/{tenant}/v2.0"),

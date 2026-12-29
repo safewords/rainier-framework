@@ -34,23 +34,27 @@ impl<T> Paginated<T> {
     /// `page` is clamped to at least 1 and `per_page` to at least 1, because a
     /// page zero or a page size of zero has no meaning and every downstream
     /// calculation would divide by it.
+    #[must_use]
     pub fn new(data: Vec<T>, total: u64, page: u64, per_page: u64) -> Self {
         Self { data, total, current_page: page.max(1), per_page: per_page.max(1) }
     }
 
     /// An empty page.
+    #[must_use]
     pub fn empty(page: u64, per_page: u64) -> Self {
         Self::new(Vec::new(), 0, page, per_page)
     }
 
     /// The last page number. At least 1, even with no results — "page 1 of 0"
     /// reads worse than "page 1 of 1" holding nothing.
+    #[must_use]
     pub fn last_page(&self) -> u64 {
         self.total.div_ceil(self.per_page).max(1)
     }
 
     /// The 1-based index of the first row on this page, or `None` if the page
     /// is empty.
+    #[must_use]
     pub fn from(&self) -> Option<u64> {
         if self.data.is_empty() {
             return None;
@@ -59,37 +63,44 @@ impl<T> Paginated<T> {
     }
 
     /// The 1-based index of the last row on this page.
+    #[must_use]
     pub fn to(&self) -> Option<u64> {
         let from = self.from()?;
         Some(from + self.data.len() as u64 - 1)
     }
 
     /// Whether another page follows.
+    #[must_use]
     pub fn has_more_pages(&self) -> bool {
         self.current_page < self.last_page()
     }
 
     /// The next page number, if any.
+    #[must_use]
     pub fn next_page(&self) -> Option<u64> {
         self.has_more_pages().then(|| self.current_page + 1)
     }
 
     /// The previous page number, if any.
+    #[must_use]
     pub fn previous_page(&self) -> Option<u64> {
         (self.current_page > 1).then(|| self.current_page - 1)
     }
 
     /// How many rows are on this page.
+    #[must_use]
     pub fn len(&self) -> usize {
         self.data.len()
     }
 
     /// Whether this page holds nothing.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.data.is_empty()
     }
 
     /// The SQL `OFFSET` this page corresponds to.
+    #[must_use]
     pub fn offset(&self) -> u64 {
         (self.current_page - 1).saturating_mul(self.per_page)
     }

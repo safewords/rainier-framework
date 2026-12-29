@@ -95,6 +95,7 @@ impl<M> Factory<M> {
     ///
     /// For a test about a pure function, a serialiser or a policy — none of
     /// which need a row to exist anywhere.
+    #[must_use]
     pub fn make(&self) -> Vec<M> {
         (0..self.count)
             .map(|index| {
@@ -112,6 +113,7 @@ impl<M> Factory<M> {
     /// # Panics
     ///
     /// Never — [`count`](Self::count) is ignored and one is built.
+    #[must_use]
     pub fn make_one(&self) -> M {
         let mut model = (self.make)(0);
         for state in &self.states {
@@ -157,7 +159,7 @@ impl<M> std::fmt::Debug for Factory<M> {
         f.debug_struct("Factory")
             .field("count", &self.count)
             .field("states", &self.states.len())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

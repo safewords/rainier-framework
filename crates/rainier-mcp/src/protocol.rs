@@ -20,6 +20,7 @@ pub mod codes {
 }
 
 /// A successful response to request `id`.
+#[must_use]
 pub fn result(id: Value, result: Value) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "result": result })
 }

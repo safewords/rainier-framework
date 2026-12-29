@@ -87,6 +87,7 @@ impl QueueDriver {
     /// `false` for [`Sync`](Self::Sync), which is the whole difference between
     /// it and the others — and the reason a test that asserts on a side effect
     /// passes under `sync` and hangs under everything else.
+    #[must_use]
     pub fn is_deferred(&self) -> bool {
         !matches!(self, Self::Sync)
     }
@@ -97,6 +98,7 @@ impl QueueDriver {
     /// same question as whether the job is safe — see
     /// [`may_lose_an_accepted_job`](Self::may_lose_an_accepted_job), which is
     /// the one that catches Redis.
+    #[must_use]
     pub fn survives_a_restart(&self) -> bool {
         matches!(self, Self::Database | Self::Redis | Self::RedisCluster | Self::Sqs | Self::Kafka)
     }
@@ -129,11 +131,13 @@ impl QueueDriver {
     /// more servers; it does not make any one of them acknowledge a write later
     /// than it did before, and a failover on the shard that owns a queue drops
     /// that queue's confirmed writes exactly as a single-server failover would.
+    #[must_use]
     pub fn may_lose_an_accepted_job(&self) -> bool {
         matches!(self, Self::Redis | Self::RedisCluster)
     }
 
     /// Whether this driver needs a `queue:work` process to make progress.
+    #[must_use]
     pub fn needs_a_worker(&self) -> bool {
         self.is_deferred()
     }

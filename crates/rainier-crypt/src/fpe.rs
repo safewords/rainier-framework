@@ -49,6 +49,7 @@ impl Ff1 {
     }
 
     /// The radix this permutation was built for.
+    #[must_use]
     pub fn radix(&self) -> u32 {
         self.radix
     }

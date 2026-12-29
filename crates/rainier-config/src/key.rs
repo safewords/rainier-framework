@@ -72,11 +72,13 @@ impl<T> Key<T> {
     ///
     /// Prefer [`config_keys!`](crate::config_keys), which keeps the path, the type and the doc
     /// comment on one line.
+    #[must_use]
     pub const fn new(path: &'static str) -> Self {
         Self { path, marker: PhantomData }
     }
 
     /// The dotted path.
+    #[must_use]
     pub const fn path(&self) -> &'static str {
         self.path
     }
@@ -86,6 +88,7 @@ impl<T> Key<T> {
     /// The escape hatch for the cases a single type cannot cover — reading a
     /// key as raw [`Value`](serde_json::Value) to dump it, say. Rare enough
     /// that it should look deliberate at the call site.
+    #[must_use]
     pub const fn as_type<U>(&self) -> Key<U> {
         Key::new(self.path)
     }

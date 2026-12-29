@@ -45,6 +45,7 @@ impl JobContext {
     ///
     /// A job cannot capture its dependencies — it was serialised — so it
     /// resolves them here instead.
+    #[must_use]
     pub fn container(&self) -> &Arc<Container> {
         &self.container
     }
@@ -55,27 +56,32 @@ impl JobContext {
     }
 
     /// Which attempt this is, starting at 1.
+    #[must_use]
     pub fn attempt(&self) -> u32 {
         self.attempt
     }
 
     /// How many attempts the job gets in total.
+    #[must_use]
     pub fn max_attempts(&self) -> u32 {
         self.max_attempts
     }
 
     /// Whether this is the last attempt — a job that wants to record a
     /// permanent failure can check this before returning `Err`.
+    #[must_use]
     pub fn is_last_attempt(&self) -> bool {
         self.attempt >= self.max_attempts
     }
 
     /// The queued job's id.
+    #[must_use]
     pub fn id(&self) -> &str {
         &self.id
     }
 
     /// The queue it came from.
+    #[must_use]
     pub fn queue(&self) -> &str {
         &self.queue
     }
@@ -87,7 +93,7 @@ impl std::fmt::Debug for JobContext {
             .field("id", &self.id)
             .field("queue", &self.queue)
             .field("attempt", &format_args!("{}/{}", self.attempt, self.max_attempts))
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -171,6 +177,7 @@ pub trait Job: Serialize + DeserializeOwned + Send + Sync + 'static {
     /// Exponential by default — 1s, 2s, 4s, … — because the usual reason a job
     /// fails is a dependency that is briefly unavailable, and retrying at full
     /// speed makes that worse.
+    #[must_use]
     fn backoff(attempt: u32) -> Duration {
         default_backoff(attempt)
     }
@@ -396,12 +403,14 @@ impl QueuedJob {
     }
 
     /// Put it on a different queue.
+    #[must_use]
     pub fn on_queue(mut self, queue: impl Into<String>) -> Self {
         self.queue = queue.into();
         self
     }
 
     /// Hold it back for `delay`.
+    #[must_use]
     pub fn delayed_by(mut self, delay: Duration) -> Self {
         let delay = chrono::Duration::from_std(delay).unwrap_or_else(|_| chrono::Duration::zero());
         self.available_at = Utc::now() + delay;
@@ -409,17 +418,20 @@ impl QueuedJob {
     }
 
     /// Make it available no earlier than `at`.
+    #[must_use]
     pub fn available_at(mut self, at: DateTime<Utc>) -> Self {
         self.available_at = at;
         self
     }
 
     /// Whether it may run now.
+    #[must_use]
     pub fn is_available(&self) -> bool {
         self.available_at <= Utc::now()
     }
 
     /// Whether every attempt has been used.
+    #[must_use]
     pub fn is_exhausted(&self) -> bool {
         self.attempts >= self.max_attempts
     }
@@ -507,6 +519,7 @@ pub(crate) fn default_backoff(attempt: u32) -> Duration {
 
 impl JobRegistry {
     /// An empty registry.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -610,6 +623,7 @@ impl JobRegistry {
     }
 
     /// Builder form of [`register`](Self::register).
+    #[must_use]
     pub fn with<J: Job>(mut self) -> Self {
         self.register::<J>();
         self
@@ -618,6 +632,7 @@ impl JobRegistry {
     /// What `name` declared as its own timeout, if anything.
     ///
     /// `None` means the job did not state one and the worker's limit applies.
+    #[must_use]
     pub fn timeout_for(&self, name: &str) -> Option<Duration> {
         self.timeouts.get(name).copied()
     }
@@ -628,6 +643,7 @@ impl JobRegistry {
     /// A name nothing registered gets the trait's default curve; the worker
     /// cannot run such a job anyway, so this only decides how soon it says so
     /// again.
+    #[must_use]
     pub fn backoff_for(&self, name: &str, attempts: u32) -> Duration {
         match self.backoffs.get(name) {
             Some(backoff) => backoff(attempts),
@@ -645,6 +661,7 @@ impl JobRegistry {
     /// Returns `None` if `name` is unregistered too, because the worker
     /// handles that case in its own run loop with a clearer error than
     /// anything this could produce.
+    #[must_use]
     pub fn kubernetes_spec_for(
         &self,
         name: &str,
@@ -668,6 +685,7 @@ impl JobRegistry {
     }
 
     /// Whether `name` is registered.
+    #[must_use]
     pub fn knows(&self, name: &str) -> bool {
         self.runners.contains_key(name)
     }
@@ -680,6 +698,7 @@ impl JobRegistry {
     /// silent — a queue nothing is registered for looks like an idle worker,
     /// and a registered job whose queue nobody drains looks like a queue that
     /// is merely slow.
+    #[must_use]
     pub fn queues(&self) -> &[String] {
         &self.queues
     }
@@ -687,7 +706,7 @@ impl JobRegistry {
     /// Every registered job name, sorted.
     pub fn names(&self) -> Vec<&str> {
         let mut names: Vec<&str> = self.runners.keys().map(String::as_str).collect();
-        names.sort();
+        names.sort_unstable();
         names
     }
 

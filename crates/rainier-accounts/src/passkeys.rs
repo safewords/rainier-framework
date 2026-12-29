@@ -119,6 +119,7 @@ impl<U: AccountUser> Accounts<U> {
 
     /// `POST /passkeys/login/options` — a challenge for any passkey this site
     /// has.
+    #[allow(clippy::unused_async, reason = "public, and every caller awaits it")]
     pub async fn passkey_login_options(&self, request: &Request) -> Result<Response> {
         let passkeys = self.passkeys()?;
         let (options, state) = passkeys.relying_party.start_authentication(&[]);

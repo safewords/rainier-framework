@@ -32,6 +32,7 @@ pub struct WebSocketConnected {
 impl WebSocketConnected {
     /// The event for an `on_connect` that took `duration` and returned
     /// `result`.
+    #[must_use]
     pub fn new(duration: Duration, result: &Result<(), Error>) -> Self {
         Self { duration, error_type: result.as_ref().err().map(|e| e.kind().name()) }
     }
@@ -75,6 +76,7 @@ pub struct WebSocketMessageHandled {
 impl WebSocketMessageHandled {
     /// What [`WebSocketMessageHandled`] records of `message`: its kind and
     /// its size. Take it before the message is handed to the handler.
+    #[must_use]
     pub fn shape(message: &Message) -> (&'static str, usize) {
         match message {
             Message::Text(text) => ("text", text.len()),
@@ -85,6 +87,7 @@ impl WebSocketMessageHandled {
 
     /// The event for a message of `shape` whose `on_message` took `duration`
     /// and returned `result`.
+    #[must_use]
     pub fn new(
         shape: (&'static str, usize),
         duration: Duration,

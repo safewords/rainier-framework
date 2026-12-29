@@ -34,12 +34,14 @@ impl PostmarkTransport {
     }
 
     /// Talk to a different base URL — a proxy, a test double.
+    #[must_use]
     pub fn with_base_url(mut self, base: impl Into<String>) -> Self {
         self.base = base.into();
         self
     }
 
     /// The wall clock on the API call. Thirty seconds by default.
+    #[must_use]
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self
@@ -75,7 +77,7 @@ impl Transport for PostmarkTransport {
 impl std::fmt::Debug for PostmarkTransport {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         // The token stays out of Debug for the same reason it stays out of logs.
-        f.debug_struct("PostmarkTransport").field("base", &self.base).finish()
+        f.debug_struct("PostmarkTransport").field("base", &self.base).finish_non_exhaustive()
     }
 }
 

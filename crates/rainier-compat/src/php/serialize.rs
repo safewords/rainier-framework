@@ -115,6 +115,7 @@ impl Key {
 
     /// Whether this key is `name`, compared the way PHP would look it up — so
     /// the string `"7"` and the integer `7` are the same key.
+    #[must_use]
     pub fn matches(&self, name: &str) -> bool {
         match self {
             Key::Str(bytes) => bytes == name.as_bytes(),
@@ -123,6 +124,7 @@ impl Key {
     }
 
     /// The key as text — an integer key printed, a string key if it is UTF-8.
+    #[must_use]
     pub fn to_text(&self) -> Option<String> {
         match self {
             Key::Int(n) => Some(n.to_string()),
@@ -142,6 +144,7 @@ pub struct Object {
 
 impl Object {
     /// A property by its plain name, whatever its visibility.
+    #[must_use]
     pub fn get(&self, name: &str) -> Option<&Value> {
         self.properties.iter().find(|(property, _)| property.name() == name).map(|(_, v)| v)
     }
@@ -168,27 +171,32 @@ pub enum Visibility {
 
 impl Property {
     /// A public property.
+    #[must_use]
     pub fn public(name: &str) -> Self {
         Self(name.as_bytes().to_vec())
     }
 
     /// A protected property.
+    #[must_use]
     pub fn protected(name: &str) -> Self {
         Self([b"\0*\0".as_slice(), name.as_bytes()].concat())
     }
 
     /// A property private to `class`.
+    #[must_use]
     pub fn private(class: &str, name: &str) -> Self {
         Self([b"\0", class.as_bytes(), b"\0", name.as_bytes()].concat())
     }
 
     /// The unmangled name.
+    #[must_use]
     pub fn name(&self) -> String {
         let (_, name) = self.split();
         String::from_utf8_lossy(name).into_owned()
     }
 
     /// Its visibility.
+    #[must_use]
     pub fn visibility(&self) -> Visibility {
         let (scope, _) = self.split();
         match scope {
@@ -216,6 +224,7 @@ impl Value {
     }
 
     /// The string, if this is one and it is UTF-8.
+    #[must_use]
     pub fn as_str(&self) -> Option<&str> {
         match self {
             Value::String(bytes) => std::str::from_utf8(bytes).ok(),
@@ -224,6 +233,7 @@ impl Value {
     }
 
     /// The raw bytes of a string.
+    #[must_use]
     pub fn as_bytes(&self) -> Option<&[u8]> {
         match self {
             Value::String(bytes) => Some(bytes),
@@ -232,6 +242,7 @@ impl Value {
     }
 
     /// The integer, if this is one.
+    #[must_use]
     pub fn as_int(&self) -> Option<i64> {
         match self {
             Value::Int(n) => Some(*n),
@@ -240,6 +251,7 @@ impl Value {
     }
 
     /// The boolean, if this is one.
+    #[must_use]
     pub fn as_bool(&self) -> Option<bool> {
         match self {
             Value::Bool(b) => Some(*b),
@@ -248,6 +260,7 @@ impl Value {
     }
 
     /// The array's entries, if this is one.
+    #[must_use]
     pub fn as_array(&self) -> Option<&[(Key, Value)]> {
         match self {
             Value::Array(entries) => Some(entries),
@@ -256,6 +269,7 @@ impl Value {
     }
 
     /// The object, if this is one.
+    #[must_use]
     pub fn as_object(&self) -> Option<&Object> {
         match self {
             Value::Object(object) => Some(object),
@@ -265,6 +279,7 @@ impl Value {
 
     /// An array element or object property by name — `None` for anything
     /// else.
+    #[must_use]
     pub fn get(&self, name: &str) -> Option<&Value> {
         match self {
             Value::Array(entries) => {
@@ -277,11 +292,13 @@ impl Value {
 
     /// Follow a dotted path — `"_flash.old"` — through nested arrays and
     /// objects.
+    #[must_use]
     pub fn path(&self, path: &str) -> Option<&Value> {
         path.split('.').try_fold(self, |value, segment| value.get(segment))
     }
 
     /// Whether this is `null`.
+    #[must_use]
     pub fn is_null(&self) -> bool {
         matches!(self, Value::Null)
     }
@@ -293,6 +310,7 @@ impl Value {
     /// those. An array whose keys are exactly `0..n` in order becomes a JSON
     /// array — which is what PHP's `json_encode` does — and any other array
     /// an object with its keys as text.
+    #[must_use]
     pub fn to_json(&self) -> Option<Json> {
         Some(match self {
             Value::Null => Json::Null,
@@ -325,6 +343,7 @@ impl Value {
     /// The PHP value JSON describes — a JSON array becomes a list keyed
     /// `0..n`, an object an array keyed by its member names, a number an `i:`
     /// when it is an integer and a `d:` otherwise.
+    #[must_use]
     pub fn from_json(json: &Json) -> Self {
         match json {
             Json::Null => Value::Null,
@@ -353,6 +372,7 @@ impl Value {
 
 /// The key PHP would store `name` under: a canonical decimal integer string
 /// becomes an integer key, exactly as `$array["7"]` is `$array[7]`.
+#[must_use]
 pub fn array_key(name: &str) -> Key {
     let canonical = name.parse::<i64>().ok().filter(|n| n.to_string() == name);
     match canonical {
@@ -392,6 +412,7 @@ pub fn unserialize_with(input: &[u8], limits: Limits) -> Result<Value> {
 }
 
 /// Write a value in PHP's format.
+#[must_use]
 pub fn serialize(value: &Value) -> Vec<u8> {
     let mut out = Vec::new();
     write(value, &mut out);
@@ -441,7 +462,7 @@ fn write(value: &Value, out: &mut Vec<u8>) {
             out.extend_from_slice(format!("E:{}:\"{}\";", name.len(), name).as_bytes());
         }
         Value::Reference { slot, alias } => {
-            out.extend_from_slice(format!("{}:{slot};", if *alias { 'R' } else { 'r' }).as_bytes())
+            out.extend_from_slice(format!("{}:{slot};", if *alias { 'R' } else { 'r' }).as_bytes());
         }
     }
 }
@@ -753,7 +774,7 @@ mod tests {
         assert!(unserialize(b"d:inf;").is_err(), "Rust's spelling is not PHP's");
 
         // Written as something that reads back to the same double.
-        for f in [0.1, 1.0, -0.0, 1e25, 1e-7, f64::MAX, f64::MIN_POSITIVE, 123456.789] {
+        for f in [0.1, 1.0, -0.0, 1e25, 1e-7, f64::MAX, f64::MIN_POSITIVE, 123_456.789] {
             let back = unserialize(&serialize(&Value::Float(f))).unwrap();
             assert_eq!(back, Value::Float(f), "{f}");
         }
@@ -798,7 +819,7 @@ mod tests {
 
         let refs = round_trip(br#"a:2:{i:0;s:1:"x";i:1;R:2;}"#);
         assert_eq!(refs.get("1"), Some(&Value::Reference { slot: 2, alias: true }));
-        round_trip(br#"a:1:{i:0;r:1;}"#);
+        round_trip(br"a:1:{i:0;r:1;}");
     }
 
     #[test]
@@ -812,7 +833,7 @@ mod tests {
         assert_eq!(Value::from_json(&json), value);
 
         // A sparse integer-keyed array is not a list.
-        let sparse = unserialize(br#"a:1:{i:3;b:1;}"#).unwrap();
+        let sparse = unserialize(br"a:1:{i:3;b:1;}").unwrap();
         assert_eq!(sparse.to_json().unwrap(), serde_json::json!({ "3": true }));
 
         // An object has no lossless JSON form.
@@ -864,7 +885,10 @@ mod tests {
 
     impl Lcg {
         fn next(&mut self) -> u64 {
-            self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
             self.0 >> 33
         }
 

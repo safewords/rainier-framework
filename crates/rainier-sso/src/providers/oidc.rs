@@ -74,8 +74,8 @@ struct Discovery {
     jwks_uri: String,
 }
 
-const KEYS_LIFETIME: Duration = Duration::from_secs(60 * 60);
-const KEYS_LIFETIME_IN_AN_OUTAGE: Duration = Duration::from_secs(2 * 60 * 60);
+const KEYS_LIFETIME: Duration = Duration::from_hours(1);
+const KEYS_LIFETIME_IN_AN_OUTAGE: Duration = Duration::from_hours(2);
 const OUTAGE_RETRY_INTERVAL: Duration = Duration::from_secs(60);
 
 #[derive(Clone)]
@@ -370,7 +370,7 @@ impl std::fmt::Debug for Oidc {
             .field("internal_url", &self.internal_url)
             .field("client_id", &self.client_id)
             .field("multi_tenant", &self.multi_tenant)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

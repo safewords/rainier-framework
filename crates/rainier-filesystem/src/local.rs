@@ -40,12 +40,14 @@ impl LocalFilesystem {
     /// refusing, because it is the failure that looks fixed.
     /// [`temporary_url`](Filesystem::temporary_url) therefore keeps the port's
     /// refusing default.
+    #[must_use]
     pub fn with_url_prefix(mut self, prefix: impl Into<String>) -> Self {
         self.url_prefix = Some(prefix.into().trim_end_matches('/').to_string());
         self
     }
 
     /// The root directory.
+    #[must_use]
     pub fn root(&self) -> &Path {
         &self.root
     }
@@ -168,7 +170,7 @@ impl Filesystem for LocalFilesystem {
                 match file.read(&mut buffer).await {
                     Ok(0) => return Ok(true),
                     Ok(n) => on_chunk(&buffer[..n])?,
-                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
                     Err(e) => return Err(io_error("read", path, e)),
                 }
             }
@@ -378,13 +380,12 @@ impl Filesystem for LocalFilesystem {
 
 impl std::fmt::Debug for LocalFilesystem {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("LocalFilesystem").field("root", &self.root).finish()
+        f.debug_struct("LocalFilesystem").field("root", &self.root).finish_non_exhaustive()
     }
 }
 
 fn system_time_to_utc(time: std::time::SystemTime) -> DateTime<Utc> {
-    let seconds =
-        time.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let seconds = time.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
     DateTime::from_timestamp(seconds, 0).unwrap_or_default()
 }
 

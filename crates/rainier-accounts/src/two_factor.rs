@@ -333,7 +333,7 @@ impl<U: AccountUser> Accounts<U> {
         // claim stops one racing it. Held a little longer than the window, by
         // when the stored step has taken over.
         let claim = format!("two-factor-step:{user_id}:{step}");
-        if !self.cache().add(&claim, b"1", Some(Duration::from_secs(5 * 60))).await? {
+        if !self.cache().add(&claim, b"1", Some(Duration::from_mins(5))).await? {
             return Ok(false);
         }
 
@@ -343,5 +343,5 @@ impl<U: AccountUser> Accounts<U> {
 }
 
 fn now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }

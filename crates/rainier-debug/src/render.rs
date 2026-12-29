@@ -19,6 +19,7 @@ use crate::frames::{Excerpt, Frame, Origin};
 ///
 /// A local copy for the same reason `rainier-server` has one: the error page
 /// must render in an application with no view layer, and it must not fail.
+#[must_use]
 pub fn escape(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for character in value.chars() {
@@ -66,6 +67,7 @@ pub struct Page<'a> {
 
 impl Page<'_> {
     /// Render the whole document.
+    #[must_use]
     pub fn render(&self) -> String {
         let mut out = String::with_capacity(16 * 1024);
 
@@ -150,7 +152,7 @@ impl Page<'_> {
                 index = index,
                 sym = escape(&frame.short_symbol()),
                 file = escape(&frame.short_file()),
-                line = frame.line.map(|l| format!(":{l}")).unwrap_or_default(),
+                line = frame.line.map_or_default(|l| format!(":{l}")),
             );
         }
 
@@ -343,7 +345,7 @@ pre.raw{margin:0;padding:16px;font:12px/1.6 var(--mono);white-space:pre-wrap;wor
 "#;
 
 /// Frame switching and filtering. No framework, no build step, no CDN.
-const SCRIPT: &str = r#"
+const SCRIPT: &str = r"
 (function(){
   var frames=[].slice.call(document.querySelectorAll('.frame'));
   var panes=[].slice.call(document.querySelectorAll('.pane'));
@@ -382,7 +384,7 @@ const SCRIPT: &str = r#"
     if(e.key==='k'&&at>0)select(visible[at-1].dataset.frame);
   });
 })();
-"#;
+";
 
 #[cfg(test)]
 mod tests {

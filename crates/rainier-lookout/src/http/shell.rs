@@ -37,6 +37,7 @@ pub(crate) static STYLESHEET: &[u8] =
 /// same-origin (and rrweb replays none), and images, fonts and connections
 /// from any other host stay refused, so a recorded stylesheet cannot load or
 /// send anything.
+#[must_use]
 pub fn content_security_policy() -> &'static str {
     "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; \
      connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"

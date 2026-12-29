@@ -43,11 +43,13 @@ pub struct PaymentIntent {
 
 impl PaymentIntent {
     /// Whether the money moved.
+    #[must_use]
     pub fn succeeded(&self) -> bool {
         self.status.as_deref() == Some("succeeded")
     }
 
     /// Whether the customer has to do something — 3-D Secure, usually.
+    #[must_use]
     pub fn requires_action(&self) -> bool {
         self.status.as_deref() == Some("requires_action")
     }
@@ -72,60 +74,70 @@ impl PaymentIntentParams {
     }
 
     /// Charge this customer.
+    #[must_use]
     pub fn customer(mut self, customer: impl Into<String>) -> Self {
         self.params.insert("customer", customer.into());
         self
     }
 
     /// With this payment method.
+    #[must_use]
     pub fn payment_method(mut self, payment_method: impl Into<String>) -> Self {
         self.params.insert("payment_method", payment_method.into());
         self
     }
 
     /// Confirm on creation — a server-side charge of a saved card.
+    #[must_use]
     pub fn confirm(mut self) -> Self {
         self.params.insert("confirm", true);
         self
     }
 
     /// The customer is not present — a saved card charged in the background.
+    #[must_use]
     pub fn off_session(mut self) -> Self {
         self.params.insert("off_session", true);
         self
     }
 
     /// Keep the payment method for future off-session use.
+    #[must_use]
     pub fn setup_future_usage(mut self, usage: impl Into<String>) -> Self {
         self.params.insert("setup_future_usage", usage.into());
         self
     }
 
     /// Authorise now, capture later.
+    #[must_use]
     pub fn capture_manually(mut self) -> Self {
         self.params.insert("capture_method", "manual");
         self
     }
 
     /// What appears in the dashboard.
+    #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.params.insert("description", description.into());
         self
     }
 
     /// Where a receipt goes.
+    #[must_use]
     pub fn receipt_email(mut self, email: impl Into<String>) -> Self {
         self.params.insert("receipt_email", email.into());
         self
     }
 
     /// One metadata entry.
+    #[must_use]
     pub fn metadata(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
         self.params = self.params.metadata(key, value);
         self
     }
 
     /// Any other parameter.
+    #[must_use]
     pub fn set(mut self, key: impl Into<String>, value: impl Serialize) -> Self {
         self.params.insert(key, value);
         self
@@ -133,12 +145,14 @@ impl PaymentIntentParams {
 
     /// Use this idempotency key — strongly advised for a charge made from a
     /// queued job; see [`Params::idempotency_key`].
+    #[must_use]
     pub fn idempotency_key(mut self, key: impl Into<String>) -> Self {
         self.params = self.params.idempotency_key(key);
         self
     }
 
     /// The parameters.
+    #[must_use]
     pub fn into_params(self) -> Params {
         self.params
     }

@@ -28,6 +28,7 @@ const ELLIPSIS: &str = "…";
 
 /// Whether `name` is a field whose value must not be kept: listed, matching
 /// a pattern, or marked sensitive by the application.
+#[must_use]
 pub fn is_redacted_field(name: &str, redaction: &Redaction) -> bool {
     if redaction.fields.iter().any(|f| f.eq_ignore_ascii_case(name)) {
         return true;
@@ -38,6 +39,7 @@ pub fn is_redacted_field(name: &str, redaction: &Redaction) -> bool {
 }
 
 /// Whether `name` is a header whose value must not be kept.
+#[must_use]
 pub fn is_redacted_header(name: &str, redaction: &Redaction) -> bool {
     redaction.headers.iter().any(|h| h.eq_ignore_ascii_case(name))
         || is_redacted_field(name, redaction)
@@ -73,6 +75,7 @@ const SECRET_PREFIX: usize = 4;
 /// assert!(mask_secret("profile_picture_upload_status").is_none(), "an identifier");
 /// assert!(mask_secret("https://app.example.com/posts/123456789012345").is_none(), "a URL");
 /// ```
+#[must_use]
 pub fn mask_secret(value: &str) -> Option<String> {
     let len = value.chars().count();
     if len < SECRET_MIN_LEN || !looks_like_a_secret(value) {
@@ -127,6 +130,7 @@ fn entropy_per_char(value: &str) -> f64 {
 
 /// `value`, cut to at most `max` bytes on a character boundary, with `…`
 /// appended when anything was cut.
+#[must_use]
 pub fn truncate(value: &str, max: usize) -> String {
     if value.len() <= max {
         return value.to_string();
@@ -169,6 +173,7 @@ pub fn redact_json(value: &mut Value, redaction: &Redaction) {
 }
 
 /// [`redact_json`] on an owned value.
+#[must_use]
 pub fn redacted(mut value: Value, redaction: &Redaction) -> Value {
     redact_json(&mut value, redaction);
     value

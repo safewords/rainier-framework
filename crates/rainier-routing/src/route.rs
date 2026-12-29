@@ -50,6 +50,7 @@ pub enum ParamConstraint {
 
 impl ParamConstraint {
     /// Whether `value` satisfies this constraint.
+    #[must_use]
     pub fn allows(&self, value: &str) -> bool {
         match self {
             ParamConstraint::Number => {
@@ -252,11 +253,13 @@ impl Route {
     // --- accessors ---------------------------------------------------------
 
     /// The methods this route answers.
+    #[must_use]
     pub fn methods(&self) -> &[Method] {
         &self.methods
     }
 
     /// The URI pattern, normalised to start with `/`.
+    #[must_use]
     pub fn uri(&self) -> &str {
         &self.uri
     }
@@ -271,37 +274,44 @@ impl Route {
     }
 
     /// The compiled segments.
+    #[must_use]
     pub fn segments(&self) -> &[Segment] {
         &self.segments
     }
 
     /// What the route does with abandoned work, as declared — unset halves
     /// fall back to [`AbandonPolicy::DEFAULT`] when it is served.
+    #[must_use]
     pub fn abandon_policy(&self) -> AbandonPolicy {
         self.abandon
     }
 
     /// The route's name, if it has one.
+    #[must_use]
     pub fn route_name(&self) -> Option<&str> {
         self.name.as_deref()
     }
 
     /// The middleware attached to this route, outermost first.
+    #[must_use]
     pub fn middleware_stack(&self) -> &MiddlewareStack {
         &self.middleware
     }
 
     /// The types this route opts out of.
+    #[must_use]
     pub fn excluded_middleware(&self) -> &[TypeId] {
         &self.excluded_middleware
     }
 
     /// The handler.
+    #[must_use]
     pub fn handler(&self) -> &Arc<dyn RouteHandler> {
         &self.handler
     }
 
     /// The parameter names this route captures, in order.
+    #[must_use]
     pub fn param_names(&self) -> Vec<&str> {
         self.segments
             .iter()
@@ -353,6 +363,7 @@ impl Route {
 
     /// Match `path` against this route's pattern, returning the captured
     /// parameters. `None` if the shape differs or a constraint rejects a value.
+    #[must_use]
     pub fn match_path(&self, path: &str) -> Option<HashMap<String, String>> {
         self.match_segments(&split_path(path))
     }
@@ -438,11 +449,13 @@ impl Route {
 
     /// Whether `path` matches, ignoring the method — used to answer `405`
     /// instead of `404` when a route exists but not for this method.
+    #[must_use]
     pub fn matches_path_only(&self, path: &str) -> bool {
         self.match_path(path).is_some()
     }
 
     /// Whether this route answers `method`.
+    #[must_use]
     pub fn accepts(&self, method: &Method) -> bool {
         self.methods.iter().any(|m| m == method)
     }
@@ -451,15 +464,19 @@ impl Route {
 impl std::fmt::Debug for Route {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Route")
-            .field("methods", &self.methods.iter().map(|m| m.as_str()).collect::<Vec<_>>())
+            .field(
+                "methods",
+                &self.methods.iter().map(rainier_http::Method::as_str).collect::<Vec<_>>(),
+            )
             .field("uri", &self.uri)
             .field("name", &self.name)
             .field("middleware", &self.middleware)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
 /// `posts/{post}` → `/posts/{post}`; `//a//b/` → `/a/b`. The root is `/`.
+#[must_use]
 pub fn normalise_uri(uri: &str) -> String {
     let trimmed: Vec<&str> = split_path(uri);
     if trimmed.is_empty() {
@@ -478,6 +495,7 @@ fn decode(raw: &str) -> String {
 }
 
 /// Compile a URI pattern into segments.
+#[must_use]
 pub fn compile(uri: &str) -> Vec<Segment> {
     split_path(uri)
         .into_iter()
@@ -600,7 +618,7 @@ mod tests {
             matched(&route, "/files/a/b/c.txt"),
             Some(vec![("path".into(), "a/b/c.txt".into())])
         );
-        assert_eq!(matched(&route, "/files"), Some(vec![("path".into(), "".into())]));
+        assert_eq!(matched(&route, "/files"), Some(vec![("path".into(), String::new())]));
     }
 
     #[test]
@@ -634,7 +652,7 @@ mod tests {
         assert!(one_of.allows("draft"));
         assert!(!one_of.allows("other"));
 
-        let custom = ParamConstraint::Custom(Arc::new(|v: &str| v.starts_with("x")));
+        let custom = ParamConstraint::Custom(Arc::new(|v: &str| v.starts_with('x')));
         assert!(custom.allows("xyz"));
         assert!(!custom.allows("abc"));
     }

@@ -42,22 +42,27 @@ impl ShardCodec {
     /// schemes agree (and stay portable between a single-DB and a fleet).
     pub const DEFAULT: ShardCodec = ShardCodec::new(12);
 
+    #[must_use]
     pub const fn new(shard_bits: u32) -> Self {
         Self { shard_bits }
     }
     /// Bits available for the per-shard sequence.
+    #[must_use]
     pub const fn seq_bits(&self) -> u32 {
         64 - self.shard_bits
     }
     /// The shard number encoded in `id`.
+    #[must_use]
     pub const fn shard_of(&self, id: u64) -> u32 {
         (id >> self.seq_bits()) as u32
     }
     /// The per-shard local part of `id`.
+    #[must_use]
     pub const fn local_of(&self, id: u64) -> u64 {
         id & ((1u64 << self.seq_bits()) - 1)
     }
     /// Compose a full id from a shard number and a per-shard local sequence.
+    #[must_use]
     pub const fn compose(&self, shard: u32, local: u64) -> u64 {
         ((shard as u64) << self.seq_bits()) | (local & ((1u64 << self.seq_bits()) - 1))
     }
@@ -65,10 +70,11 @@ impl ShardCodec {
 
 /// Stable 64-bit hash (FNV-1a) — deterministic across processes/builds, unlike
 /// `std`'s randomized hasher, so a string shard key always routes the same way.
+#[must_use]
 pub fn stable_hash(bytes: &[u8]) -> u64 {
     let mut h = 0xcbf2_9ce4_8422_2325u64;
     for &b in bytes {
-        h ^= b as u64;
+        h ^= u64::from(b);
         h = h.wrapping_mul(0x0000_0100_0000_01b3);
     }
     h
@@ -85,9 +91,9 @@ pub(crate) fn routing_key(v: &Value) -> Option<u64> {
         V::SmallInt(Some(n)) => *n as u64,
         V::Int(Some(n)) => *n as u64,
         V::BigInt(Some(n)) => *n as u64,
-        V::TinyUnsigned(Some(n)) => *n as u64,
-        V::SmallUnsigned(Some(n)) => *n as u64,
-        V::Unsigned(Some(n)) => *n as u64,
+        V::TinyUnsigned(Some(n)) => u64::from(*n),
+        V::SmallUnsigned(Some(n)) => u64::from(*n),
+        V::Unsigned(Some(n)) => u64::from(*n),
         V::BigUnsigned(Some(n)) => *n,
         V::String(Some(s)) => stable_hash(s.as_bytes()),
         V::Char(Some(c)) => stable_hash(c.encode_utf8(&mut [0u8; 4]).as_bytes()),

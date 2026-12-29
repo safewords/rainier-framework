@@ -36,6 +36,7 @@ pub struct EncryptedXsrf {
 
 impl EncryptedXsrf {
     /// Seal and open with `cookies`.
+    #[must_use]
     pub fn new(cookies: EncryptedCookies) -> Self {
         Self { cookies }
     }

@@ -57,6 +57,7 @@ impl Default for MethodOverride {
 
 impl MethodOverride {
     /// Read the override from the form field only.
+    #[must_use]
     pub fn new() -> Self {
         Self { trust_header: false }
     }

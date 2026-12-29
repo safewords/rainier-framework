@@ -29,36 +29,42 @@ pub struct SessionConfig {
 
 impl SessionConfig {
     /// Name the cookie.
+    #[must_use]
     pub fn cookie(mut self, name: impl Into<String>) -> Self {
         self.cookie = name.into();
         self
     }
 
     /// Set the cookie's path.
+    #[must_use]
     pub fn path(mut self, path: impl Into<String>) -> Self {
         self.path = path.into();
         self
     }
 
     /// Scope the cookie to a domain.
+    #[must_use]
     pub fn domain(mut self, domain: impl Into<String>) -> Self {
         self.domain = Some(domain.into());
         self
     }
 
     /// Send the cookie only over HTTPS.
+    #[must_use]
     pub fn secure(mut self, secure: bool) -> Self {
         self.secure = secure;
         self
     }
 
     /// Set the `SameSite` policy.
+    #[must_use]
     pub fn same_site(mut self, same_site: SameSite) -> Self {
         self.same_site = same_site;
         self
     }
 
     /// How long a session lives.
+    #[must_use]
     pub fn lifetime(mut self, lifetime: Duration) -> Self {
         self.lifetime = lifetime;
         self
@@ -93,22 +99,26 @@ impl SessionManager {
     }
 
     /// Adjust the settings.
+    #[must_use]
     pub fn configure(mut self, adjust: impl FnOnce(SessionConfig) -> SessionConfig) -> Self {
         self.config = adjust(self.config);
         self
     }
 
     /// The store.
+    #[must_use]
     pub fn store(&self) -> &Arc<dyn SessionStore> {
         &self.store
     }
 
     /// The cookie settings.
+    #[must_use]
     pub fn config(&self) -> &SessionConfig {
         &self.config
     }
 
     /// The driver's name — `"memory"`, `"database"`.
+    #[must_use]
     pub fn driver(&self) -> &str {
         self.store.name()
     }

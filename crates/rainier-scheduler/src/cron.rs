@@ -130,6 +130,7 @@ impl CronExpression {
     }
 
     /// The expression as written.
+    #[must_use]
     pub fn source(&self) -> &str {
         &self.source
     }

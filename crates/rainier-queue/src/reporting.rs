@@ -23,8 +23,7 @@ pub(crate) fn snapshot(error: &Error) -> Exception {
         details: error.details().cloned(),
         sources: error
             .source_error()
-            .map(|source| source.chain().map(ToString::to_string).collect())
-            .unwrap_or_default(),
+            .map_or_default(|source| source.chain().map(ToString::to_string).collect()),
         backtrace: error.backtrace_text().map(str::to_string),
         panic: false,
         error: None,

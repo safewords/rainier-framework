@@ -163,6 +163,7 @@ impl Default for DebugExceptionRenderer {
 impl DebugExceptionRenderer {
     /// A renderer with the defaults: the current directory as the application
     /// root, and no editor links.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             fallback: DefaultExceptionRenderer,
@@ -180,6 +181,7 @@ impl DebugExceptionRenderer {
     /// framework's own question instead of re-deriving it here.
     ///
     /// [`with_disclosure_allowed`]: Self::with_disclosure_allowed
+    #[must_use]
     pub fn with_environment(mut self, name: &str) -> Self {
         self.env_is_production = env_names_production(Some(name));
         self
@@ -201,6 +203,7 @@ impl DebugExceptionRenderer {
     ///   that decision instead of having a second opinion about it.
     ///
     /// [`with_environment`]: Self::with_environment
+    #[must_use]
     pub fn with_disclosure_allowed(mut self, allowed: bool) -> Self {
         self.env_is_production = !allowed;
         self
@@ -211,6 +214,7 @@ impl DebugExceptionRenderer {
     /// Used to tell your frames from the framework's and the registry's. It
     /// defaults to the process's working directory, which is right for
     /// `cargo run` and wrong for a binary started from elsewhere.
+    #[must_use]
     pub fn with_app_root(mut self, root: impl Into<PathBuf>) -> Self {
         self.app_root = Some(root.into());
         self
@@ -228,6 +232,7 @@ impl DebugExceptionRenderer {
     ///
     /// Off unless set: a link to a scheme the machine has no handler for is a
     /// dead link, and guessing the developer's editor is not this crate's job.
+    #[must_use]
     pub fn with_editor(mut self, template: impl Into<String>) -> Self {
         self.editor = Some(template.into());
         self
@@ -240,6 +245,7 @@ impl DebugExceptionRenderer {
     /// built from the production profile, say. If you are reaching for this on
     /// something the public can reach, the page will show request bodies,
     /// headers and file paths to whoever triggers a 500.
+    #[must_use]
     pub fn allow_in_production(mut self) -> Self {
         self.allow_in_production = true;
         self
@@ -288,7 +294,7 @@ impl DebugExceptionRenderer {
                 serde_json::Value::Object(map) => map
                     .iter()
                     .map(|(k, v)| {
-                        (k.clone(), v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string()))
+                        (k.clone(), v.as_str().map_or_else(|| v.to_string(), str::to_string))
                     })
                     .collect(),
                 other => vec![("body".into(), other.to_string())],
@@ -441,6 +447,7 @@ impl ExceptionRenderer for DebugExceptionRenderer {
 /// Reads `RAINIER_DEBUG_EDITOR` for the editor template, so a developer can
 /// turn on editor links without touching the application's bootstrap — which
 /// matters because the right value differs per person on the same team.
+#[must_use]
 pub fn from_env() -> Arc<DebugExceptionRenderer> {
     let mut renderer = DebugExceptionRenderer::new();
     if let Ok(template) = std::env::var("RAINIER_DEBUG_EDITOR") {

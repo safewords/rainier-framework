@@ -191,7 +191,7 @@ async fn a_disabled_dashboard_declares_nothing_and_the_path_is_configurable() {
 fn routes_are_named_under_lookout() {
     let router = routes(sample(), Arc::new(LookoutConfig::default()), LookoutGate::deny_all(), "x");
     let mut names: Vec<&str> = router.named_routes().into_iter().map(|(n, _)| n).collect();
-    names.sort();
+    names.sort_unstable();
     assert_eq!(
         names,
         [
@@ -1331,11 +1331,11 @@ struct Wire {
 }
 
 impl rainier_http_client::Transport for Wire {
-    fn send<'a>(
-        &'a self,
+    fn send(
+        &self,
         request: rainier_http_client::transport::OutboundRequest,
     ) -> rainier_support::BoxFuture<
-        'a,
+        '_,
         rainier_support::Result<rainier_http_client::transport::RawResponse>,
     > {
         Box::pin(async move {
@@ -1484,8 +1484,7 @@ async fn the_link_reaches_what_a_viewer_reads_only_where_the_lookout_says_so() {
     let case_id = case
         .first()
         .and_then(|c| c["id"].as_str())
-        .map(str::to_string)
-        .unwrap_or_else(|| panic!("a case: {cases}"));
+        .map_or_else(|| panic!("a case: {cases}"), str::to_string);
     let one = longmire.read("orders", &Resource::Case(case_id.clone()), "").await.unwrap();
     assert_eq!(one["data"]["status"], "open");
     let done = longmire

@@ -238,6 +238,7 @@ impl Storage {
     /// loop that builds them all from one connector is how a disk ends up with
     /// the right bucket name pointed at the wrong service. [`Disks`] is the
     /// declarative form that cannot express that.
+    #[must_use]
     pub fn with_disk(mut self, name: impl Into<String>, disk: Arc<dyn Filesystem>) -> Self {
         let disk = crate::telemetry::TracedFilesystem::wrap(disk);
 
@@ -261,11 +262,13 @@ impl Storage {
     /// The `Option` is this language's spelling of the exception the original
     /// throws for an unconfigured disk, not a softening of it: both refuse to
     /// guess, and this one is refused at compile time rather than at runtime.
+    #[must_use]
     pub fn disk(&self, name: &str) -> Option<Storage> {
         self.named.get(name).map(|disk| Storage::new(Arc::clone(disk)))
     }
 
     /// Whether a disk is registered under `name`.
+    #[must_use]
     pub fn has_disk(&self, name: &str) -> bool {
         self.named.contains_key(name)
     }
@@ -281,6 +284,7 @@ impl Storage {
     }
 
     /// Files in memory — for tests.
+    #[must_use]
     pub fn memory() -> Self {
         Self::new(Arc::new(MemoryFilesystem::new()))
     }
@@ -290,11 +294,13 @@ impl Storage {
     /// Spelled out rather than left as a bare `disk()`, so that the name a
     /// caller reaches for by habit ([`disk`](Self::disk), taking a name) is the
     /// one that asks which disk it means.
+    #[must_use]
     pub fn default_disk(&self) -> &Arc<dyn Filesystem> {
         &self.disk
     }
 
     /// The driver's name — `"local"`, `"s3"`, `"memory"`.
+    #[must_use]
     pub fn driver(&self) -> &str {
         self.disk.name()
     }
@@ -319,6 +325,7 @@ impl Storage {
     /// `None` rather than a panic, for the same reason [`disk`](Self::disk)
     /// answers `None`: which driver a disk is configured with is a deployment's
     /// decision, and code that asks has to be able to cope with the answer.
+    #[must_use]
     pub fn as_driver<T: Filesystem>(&self) -> Option<&T> {
         self.disk.as_any().downcast_ref::<T>()
     }

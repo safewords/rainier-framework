@@ -108,12 +108,14 @@ impl DiscordChannel {
     }
 
     /// The API base for bot mode — a proxy, a test double.
+    #[must_use]
     pub fn with_api_base(mut self, base: impl Into<String>) -> Self {
         self.api = base.into().trim_end_matches('/').to_string();
         self
     }
 
     /// The wall clock on one post. Fifteen seconds by default.
+    #[must_use]
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self
@@ -185,20 +187,23 @@ impl std::fmt::Debug for DiscordChannel {
             Mode::Webhooks => "webhooks",
             Mode::Bot { .. } => "bot",
         };
-        f.debug_struct("DiscordChannel").field("mode", &mode).field("api", &self.api).finish()
+        f.debug_struct("DiscordChannel")
+            .field("mode", &mode)
+            .field("api", &self.api)
+            .finish_non_exhaustive()
     }
 }
 
 /// The message body for this delivery, with mentions off unless it said so.
 fn message_for(delivery: &Delivery) -> Option<Value> {
-    let mut message = match delivery.data().and_then(|data| data.get("discord")) {
-        Some(Value::Object(object)) => object.clone(),
-        _ => {
+    let mut message =
+        if let Some(Value::Object(object)) = delivery.data().and_then(|data| data.get("discord")) {
+            object.clone()
+        } else {
             let mut object = Map::new();
             object.insert("content".into(), delivery.text()?.into());
             object
-        }
-    };
+        };
     message.entry("allowed_mentions").or_insert_with(|| json!({ "parse": [] }));
     Some(Value::Object(message))
 }
@@ -224,11 +229,10 @@ fn verdict(response: RawResponse) -> Result<()> {
     }
 
     let body: Value = serde_json::from_slice(&response.body).unwrap_or(Value::Null);
-    let said = body
-        .get("message")
-        .and_then(Value::as_str)
-        .map(str::to_string)
-        .unwrap_or_else(|| String::from_utf8_lossy(&response.body).chars().take(300).collect());
+    let said = body.get("message").and_then(Value::as_str).map_or_else(
+        || String::from_utf8_lossy(&response.body).chars().take(300).collect(),
+        str::to_string,
+    );
 
     if response.status == 429 {
         // The body's `retry_after` is seconds with a fraction; the header is
@@ -261,35 +265,41 @@ pub struct DiscordMessage {
 
 impl DiscordMessage {
     /// An empty message.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// The text, up to 2000 characters.
+    #[must_use]
     pub fn content(mut self, content: impl Into<String>) -> Self {
         self.body.insert("content".into(), content.into().into());
         self
     }
 
     /// Add an embed. Discord takes up to ten.
+    #[must_use]
     pub fn embed(mut self, embed: DiscordEmbed) -> Self {
         self.embeds.push(Value::Object(embed.0));
         self
     }
 
     /// Post under another name (webhooks only).
+    #[must_use]
     pub fn username(mut self, username: impl Into<String>) -> Self {
         self.body.insert("username".into(), username.into().into());
         self
     }
 
     /// Post with another avatar (webhooks only).
+    #[must_use]
     pub fn avatar_url(mut self, url: impl Into<String>) -> Self {
         self.body.insert("avatar_url".into(), url.into().into());
         self
     }
 
     /// Let these user ids be pinged. Everything else stays silent.
+    #[must_use]
     pub fn allow_user_mentions<I, S>(mut self, ids: I) -> Self
     where
         I: IntoIterator<Item = S>,
@@ -301,6 +311,7 @@ impl DiscordMessage {
     }
 
     /// The message as Discord's JSON.
+    #[must_use]
     pub fn to_value(&self) -> Value {
         let mut body = self.body.clone();
         if !self.embeds.is_empty() {
@@ -310,6 +321,7 @@ impl DiscordMessage {
     }
 
     /// The message as a notification's `to_data`: `{"discord": …}`.
+    #[must_use]
     pub fn into_data(self) -> Value {
         json!({ "discord": self.to_value() })
     }
@@ -321,59 +333,69 @@ pub struct DiscordEmbed(Map<String, Value>);
 
 impl DiscordEmbed {
     /// An empty embed.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// The title.
+    #[must_use]
     pub fn title(mut self, title: impl Into<String>) -> Self {
         self.0.insert("title".into(), title.into().into());
         self
     }
 
     /// Where the title links to.
+    #[must_use]
     pub fn url(mut self, url: impl Into<String>) -> Self {
         self.0.insert("url".into(), url.into().into());
         self
     }
 
     /// The body text.
+    #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.0.insert("description".into(), description.into().into());
         self
     }
 
     /// The side colour, as `0xRRGGBB`.
+    #[must_use]
     pub fn color(mut self, rgb: u32) -> Self {
         self.0.insert("color".into(), rgb.into());
         self
     }
 
     /// An ISO-8601 timestamp shown in the footer.
+    #[must_use]
     pub fn timestamp(mut self, iso8601: impl Into<String>) -> Self {
         self.0.insert("timestamp".into(), iso8601.into().into());
         self
     }
 
     /// The footer text.
+    #[must_use]
     pub fn footer(mut self, text: impl Into<String>) -> Self {
         self.0.insert("footer".into(), json!({ "text": text.into() }));
         self
     }
 
     /// A large image.
+    #[must_use]
     pub fn image(mut self, url: impl Into<String>) -> Self {
         self.0.insert("image".into(), json!({ "url": url.into() }));
         self
     }
 
     /// A small image in the corner.
+    #[must_use]
     pub fn thumbnail(mut self, url: impl Into<String>) -> Self {
         self.0.insert("thumbnail".into(), json!({ "url": url.into() }));
         self
     }
 
     /// A name/value field; `inline` lays fields side by side.
+    #[must_use]
     pub fn field(
         mut self,
         name: impl Into<String>,
@@ -444,7 +466,7 @@ mod tests {
                     .embed(
                         DiscordEmbed::new()
                             .title("Model 3")
-                            .color(0xC75232)
+                            .color(0x00C7_5232)
                             .field("Added", "42 kWh", true)
                             .field("Cost", "$6.10", true),
                     )
@@ -485,7 +507,7 @@ mod tests {
         assert_eq!(body["content"], "Charging finished");
         assert_eq!(body["username"], "Scope");
         assert_eq!(body["embeds"][0]["title"], "Model 3");
-        assert_eq!(body["embeds"][0]["color"], 0xC75232);
+        assert_eq!(body["embeds"][0]["color"], 0x00C7_5232);
         assert_eq!(body["embeds"][0]["fields"][1]["name"], "Cost");
         assert_eq!(body["embeds"][0]["fields"][1]["inline"], true);
         assert_eq!(body["allowed_mentions"], json!({ "parse": [] }));

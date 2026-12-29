@@ -82,6 +82,7 @@ impl PasswordBroker {
     ///
     /// Worth asserting at boot: over a per-process cache, a reset link works
     /// only when the click lands on the replica that sent it.
+    #[must_use]
     pub fn is_shared(&self) -> bool {
         self.cache.is_shared()
     }
@@ -159,7 +160,7 @@ impl std::fmt::Debug for PasswordBroker {
             .field("store", &self.cache.name())
             .field("ttl", &self.ttl)
             .field("throttle", &self.throttle)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -185,8 +186,7 @@ fn random_token() -> String {
 pub(crate) fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|since| since.as_secs() as i64)
-        .unwrap_or(0)
+        .map_or(0, |since| since.as_secs() as i64)
 }
 
 #[cfg(test)]

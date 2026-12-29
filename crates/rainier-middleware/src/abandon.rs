@@ -101,7 +101,7 @@ impl Drop for Detached {
             }
             reason => {
                 tracing::debug!(
-                    reason = reason.map(|r| r.name()).unwrap_or("none"),
+                    reason = reason.map_or("none", rainier_http::AbandonReason::name),
                     "request abandoned; its work is cancelled"
                 );
                 handle.abort();

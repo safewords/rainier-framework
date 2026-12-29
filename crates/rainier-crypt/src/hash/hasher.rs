@@ -123,11 +123,13 @@ impl Default for Argon2Hasher {
 
 impl Argon2Hasher {
     /// Argon2id with the default parameters.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Argon2id with explicit cost parameters.
+    #[must_use]
     pub fn with_params(memory_kib: u32, iterations: u32, parallelism: u32) -> Self {
         Self { memory_kib, iterations, parallelism, legacy: LegacySchemes::default() }
     }
@@ -157,6 +159,7 @@ impl Argon2Hasher {
     }
 
     /// The legacy schemes this hasher will read, in order.
+    #[must_use]
     pub fn legacy_schemes(&self) -> Vec<&'static str> {
         self.legacy.names()
     }
@@ -166,6 +169,7 @@ impl Argon2Hasher {
     /// Hashing at production cost turns a test suite that logs in a few dozen
     /// times into a slow one. Never use this outside tests — the whole point
     /// of the real parameters is that they are expensive.
+    #[must_use]
     pub fn insecure_for_tests() -> Self {
         Self { memory_kib: 8, iterations: 1, parallelism: 1, legacy: LegacySchemes::default() }
     }

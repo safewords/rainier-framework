@@ -106,6 +106,7 @@ impl LockManager {
     ///
     /// Worth changing when the cache is shared with something else that might
     /// pick the same names.
+    #[must_use]
     pub fn with_prefix(mut self, prefix: impl Into<String>) -> Self {
         self.prefix = prefix.into();
         self
@@ -133,6 +134,7 @@ impl LockManager {
     /// let locks = LockManager::new(Arc::new(MemoryCache::new()));
     /// assert!(!locks.is_shared());
     /// ```
+    #[must_use]
     pub fn is_shared(&self) -> bool {
         // Both, and the second is not redundant. A store can be perfectly
         // shared and still be unable to hold a lock: Cloudflare Workers KV is
@@ -162,6 +164,7 @@ impl LockManager {
     }
 
     /// The cache underneath.
+    #[must_use]
     pub fn cache(&self) -> &Arc<dyn Cache> {
         &self.cache
     }
@@ -172,7 +175,7 @@ impl std::fmt::Debug for LockManager {
         f.debug_struct("LockManager")
             .field("cache", &self.cache.name())
             .field("prefix", &self.prefix)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -197,6 +200,7 @@ impl Lock {
     /// Use it for "this must happen, just not twice at once". Leave it off for
     /// "if somebody else is already doing this, I have nothing to do" — which
     /// is the scheduler's case, and why `without_overlapping` does not wait.
+    #[must_use]
     pub fn wait_for(mut self, wait: Duration) -> Self {
         self.wait = Some(wait);
         self
@@ -280,6 +284,7 @@ impl Lock {
     }
 
     /// The cache key, for diagnostics.
+    #[must_use]
     pub fn key(&self) -> &str {
         &self.key
     }
@@ -287,7 +292,10 @@ impl Lock {
 
 impl std::fmt::Debug for Lock {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Lock").field("key", &self.key).field("ttl", &self.ttl).finish()
+        f.debug_struct("Lock")
+            .field("key", &self.key)
+            .field("ttl", &self.ttl)
+            .finish_non_exhaustive()
     }
 }
 
@@ -368,11 +376,13 @@ impl LockGuard {
     }
 
     /// The random token identifying this holder.
+    #[must_use]
     pub fn owner(&self) -> &str {
         &self.owner
     }
 
     /// The cache key.
+    #[must_use]
     pub fn key(&self) -> &str {
         &self.key
     }
@@ -394,7 +404,7 @@ impl Drop for LockGuard {
 
 impl std::fmt::Debug for LockGuard {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("LockGuard").field("key", &self.key).finish()
+        f.debug_struct("LockGuard").field("key", &self.key).finish_non_exhaustive()
     }
 }
 
@@ -414,15 +424,15 @@ fn mint_owner() -> String {
     hasher.write_u128(
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or_default(),
+            .map_or_default(|d| d.as_nanos()),
     );
-    hasher.write_usize(&hasher as *const _ as usize);
+    hasher.write_usize(&raw const hasher as usize);
 
     format!("{:016x}{:016x}", hasher.finish(), std::process::id())
 }
 
 /// The error a caller gets when a lock is required rather than optional.
+#[must_use]
 pub fn contended(name: &str) -> Error {
     Error::internal(format!("`{name}` is already running elsewhere"))
 }

@@ -136,7 +136,7 @@ impl MailLinks {
 
 impl std::fmt::Debug for MailLinks {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("MailLinks").field("app_name", &self.app_name).finish()
+        f.debug_struct("MailLinks").field("app_name", &self.app_name).finish_non_exhaustive()
     }
 }
 

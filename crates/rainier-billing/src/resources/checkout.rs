@@ -74,11 +74,13 @@ pub struct CheckoutSession {
 
 impl CheckoutSession {
     /// The customer's id, whether or not it was expanded.
+    #[must_use]
     pub fn customer_id(&self) -> Option<&str> {
         super::id_of(self.customer.as_ref())
     }
 
     /// The subscription's id, whether or not it was expanded.
+    #[must_use]
     pub fn subscription_id(&self) -> Option<&str> {
         super::id_of(self.subscription.as_ref())
     }
@@ -122,6 +124,7 @@ impl CheckoutParams {
     }
 
     /// One line: `quantity` of an existing price.
+    #[must_use]
     pub fn price(mut self, price: impl Into<String>, quantity: u64) -> Self {
         self.line_items.push(json!({ "price": price.into(), "quantity": quantity }));
         self
@@ -129,6 +132,7 @@ impl CheckoutParams {
 
     /// One line with an inline price — amount in the currency's smallest
     /// unit, for a payment whose amount is not in the catalogue.
+    #[must_use]
     pub fn inline_price(
         mut self,
         name: impl Into<String>,
@@ -148,24 +152,28 @@ impl CheckoutParams {
     }
 
     /// Bill an existing customer.
+    #[must_use]
     pub fn customer(mut self, customer: impl Into<String>) -> Self {
         self.params.insert("customer", customer.into());
         self
     }
 
     /// Prefill the email, for somebody with no customer yet.
+    #[must_use]
     pub fn customer_email(mut self, email: impl Into<String>) -> Self {
         self.params.insert("customer_email", email.into());
         self
     }
 
     /// Your reference — it comes back on the session and its webhook.
+    #[must_use]
     pub fn client_reference_id(mut self, reference: impl Into<String>) -> Self {
         self.params.insert("client_reference_id", reference.into());
         self
     }
 
     /// A free trial before the first charge.
+    #[must_use]
     pub fn trial_days(mut self, days: u32) -> Self {
         self.subscription_data.insert("trial_period_days".into(), days.into());
         self
@@ -173,6 +181,7 @@ impl CheckoutParams {
 
     /// Metadata copied onto the subscription Checkout creates — where it is
     /// useful later, unlike the session's own, which nobody reads twice.
+    #[must_use]
     pub fn subscription_metadata(
         mut self,
         key: impl Into<String>,
@@ -186,36 +195,42 @@ impl CheckoutParams {
     }
 
     /// Let the customer type a promotion code.
+    #[must_use]
     pub fn allow_promotion_codes(mut self) -> Self {
         self.params.insert("allow_promotion_codes", true);
         self
     }
 
     /// Apply a coupon or promotion code up front.
+    #[must_use]
     pub fn discount_coupon(mut self, coupon: impl Into<String>) -> Self {
         self.params.insert("discounts", json!([{ "coupon": coupon.into() }]));
         self
     }
 
     /// Collect tax automatically, through Stripe Tax.
+    #[must_use]
     pub fn automatic_tax(mut self) -> Self {
         self.params.insert("automatic_tax", json!({ "enabled": true }));
         self
     }
 
     /// One metadata entry on the session.
+    #[must_use]
     pub fn metadata(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
         self.params = self.params.metadata(key, value);
         self
     }
 
     /// Any other parameter.
+    #[must_use]
     pub fn set(mut self, key: impl Into<String>, value: impl Serialize) -> Self {
         self.params.insert(key, value);
         self
     }
 
     /// Use this idempotency key.
+    #[must_use]
     pub fn idempotency_key(mut self, key: impl Into<String>) -> Self {
         self.params = self.params.idempotency_key(key);
         self
@@ -227,6 +242,7 @@ impl CheckoutParams {
     }
 
     /// The parameters.
+    #[must_use]
     pub fn into_params(self) -> Params {
         let mut params = self.params;
         if !self.line_items.is_empty() {

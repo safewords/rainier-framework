@@ -138,6 +138,7 @@ pub struct Exception {
 
 impl Exception {
     /// Snapshot a framework error.
+    #[must_use]
     pub fn from_error(error: Error) -> Self {
         Self::from_shared(Arc::new(error))
     }
@@ -146,8 +147,7 @@ impl Exception {
     pub fn from_shared(error: Arc<Error>) -> Self {
         let sources = error
             .source_error()
-            .map(|source| source.chain().map(ToString::to_string).collect())
-            .unwrap_or_default();
+            .map_or_default(|source| source.chain().map(ToString::to_string).collect());
         Self {
             kind: Some(error.kind()),
             status: error.status(),
@@ -166,8 +166,7 @@ impl Exception {
     pub fn from_ref(error: &Error) -> Self {
         let sources = error
             .source_error()
-            .map(|source| source.chain().map(ToString::to_string).collect())
-            .unwrap_or_default();
+            .map_or_default(|source| source.chain().map(ToString::to_string).collect());
         Self {
             kind: Some(error.kind()),
             status: error.status(),
@@ -222,16 +221,19 @@ impl Exception {
     }
 
     /// Whether this is a server-side fault (a 5xx or a panic).
+    #[must_use]
     pub fn is_server_error(&self) -> bool {
         self.panic || self.status >= 500
     }
 
     /// Whether this is a client's mistake (a 4xx).
+    #[must_use]
     pub fn is_client_error(&self) -> bool {
         !self.panic && (400..500).contains(&self.status)
     }
 
     /// A short label for the kind: `"Internal"`, `"NotFound"`, `"Panic"`, ….
+    #[must_use]
     pub fn kind_label(&self) -> String {
         match self.kind {
             _ if self.panic => "Panic".to_string(),
@@ -292,6 +294,7 @@ pub struct ReportMeta {
 
 impl ReportMeta {
     /// Add one extra field.
+    #[must_use]
     pub fn with(mut self, key: impl Into<String>, value: impl Into<serde_json::Value>) -> Self {
         self.extra.insert(key.into(), value.into());
         self
@@ -321,6 +324,7 @@ pub trait FailureEvent:
     fn into_failure(self) -> Failure;
 
     /// Attach one extra field before reporting.
+    #[must_use]
     fn with_extra(mut self, key: impl Into<String>, value: impl Into<serde_json::Value>) -> Self
     where
         Self: Sized,
@@ -709,16 +713,19 @@ pub struct ExceptionReported {
 
 impl ExceptionReported {
     /// Which kind of failure this is.
+    #[must_use]
     pub fn kind(&self) -> FailureKind {
         self.failure.kind()
     }
 
     /// What failed.
+    #[must_use]
     pub fn exception(&self) -> &Exception {
         self.failure.exception()
     }
 
     /// When and where it was reported.
+    #[must_use]
     pub fn meta(&self) -> &ReportMeta {
         self.failure.meta()
     }
@@ -759,6 +766,7 @@ impl Reporter {
     }
 
     /// Never report errors of `kind`. A panic is still reported.
+    #[must_use]
     pub fn dont_report(mut self, kind: ErrorKind) -> Self {
         if !self.dont_report.contains(&kind) {
             self.dont_report.push(kind);
@@ -767,6 +775,7 @@ impl Reporter {
     }
 
     /// Never report failures of `kind`.
+    #[must_use]
     pub fn ignore(mut self, kind: FailureKind) -> Self {
         if !self.ignore.contains(&kind) {
             self.ignore.push(kind);
@@ -777,6 +786,7 @@ impl Reporter {
     /// Add context to every report — the release, the environment. Providers
     /// run in the order they were added; a field the failure already carries
     /// in `extra` wins over a provider's.
+    #[must_use]
     pub fn with_context(
         mut self,
         provider: impl Fn(FailureKind, &mut ReportMeta) + Send + Sync + 'static,
@@ -786,11 +796,13 @@ impl Reporter {
     }
 
     /// The dispatcher reports go out on.
+    #[must_use]
     pub fn events(&self) -> &Arc<Dispatcher> {
         &self.events
     }
 
     /// Whether a failure of `kind` with `exception` would be reported.
+    #[must_use]
     pub fn should_report(&self, kind: FailureKind, exception: &Exception) -> bool {
         if self.ignore.contains(&kind) {
             return false;
@@ -836,7 +848,7 @@ impl fmt::Debug for Reporter {
             .field("dont_report", &self.dont_report)
             .field("ignore", &self.ignore)
             .field("providers", &self.providers.len())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -875,7 +887,7 @@ pub fn install(reporter: Reporter) -> Option<Reporter> {
     if CAPTURING.load(Ordering::SeqCst) {
         return None;
     }
-    INSTALLED.write().unwrap_or_else(|e| e.into_inner()).replace(reporter)
+    INSTALLED.write().unwrap_or_else(std::sync::PoisonError::into_inner).replace(reporter)
 }
 
 /// Remove the process-wide reporter, returning it.
@@ -883,12 +895,12 @@ pub fn uninstall() -> Option<Reporter> {
     if CAPTURING.load(Ordering::SeqCst) {
         return None;
     }
-    INSTALLED.write().unwrap_or_else(|e| e.into_inner()).take()
+    INSTALLED.write().unwrap_or_else(std::sync::PoisonError::into_inner).take()
 }
 
 /// The process-wide reporter, if one is installed.
 pub fn installed() -> Option<Reporter> {
-    INSTALLED.read().unwrap_or_else(|e| e.into_inner()).clone()
+    INSTALLED.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
 }
 
 /// Report through the process-wide reporter. Returns `false` when none is
@@ -915,17 +927,16 @@ pub fn report_detached(failure: impl Into<Failure>) {
     let Some(reporter) = installed() else {
         return;
     };
-    match tokio::runtime::Handle::try_current() {
-        Ok(handle) => {
-            handle.spawn(async move {
-                reporter.report(failure).await;
-            });
-        }
-        Err(_) => tracing::error!(
+    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        handle.spawn(async move {
+            reporter.report(failure).await;
+        });
+    } else {
+        tracing::error!(
             kind = failure.kind().as_str(),
             error = %failure.exception(),
             "could not report a failure: no async runtime"
-        ),
+        );
     }
 }
 
@@ -946,20 +957,22 @@ pub fn report_detached(failure: impl Into<Failure>) {
 /// # }
 /// ```
 pub fn capture() -> Capture {
-    let guard = CAPTURE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let guard = CAPTURE_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let events = Arc::new(Dispatcher::new());
     let seen = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::clone(&seen);
     events.listen(move |reported: Arc<ExceptionReported>| {
         let sink = Arc::clone(&sink);
         async move {
-            sink.lock().unwrap_or_else(|e| e.into_inner()).push((*reported).clone());
+            sink.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push((*reported).clone());
             Ok(())
         }
     });
     let previous = INSTALLED
         .write()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .replace(Reporter::new(Arc::clone(&events)));
     CAPTURING.store(true, Ordering::SeqCst);
     Capture { _guard: guard, events, seen, previous }
@@ -975,16 +988,19 @@ pub struct Capture {
 
 impl Capture {
     /// Everything reported so far.
+    #[must_use]
     pub fn reports(&self) -> Vec<ExceptionReported> {
-        self.seen.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
     }
 
     /// The reports of one kind.
+    #[must_use]
     pub fn of_kind(&self, kind: FailureKind) -> Vec<Failure> {
         self.reports().into_iter().filter(|r| r.kind() == kind).map(|r| r.failure).collect()
     }
 
     /// The capture's dispatcher, to listen for typed events on.
+    #[must_use]
     pub fn events(&self) -> &Arc<Dispatcher> {
         &self.events
     }
@@ -993,7 +1009,8 @@ impl Capture {
 impl Drop for Capture {
     fn drop(&mut self) {
         CAPTURING.store(false, Ordering::SeqCst);
-        *INSTALLED.write().unwrap_or_else(|e| e.into_inner()) = self.previous.take();
+        *INSTALLED.write().unwrap_or_else(std::sync::PoisonError::into_inner) =
+            self.previous.take();
     }
 }
 

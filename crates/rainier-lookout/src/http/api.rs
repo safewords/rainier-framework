@@ -419,16 +419,17 @@ pub(crate) async fn act_on_case_value(
         "resolve" => Some(CaseAction::Resolve),
         "reopen" => Some(CaseAction::Reopen),
         "ignore" => Some(CaseAction::Ignore),
-        "severity" => match body.severity.as_deref().and_then(CaseSeverity::parse) {
-            Some(severity) => Some(CaseAction::Severity(severity)),
-            None => {
+        "severity" => {
+            if let Some(severity) = body.severity.as_deref().and_then(CaseSeverity::parse) {
+                Some(CaseAction::Severity(severity))
+            } else {
                 errors.insert(
                     "severity".into(),
                     json!(["The severity must be one of: low, medium, high, critical."]),
                 );
                 None
             }
-        },
+        }
         _ => {
             errors.insert(
                 "action".into(),

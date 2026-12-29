@@ -7,6 +7,7 @@
 //! small inflection vocabulary.
 
 /// `"user_profile"` / `"user-profile"` / `"UserProfile"` → `"userProfile"`.
+#[must_use]
 pub fn camel(value: &str) -> String {
     let studly = studly(value);
     let mut chars = studly.chars();
@@ -17,6 +18,7 @@ pub fn camel(value: &str) -> String {
 }
 
 /// `"user_profile"` / `"user-profile"` / `"user profile"` → `"UserProfile"`.
+#[must_use]
 pub fn studly(value: &str) -> String {
     value
         .split(|c: char| c == '_' || c == '-' || c.is_whitespace())
@@ -33,11 +35,13 @@ pub fn studly(value: &str) -> String {
 
 /// `"UserProfile"` → `"user_profile"`. Runs of capitals stay together, so
 /// `"HTTPRequest"` becomes `"http_request"` rather than `"h_t_t_p_request"`.
+#[must_use]
 pub fn snake(value: &str) -> String {
     delimit(value, '_')
 }
 
 /// `"UserProfile"` → `"user-profile"`.
+#[must_use]
 pub fn kebab(value: &str) -> String {
     delimit(value, '-')
 }
@@ -81,6 +85,7 @@ fn delimit(value: &str, delimiter: char) -> String {
 /// Pluralising is **idempotent**: `plural("posts") == "posts"`. Resource
 /// routing feeds it names that may already be plural, and a `postses` table
 /// would be a silent, annoying bug.
+#[must_use]
 pub fn plural(value: &str) -> String {
     if value.is_empty() {
         return String::new();
@@ -93,6 +98,7 @@ pub fn plural(value: &str) -> String {
 
 /// The inverse of [`plural`], to the same approximate standard. Also
 /// idempotent: `singular("post") == "post"`.
+#[must_use]
 pub fn singular(value: &str) -> String {
     if value.is_empty() {
         return String::new();
@@ -218,11 +224,13 @@ const UNCOUNTABLE: &[&str] = &["equipment", "information", "money", "series", "s
 
 /// `"Hello, World!"` → `"hello-world"`. Non-alphanumerics collapse to a single
 /// separator and the ends are trimmed.
+#[must_use]
 pub fn slug(value: &str) -> String {
     slug_with(value, '-')
 }
 
 /// [`slug`] with a caller-chosen separator.
+#[must_use]
 pub fn slug_with(value: &str, separator: char) -> String {
     let mut out = String::with_capacity(value.len());
     for c in value.chars() {
@@ -236,6 +244,7 @@ pub fn slug_with(value: &str, separator: char) -> String {
 }
 
 /// Uppercase the first character, leaving the rest alone.
+#[must_use]
 pub fn ucfirst(value: &str) -> String {
     let mut chars = value.chars();
     match chars.next() {
@@ -246,6 +255,7 @@ pub fn ucfirst(value: &str) -> String {
 
 /// `"user_profile"` → `"User profile"` — for human-readable validation
 /// messages about a field.
+#[must_use]
 pub fn humanize(value: &str) -> String {
     ucfirst(&snake(value).replace('_', " "))
 }
@@ -253,6 +263,7 @@ pub fn humanize(value: &str) -> String {
 /// Strip the module path from a fully-qualified Rust type name:
 /// `"app::models::Post"` → `"Post"`. Used to derive defaults from
 /// [`std::any::type_name`].
+#[must_use]
 pub fn class_basename(value: &str) -> &str {
     // Generic parameters can contain `::` too, so only look at the head.
     let head = value.split('<').next().unwrap_or(value);
@@ -261,6 +272,7 @@ pub fn class_basename(value: &str) -> &str {
 
 /// Cut `value` to at most `limit` characters, appending `end` when it had to
 /// cut. Character-based, so it never splits a multi-byte char.
+#[must_use]
 pub fn limit(value: &str, limit: usize, end: &str) -> String {
     if value.chars().count() <= limit {
         return value.to_string();

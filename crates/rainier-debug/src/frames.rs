@@ -50,6 +50,7 @@ pub enum Origin {
 
 impl Origin {
     /// The CSS class and the filter label.
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             Origin::Application => "app",
@@ -74,6 +75,7 @@ pub struct Frame {
 
 impl Frame {
     /// `file:line`, or the symbol when there is no location.
+    #[must_use]
     pub fn location(&self) -> String {
         match (&self.file, self.line) {
             (Some(file), Some(line)) => format!("{}:{}", file.display(), line),
@@ -83,6 +85,7 @@ impl Frame {
     }
 
     /// The last two path components — enough to recognise, short enough to fit.
+    #[must_use]
     pub fn short_file(&self) -> String {
         let Some(file) = &self.file else { return "<unknown>".to_string() };
         let mut parts: Vec<_> =
@@ -104,6 +107,7 @@ impl Frame {
     ///   platform, because a generic argument can never precede the function
     ///   name in a path.
     /// - the module path, which is what makes the list readable at all.
+    #[must_use]
     pub fn short_symbol(&self) -> String {
         let cleaned = self.symbol.replace("::{{closure}}", "");
         let without_generics = cleaned.split('<').next().unwrap_or(&cleaned).trim_end_matches("::");
@@ -133,6 +137,7 @@ pub struct Excerpt {
 /// the paths baked into the debug info are the paths of the *build* machine.
 /// The page degrades to the frame list, and says why rather than showing an
 /// empty panel.
+#[must_use]
 pub fn excerpt(path: &Path, line: u32, radius: u32) -> Option<Excerpt> {
     let source = std::fs::read_to_string(path).ok()?;
 
@@ -143,7 +148,7 @@ pub fn excerpt(path: &Path, line: u32, radius: u32) -> Option<Excerpt> {
         .lines()
         .skip(first as usize - 1)
         .take((last - first + 1) as usize)
-        .map(|l| l.to_string())
+        .map(std::string::ToString::to_string)
         .collect();
 
     if lines.is_empty() {
@@ -199,6 +204,7 @@ fn classify(path: &Path, app_root: Option<&Path>) -> Origin {
 ///
 /// Returns an empty vec if nothing matched, which the caller treats as "show
 /// the raw text instead" rather than as an error.
+#[must_use]
 pub fn parse(rendered: &str, app_root: Option<&Path>) -> Vec<Frame> {
     let mut frames: Vec<Frame> = Vec::new();
 
@@ -269,6 +275,7 @@ fn split_location(text: &str) -> (PathBuf, Option<u32>) {
 /// and the runtime's entry point at the bottom. Neither has ever helped
 /// anybody. The frames between them are kept in full — this hides nothing in
 /// the middle, because the middle is where the answer is.
+#[must_use]
 pub fn trim_noise(frames: Vec<Frame>) -> Vec<Frame> {
     let is_capture_noise = |f: &Frame| {
         let s = &f.symbol;
@@ -290,6 +297,7 @@ pub fn trim_noise(frames: Vec<Frame>) -> Vec<Frame> {
 }
 
 /// Render frames as plain text, for the JSON body and the log.
+#[must_use]
 pub fn as_text(frames: &[Frame]) -> String {
     let mut out = String::new();
     for (index, frame) in frames.iter().enumerate() {

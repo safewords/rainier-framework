@@ -41,6 +41,7 @@ pub struct AuthenticatedToken {
 
 impl AuthenticatedToken {
     /// Whether the token carries `scope` (by namespace, or `*`).
+    #[must_use]
     pub fn can(&self, scope: &str) -> bool {
         crate::scope::held_grants(&self.token.scopes, scope)
     }
@@ -70,6 +71,7 @@ impl<U: Authenticatable> OAuthGuard<U> {
     /// Only accept tokens from clients of this user provider (or of no
     /// particular one) — for an application with two user tables, so a
     /// customer's token cannot be presented as a staff member with the same id.
+    #[must_use]
     pub fn for_provider(mut self, provider: impl Into<String>) -> Self {
         self.provider = Some(provider.into());
         self

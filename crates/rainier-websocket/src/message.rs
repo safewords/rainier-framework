@@ -44,6 +44,7 @@ impl Message {
     }
 
     /// The text, if this is a text frame.
+    #[must_use]
     pub fn as_text(&self) -> Option<&str> {
         match self {
             Message::Text(text) => Some(text),
@@ -52,6 +53,7 @@ impl Message {
     }
 
     /// The bytes, whichever kind of frame this is.
+    #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
         match self {
             Message::Text(text) => text.as_bytes(),
@@ -74,16 +76,19 @@ impl Message {
     }
 
     /// Whether this is the peer closing.
+    #[must_use]
     pub fn is_close(&self) -> bool {
         matches!(self, Message::Close(_))
     }
 
     /// How many bytes the payload is.
+    #[must_use]
     pub fn len(&self) -> usize {
         self.as_bytes().len()
     }
 
     /// Whether the payload is empty.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }

@@ -61,6 +61,7 @@ impl AbandonReason {
     }
 
     /// `client_gone` or `timed_out` — for a log field.
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Self::ClientGone => "client_gone",
@@ -116,39 +117,46 @@ impl AbandonPolicy {
         Self { on_disconnect: Some(OnAbandon::Finish), on_timeout: Some(OnAbandon::Cancel) };
 
     /// Nothing set: everything inherited.
+    #[must_use]
     pub const fn new() -> Self {
         Self { on_disconnect: None, on_timeout: None }
     }
 
     /// Finish the work however the request was abandoned.
+    #[must_use]
     pub const fn finish() -> Self {
         Self { on_disconnect: Some(OnAbandon::Finish), on_timeout: Some(OnAbandon::Finish) }
     }
 
     /// Cancel the work however the request was abandoned — what every route
     /// did before this policy existed.
+    #[must_use]
     pub const fn cancel() -> Self {
         Self { on_disconnect: Some(OnAbandon::Cancel), on_timeout: Some(OnAbandon::Cancel) }
     }
 
     /// What to do when the client hangs up.
+    #[must_use]
     pub const fn on_disconnect(mut self, action: OnAbandon) -> Self {
         self.on_disconnect = Some(action);
         self
     }
 
     /// What to do when a timeout gives up on the request.
+    #[must_use]
     pub const fn on_timeout(mut self, action: OnAbandon) -> Self {
         self.on_timeout = Some(action);
         self
     }
 
     /// The disconnect half, if set.
+    #[must_use]
     pub const fn disconnect(&self) -> Option<OnAbandon> {
         self.on_disconnect
     }
 
     /// The timeout half, if set.
+    #[must_use]
     pub const fn timeout(&self) -> Option<OnAbandon> {
         self.on_timeout
     }
@@ -156,6 +164,7 @@ impl AbandonPolicy {
     /// This policy, with anything it leaves unset taken from `outer`.
     ///
     /// How a group's policy reaches its routes: the route's own choice wins.
+    #[must_use]
     pub const fn or(self, outer: Self) -> Self {
         Self {
             on_disconnect: match self.on_disconnect {
@@ -170,11 +179,13 @@ impl AbandonPolicy {
     }
 
     /// This policy with every gap filled from [`DEFAULT`](Self::DEFAULT).
+    #[must_use]
     pub const fn resolved(self) -> Self {
         self.or(Self::DEFAULT)
     }
 
     /// What to do for `reason`, falling back to the default for an unset half.
+    #[must_use]
     pub const fn for_reason(&self, reason: AbandonReason) -> OnAbandon {
         let resolved = self.resolved();
         let action = match reason {
@@ -209,6 +220,7 @@ struct Inner {
 
 impl Abandonment {
     /// A signal that has not fired.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -218,6 +230,7 @@ impl Abandonment {
     /// Only the first call counts: a request that timed out and whose client
     /// then hung up on the `408` was abandoned by the timeout. Returns whether
     /// this call was the one that recorded it.
+    #[allow(clippy::must_use_candidate, reason = "called for its effect; the answer is optional")]
     pub fn abandon(&self, reason: AbandonReason) -> bool {
         let recorded = self
             .inner
@@ -225,8 +238,9 @@ impl Abandonment {
             .compare_exchange(0, reason.code(), Ordering::AcqRel, Ordering::Acquire)
             .is_ok();
         if recorded {
-            let wakers =
-                std::mem::take(&mut *self.inner.wakers.lock().unwrap_or_else(|p| p.into_inner()));
+            let wakers = std::mem::take(
+                &mut *self.inner.wakers.lock().unwrap_or_else(std::sync::PoisonError::into_inner),
+            );
             for waker in wakers {
                 waker.wake();
             }
@@ -235,11 +249,13 @@ impl Abandonment {
     }
 
     /// Why the request was abandoned, if it has been.
+    #[must_use]
     pub fn reason(&self) -> Option<AbandonReason> {
         AbandonReason::from_code(self.inner.reason.load(Ordering::Acquire))
     }
 
     /// Whether the request has been abandoned, for any reason.
+    #[must_use]
     pub fn is_abandoned(&self) -> bool {
         self.reason().is_some()
     }
@@ -256,6 +272,7 @@ impl Abandonment {
     }
 
     /// Whether two handles are the same signal.
+    #[must_use]
     pub fn same_as(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.inner, &other.inner)
     }
@@ -294,8 +311,12 @@ impl Future for Abandoned {
             return outcome;
         }
         {
-            let mut wakers =
-                self.abandonment.inner.wakers.lock().unwrap_or_else(|p| p.into_inner());
+            let mut wakers = self
+                .abandonment
+                .inner
+                .wakers
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if !wakers.iter().any(|w| w.will_wake(cx.waker())) {
                 wakers.push(cx.waker().clone());
             }

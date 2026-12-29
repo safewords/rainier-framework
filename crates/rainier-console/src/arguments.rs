@@ -94,16 +94,19 @@ impl Arguments {
     }
 
     /// The command name, or `""` if none was given.
+    #[must_use]
     pub fn command(&self) -> &str {
         &self.command
     }
 
     /// Whether no command was given.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.command.is_empty()
     }
 
     /// The positional arguments after the command.
+    #[must_use]
     pub fn positional(&self) -> &[String] {
         &self.positional
     }
@@ -153,6 +156,7 @@ impl Arguments {
     /// and [`options`](Self::options) keep the last one only, which is what
     /// identity's `client:register` read for its repeatable flags, so a client
     /// registered with two grant types got one (found 2026-11-06).
+    #[must_use]
     pub fn option_values(&self, name: &str) -> Vec<&str> {
         self.ordered
             .iter()
@@ -162,6 +166,7 @@ impl Arguments {
     }
 
     /// An option's value, or `default`.
+    #[must_use]
     pub fn option_or<'a>(&'a self, name: &str, default: &'a str) -> &'a str {
         self.option(name).unwrap_or(default)
     }
@@ -172,6 +177,7 @@ impl Arguments {
     }
 
     /// Whether a flag was given.
+    #[must_use]
     pub fn flag(&self, name: &str) -> bool {
         self.flags.contains(name)
     }
@@ -180,21 +186,25 @@ impl Arguments {
     ///
     /// What [`option`](Self::option) warns about, exposed so a command can
     /// refuse rather than carry on with a default.
+    #[must_use]
     pub fn is_valueless(&self, name: &str) -> bool {
         self.flags.contains(name) && !self.options.contains_key(name)
     }
 
     /// Whether help was asked for, in any of its usual spellings.
+    #[must_use]
     pub fn wants_help(&self) -> bool {
         self.flag("help") || self.flag("h") || self.command == "help"
     }
 
     /// Every option, for diagnostics.
+    #[must_use]
     pub fn options(&self) -> &HashMap<String, String> {
         &self.options
     }
 
     /// Every flag, for diagnostics.
+    #[must_use]
     pub fn flags(&self) -> &HashSet<String> {
         &self.flags
     }

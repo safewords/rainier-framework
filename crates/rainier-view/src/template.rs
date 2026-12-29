@@ -95,6 +95,7 @@ impl Expr {
     }
 
     /// The path as written.
+    #[must_use]
     pub fn as_string(&self) -> String {
         self.path.join(".")
     }
@@ -297,17 +298,14 @@ struct Quotes {
 
 impl Quotes {
     fn cover(&mut self, character: char) -> bool {
-        match self.open {
-            Some(quote) => {
-                if character == quote {
-                    self.open = None;
-                }
-                true
+        if let Some(quote) = self.open {
+            if character == quote {
+                self.open = None;
             }
-            None => {
-                self.open = Some(character).filter(|c| matches!(c, '\'' | '"'));
-                self.open.is_some()
-            }
+            true
+        } else {
+            self.open = Some(character).filter(|c| matches!(c, '\'' | '"'));
+            self.open.is_some()
         }
     }
 }
@@ -355,15 +353,18 @@ fn parse_nodes(tokens: &[Token], cursor: &mut usize, terminators: &[&str]) -> Re
                     "foreach" => nodes.push(parse_foreach(tokens, cursor, arg.as_deref())?),
                     "section" => nodes.push(parse_section(tokens, cursor, arg.as_deref())?),
                     "include" => {
-                        nodes.push(parse_include(&require_arg(arg, "@include")?)?);
+                        nodes.push(parse_include(&require_arg(arg.as_deref(), "@include")?)?);
                         *cursor += 1;
                     }
                     "vite" => {
-                        nodes.push(Node::Vite(parse_vite_entries(&require_arg(arg, "@vite")?)?));
+                        nodes.push(Node::Vite(parse_vite_entries(&require_arg(
+                            arg.as_deref(),
+                            "@vite",
+                        )?)?));
                         *cursor += 1;
                     }
                     "yield" => {
-                        nodes.push(Node::Yield(unquote(require_arg(arg, "@yield")?)));
+                        nodes.push(Node::Yield(unquote(require_arg(arg.as_deref(), "@yield")?)));
                         *cursor += 1;
                     }
                     other => {
@@ -389,7 +390,7 @@ fn parse_nodes(tokens: &[Token], cursor: &mut usize, terminators: &[&str]) -> Re
 fn parse_if(tokens: &[Token], cursor: &mut usize, arg: Option<&str>) -> Result<Node> {
     let mut branches = Vec::new();
     let mut otherwise = None;
-    let mut condition = parse_condition(require_arg(&arg.map(str::to_string), "@if")?)?;
+    let mut condition = parse_condition(require_arg(arg, "@if")?)?;
     *cursor += 1;
 
     loop {
@@ -402,7 +403,7 @@ fn parse_if(tokens: &[Token], cursor: &mut usize, arg: Option<&str>) -> Result<N
 
         match name.as_str() {
             "elseif" => {
-                condition = parse_condition(require_arg(arg, "@elseif")?)?;
+                condition = parse_condition(require_arg(arg.as_deref(), "@elseif")?)?;
                 *cursor += 1;
             }
             "else" => {
@@ -422,7 +423,7 @@ fn parse_if(tokens: &[Token], cursor: &mut usize, arg: Option<&str>) -> Result<N
 }
 
 fn parse_foreach(tokens: &[Token], cursor: &mut usize, arg: Option<&str>) -> Result<Node> {
-    let arg = require_arg(&arg.map(str::to_string), "@foreach")?;
+    let arg = require_arg(arg, "@foreach")?;
     let (collection, binding) = arg.split_once(" as ").ok_or_else(|| {
         Error::internal(format!("@foreach({arg}) should read `@foreach(items as item)`"))
     })?;
@@ -440,7 +441,7 @@ fn parse_foreach(tokens: &[Token], cursor: &mut usize, arg: Option<&str>) -> Res
 }
 
 fn parse_section(tokens: &[Token], cursor: &mut usize, arg: Option<&str>) -> Result<Node> {
-    let name = unquote(require_arg(&arg.map(str::to_string), "@section")?);
+    let name = unquote(require_arg(arg, "@section")?);
     *cursor += 1;
     let body = parse_nodes(tokens, cursor, &["endsection"])?;
     *cursor += 1;
@@ -483,8 +484,8 @@ fn read_argument(source: &str) -> Option<(String, Argument)> {
     Some((name.to_string(), value))
 }
 
-fn require_arg(arg: &Option<String>, directive: &str) -> Result<String> {
-    arg.clone().ok_or_else(|| Error::internal(format!("{directive} needs an argument")))
+fn require_arg(arg: Option<&str>, directive: &str) -> Result<String> {
+    arg.map(str::to_string).ok_or_else(|| Error::internal(format!("{directive} needs an argument")))
 }
 
 /// Parse `@vite`'s argument: one quoted entry, or a `[…]` list of them.
@@ -495,21 +496,20 @@ fn require_arg(arg: &Option<String>, directive: &str) -> Result<String> {
 fn parse_vite_entries(arg: &str) -> Result<Vec<String>> {
     let trimmed = arg.trim();
 
-    let items: Vec<String> = match trimmed.strip_prefix('[').and_then(|v| v.strip_suffix(']')) {
-        Some(list) => list
-            .split(',')
-            .map(|item| unquote(item.to_string()))
-            .filter(|item| !item.is_empty())
-            .collect(),
-        None => {
+    let items: Vec<String> =
+        if let Some(list) = trimmed.strip_prefix('[').and_then(|v| v.strip_suffix(']')) {
+            list.split(',')
+                .map(|item| unquote(item.to_string()))
+                .filter(|item| !item.is_empty())
+                .collect()
+        } else {
             let entry = unquote(trimmed.to_string());
             if entry.is_empty() {
                 Vec::new()
             } else {
                 vec![entry]
             }
-        }
-    };
+        };
 
     if items.is_empty() {
         return Err(Error::internal(

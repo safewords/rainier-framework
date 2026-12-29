@@ -89,6 +89,7 @@ fn name(raw: &str) -> String {
 }
 
 /// The aggregate rows `sample`, taken at `at`, adds: one per key and period.
+#[must_use]
 pub fn sample_rows(sample: &Sample, at: DateTime<Utc>) -> Vec<Aggregate> {
     if sample.interval_us == 0 {
         return Vec::new();
@@ -194,7 +195,7 @@ impl Connection {
         match &mut self.latest {
             Some((at, _)) if *at > row.bucket_start => {}
             Some((at, m)) if *at == row.bucket_start => {
-                m.entry(kind.to_string()).or_default().add(row)
+                m.entry(kind.to_string()).or_default().add(row);
             }
             latest => {
                 let mut m = BTreeMap::new();
@@ -223,6 +224,7 @@ fn share(used: Option<u64>, limit: Option<u64>) -> Option<f64> {
 
 /// Every connection over the window, busiest pool first, and the totals:
 /// see `docs/lookout.md`, "Database connections".
+#[must_use]
 pub fn summarize(
     rows: &[Aggregate],
     period_s: u32,

@@ -1,6 +1,7 @@
 //! The metrics an application records — [`Metrics`].
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -42,6 +43,7 @@ pub enum Kind {
 
 impl Kind {
     /// The word Prometheus expects in a `# TYPE` line.
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             Kind::Counter => "counter",
@@ -171,6 +173,7 @@ pub struct Metrics {
 
 impl Metrics {
     /// An empty registry.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -285,21 +288,28 @@ impl Metrics {
         let mut out = String::new();
 
         for (name, metric) in metrics {
-            out.push_str(&format!("# HELP {name} {}\n", metric.help));
-            out.push_str(&format!("# TYPE {name} {}\n", metric.kind.as_str()));
+            let _ = writeln!(out, "# HELP {name} {}", metric.help);
+            let _ = writeln!(out, "# TYPE {name} {}", metric.kind.as_str());
 
             let Ok(series) = metric.series.lock() else { continue };
             for (labels, values) in series.iter() {
                 match metric.kind {
                     Kind::Histogram => {
-                        render_histogram(&mut out, &name, labels, values, metric.buckets.as_slice())
+                        render_histogram(
+                            &mut out,
+                            &name,
+                            labels,
+                            values,
+                            metric.buckets.as_slice(),
+                        );
                     }
                     _ => {
-                        out.push_str(&format!(
-                            "{name}{} {}\n",
+                        let _ = writeln!(
+                            out,
+                            "{name}{} {}",
                             render_labels(labels, None),
                             format_value(values.get())
-                        ));
+                        );
                     }
                 }
             }
@@ -320,7 +330,7 @@ impl Metrics {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Arc<Metric>>> {
-        self.metrics.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.metrics.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 
@@ -358,23 +368,25 @@ fn render_histogram(
 ) {
     for (index, boundary) in buckets.iter().enumerate() {
         let count = series.buckets[index].load(Ordering::Relaxed);
-        out.push_str(&format!(
-            "{name}_bucket{} {count}\n",
+        let _ = writeln!(
+            out,
+            "{name}_bucket{} {count}",
             render_labels(labels, Some(("le", format_value(*boundary))))
-        ));
+        );
     }
 
     // `+Inf` is required, and it is the total: every observation is at most
     // infinity. A scrape without it is rejected.
     let count = series.count.load(Ordering::Relaxed);
-    out.push_str(&format!(
-        "{name}_bucket{} {count}\n",
+    let _ = writeln!(
+        out,
+        "{name}_bucket{} {count}",
         render_labels(labels, Some(("le", "+Inf".to_string())))
-    ));
+    );
 
     let sum = f64::from_bits(series.sum.load(Ordering::Relaxed));
-    out.push_str(&format!("{name}_sum{} {}\n", render_labels(labels, None), format_value(sum)));
-    out.push_str(&format!("{name}_count{} {count}\n", render_labels(labels, None)));
+    let _ = writeln!(out, "{name}_sum{} {}", render_labels(labels, None), format_value(sum));
+    let _ = writeln!(out, "{name}_count{} {count}", render_labels(labels, None));
 }
 
 /// Prometheus wants a plain decimal, and an integer-valued float should not
@@ -383,6 +395,7 @@ fn format_value(value: f64) -> String {
     if value.is_infinite() {
         return if value.is_sign_positive() { "+Inf".into() } else { "-Inf".into() };
     }
+    #[allow(clippy::float_cmp, reason = "whether it is whole is an exact question")]
     if value == value.trunc() && value.abs() < 1e15 {
         return format!("{}", value as i64);
     }

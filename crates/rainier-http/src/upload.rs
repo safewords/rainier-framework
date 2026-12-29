@@ -92,6 +92,7 @@ pub struct Multipart {
 }
 
 /// Pull the `boundary=` parameter out of a `Content-Type` header.
+#[must_use]
 pub fn boundary_of(content_type: &str) -> Option<String> {
     let (_, params) = content_type.split_once(';')?;
     for param in params.split(';') {
@@ -128,9 +129,8 @@ pub fn parse(body: &Bytes, boundary: &str) -> Result<Multipart> {
     for part in split_on(body, delimiter.as_bytes()) {
         // The closing delimiter is `--boundary--`; anything before the first
         // delimiter is preamble. Both arrive here as parts we skip.
-        let part = match part.strip_prefix(b"\r\n".as_slice()) {
-            Some(rest) => rest,
-            None => continue,
+        let Some(part) = part.strip_prefix(b"\r\n".as_slice()) else {
+            continue;
         };
 
         let Some((head, body)) = split_once(part, b"\r\n\r\n") else {
@@ -148,22 +148,19 @@ pub fn parse(body: &Bytes, boundary: &str) -> Result<Multipart> {
         // Each part's body is terminated by the CRLF preceding its delimiter.
         let body = body.trim_suffix(b"\r\n".as_slice());
 
-        match header_param(disposition, "filename") {
-            Some(file_name) => {
-                let file = UploadedFile {
-                    field: field.clone(),
-                    file_name: Some(file_name),
-                    content_type: headers.get("content-type").cloned(),
-                    bytes: Bytes::copy_from_slice(body),
-                };
-                // `photos[]` and `photos` both collect under `photos`.
-                let key = field.trim_suffix("[]").to_string();
-                result.files.entry(key).or_default().push(file);
-            }
-            None => {
-                let text = String::from_utf8_lossy(body).into_owned();
-                crate::input::insert(&mut result.fields, &field, Value::String(text));
-            }
+        if let Some(file_name) = header_param(disposition, "filename") {
+            let file = UploadedFile {
+                field: field.clone(),
+                file_name: Some(file_name),
+                content_type: headers.get("content-type").cloned(),
+                bytes: Bytes::copy_from_slice(body),
+            };
+            // `photos[]` and `photos` both collect under `photos`.
+            let key = field.trim_suffix("[]").to_string();
+            result.files.entry(key).or_default().push(file);
+        } else {
+            let text = String::from_utf8_lossy(body).into_owned();
+            crate::input::insert(&mut result.fields, &field, Value::String(text));
         }
     }
 
@@ -224,15 +221,16 @@ fn header_param(header: &str, param: &str) -> Option<String> {
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::fmt::Write as _;
 
     const BOUNDARY: &str = "----RainierBoundary";
 
     fn body(parts: &[&str]) -> Bytes {
         let mut out = String::new();
         for part in parts {
-            out.push_str(&format!("--{BOUNDARY}\r\n{part}\r\n"));
+            let _ = write!(out, "--{BOUNDARY}\r\n{part}\r\n");
         }
-        out.push_str(&format!("--{BOUNDARY}--\r\n"));
+        let _ = write!(out, "--{BOUNDARY}--\r\n");
         Bytes::from(out)
     }
 

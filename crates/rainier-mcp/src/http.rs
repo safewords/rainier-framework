@@ -68,11 +68,13 @@ impl McpGate {
     }
 
     /// Nobody, but for a token or the local environment. The default.
+    #[must_use]
     pub fn deny_all() -> Self {
         Self::new(|_| Box::pin(async { false }))
     }
 
     /// Everybody, everywhere. For tests, and a server on an internal port.
+    #[must_use]
     pub fn allow_all() -> Self {
         Self::new(|_| Box::pin(async { true }))
     }
@@ -176,6 +178,7 @@ pub struct McpEndpoint {
 
 impl McpEndpoint {
     /// `server` at `/_mcp`, behind [`McpGate::deny_all`], in production.
+    #[must_use]
     pub fn new(server: Arc<McpServer>) -> Self {
         Self {
             server,

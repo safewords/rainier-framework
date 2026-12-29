@@ -86,7 +86,7 @@ pub const DEFAULT_LEASE: Duration = Duration::from_secs(60);
 const METADATA_TTL: Duration = Duration::from_secs(30);
 
 /// How long an attempt count outlives the job it counts.
-const ATTEMPTS_TTL: Duration = Duration::from_secs(24 * 60 * 60);
+const ATTEMPTS_TTL: Duration = Duration::from_hours(24);
 
 /// Jobs on a Kafka topic.
 ///
@@ -154,6 +154,7 @@ impl KafkaQueue {
     /// under different groups each get every job, and under the same group they
     /// share it out. Changing it makes a worker start over from the beginning
     /// of the topic.
+    #[must_use]
     pub fn in_group(mut self, group: impl Into<String>) -> Self {
         self.group = group.into();
         self
@@ -163,6 +164,7 @@ impl KafkaQueue {
     ///
     /// `with_topic_prefix("jobs.")` puts the `default` queue on `jobs.default`,
     /// which is how a cluster shared with other things stays legible.
+    #[must_use]
     pub fn with_topic_prefix(mut self, prefix: impl Into<String>) -> Self {
         self.prefix = prefix.into();
         self
@@ -174,12 +176,14 @@ impl KafkaQueue {
     /// reading the same partition; if it expires while a job is still running,
     /// another worker takes the partition and runs the next job from a cursor
     /// that has not moved — so the job in flight runs twice.
+    #[must_use]
     pub fn with_lease(mut self, lease: Duration) -> Self {
         self.lease = lease;
         self
     }
 
     /// How long a fetch waits for a record before answering empty.
+    #[must_use]
     pub fn with_max_wait(mut self, max_wait: Duration) -> Self {
         self.max_wait = max_wait;
         self
@@ -547,7 +551,7 @@ impl Queue for KafkaQueue {
         "kafka"
     }
 
-    fn push<'a>(&'a self, job: QueuedJob) -> BoxFuture<'a, Result<String>> {
+    fn push(&self, job: QueuedJob) -> BoxFuture<'_, Result<String>> {
         Box::pin(async move {
             let topic = self.topic_for(&job.queue);
             let id = job.id.clone();
@@ -746,7 +750,7 @@ impl std::fmt::Debug for KafkaQueue {
             .field("group", &self.group)
             .field("prefix", &self.prefix)
             .field("lease", &self.lease)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

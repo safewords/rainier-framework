@@ -118,6 +118,7 @@ pub fn scope_facade_application(app: Arc<Application>) -> FacadeScope {
 }
 
 /// The innermost application scoped to this thread, if any.
+#[must_use]
 pub fn scoped_facade_application() -> Option<Arc<Application>> {
     SCOPED_APPS.with(|apps| apps.borrow().last().cloned())
 }
@@ -234,6 +235,7 @@ pub fn try_facade_application() -> Option<Arc<Application>> {
 /// If no application has been installed. That is a bootstrap bug — a facade
 /// was used before (or without) [`set_facade_application`] — so it fails loudly
 /// rather than returning an error every call site would have to unwrap.
+#[must_use]
 pub fn facade_application() -> Arc<Application> {
     try_facade_application().expect(
         "no application is bound to the facades — call `set_facade_application` during bootstrap \
@@ -263,6 +265,7 @@ pub trait Facade {
     /// Both are configuration bugs: a facade whose service was never registered
     /// can never work, so it says so rather than propagating an error into
     /// every caller.
+    #[must_use]
     fn instance() -> Arc<Self::Accessor> {
         let app = facade_application();
         match app.resolve::<Self::Accessor>() {
@@ -277,6 +280,7 @@ pub trait Facade {
 
     /// Resolve the underlying service, or `None` if the application or the
     /// binding is missing. For code that must degrade rather than panic.
+    #[must_use]
     fn try_instance() -> Option<Arc<Self::Accessor>> {
         try_facade_application()?.try_resolve::<Self::Accessor>()
     }
@@ -343,7 +347,7 @@ mod tests {
     static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     fn with_app(build: impl FnOnce(&Application)) -> std::sync::MutexGuard<'static, ()> {
-        let guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let guard = SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let app = Application::new(".");
         build(&app);
         set_facade_application(Arc::new(app));
@@ -377,7 +381,7 @@ mod tests {
 
     #[test]
     fn try_instance_is_none_with_no_application() {
-        let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         clear_facade_application();
         assert!(Time::try_instance().is_none());
     }
@@ -411,7 +415,7 @@ mod tests {
         // slot, and there is one of those. Without the guard another test's
         // `with_app` lands between the two assertions and this fails, seeing
         // that test's application instead of `global`.
-        let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
 
         let global = Arc::new(Application::new("global"));
         let scoped = Arc::new(Application::new("scoped"));

@@ -52,6 +52,7 @@ impl DatabaseManager {
     /// No name is registered: this is the default, and a query that does not
     /// ask for one goes here. Names come from
     /// [`with_connection`](Self::with_connection).
+    #[must_use]
     pub fn new(database: Database) -> Self {
         Self { database, connections: BTreeMap::new() }
     }
@@ -68,12 +69,14 @@ impl DatabaseManager {
     /// `connection("primary")` a second connection pool — and for an in-memory
     /// SQLite database, a second *database*, empty, where a write through one
     /// is invisible through the other.
+    #[must_use]
     pub fn with_connection(mut self, name: impl Into<String>, database: Database) -> Self {
         self.connections.insert(name.into(), database);
         self
     }
 
     /// The database a query naming no connection runs against.
+    #[must_use]
     pub fn default_connection(&self) -> &Database {
         &self.database
     }
@@ -85,11 +88,13 @@ impl DatabaseManager {
     /// whichever database happened to be the default and **come back with
     /// rows**. Nothing raises, nothing retries, and the answer is wrong in a
     /// way no caller can tell from right.
+    #[must_use]
     pub fn connection(&self, name: &str) -> Option<&Database> {
         self.connections.get(name)
     }
 
     /// Whether `name` is declared.
+    #[must_use]
     pub fn has_connection(&self, name: &str) -> bool {
         self.connections.contains_key(name)
     }
@@ -98,6 +103,7 @@ impl DatabaseManager {
     /// that is not the same handle as one already listed (see
     /// [`Database::shares_changes_with`]). What to subscribe to, to hear every
     /// write the application makes, each once.
+    #[must_use]
     pub fn distinct_connections(&self) -> Vec<&Database> {
         let mut distinct = vec![&self.database];
         for database in self.connections.values() {

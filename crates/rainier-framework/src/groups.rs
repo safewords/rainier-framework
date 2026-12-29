@@ -43,6 +43,7 @@ use rainier_session::{SessionManager, StartSession};
 /// container](rainier_middleware::MiddlewareStack::resolved) when the router
 /// compiles, because the store is chosen in `bootstrap.rs` and does not exist
 /// while routes are being declared.
+#[must_use]
 pub fn web() -> MiddlewareStack {
     MiddlewareStack::new().with(AddHeaders::security_defaults()).with_stack(session())
 }
@@ -76,6 +77,7 @@ pub fn web() -> MiddlewareStack {
 ///
 /// The bootstrap says so at boot if it finds one on a route pipeline and not in
 /// the global stack — see [`cors`](crate::cors).
+#[must_use]
 pub fn api() -> MiddlewareStack {
     api_throttled(60)
 }
@@ -85,11 +87,13 @@ pub fn api() -> MiddlewareStack {
 /// The thing a name in a registry could not do: a group that takes an argument.
 /// A string-keyed registry spells this `'throttle:60,1'` and parses the limit
 /// back out of the name.
+#[must_use]
 pub fn api_throttled(per_minute: u32) -> MiddlewareStack {
     MiddlewareStack::new().with(ThrottleRequests::per_minute(per_minute))
 }
 
 /// Start a session, using whichever store the application bound.
+#[must_use]
 pub fn session() -> MiddlewareStack {
     MiddlewareStack::new()
         .resolved(|manager: Arc<SessionManager>| StartSession::from_manager(&manager))
@@ -99,6 +103,7 @@ pub fn session() -> MiddlewareStack {
 ///
 /// Registered globally by the builder. Here as a value too, so an application
 /// that wants it on some routes and not others can say so.
+#[must_use]
 pub fn normalise_input() -> MiddlewareStack {
     MiddlewareStack::new().with(TrimStrings::new()).with(ConvertEmptyStringsToNull)
 }
@@ -110,6 +115,7 @@ pub fn normalise_input() -> MiddlewareStack {
 /// `TrustProxies::these(["10.0.0.0/8"])`, and read
 /// [the deployment notes](https://github.com/safewords/rainier-framework/blob/main/docs/deployment.md)
 /// before reaching for `TrustProxies::all()`.
+#[must_use]
 pub fn trust_local_proxies() -> MiddlewareStack {
     MiddlewareStack::new().with(TrustProxies::these([
         "127.0.0.0/8",

@@ -181,6 +181,7 @@ impl LookoutGate {
     /// });
     /// # let _ = gate;
     /// ```
+    #[must_use]
     pub fn with_readers(
         self,
         check: impl Fn(&Request) -> BoxFuture<'static, bool> + Send + Sync + 'static,
@@ -189,6 +190,7 @@ impl LookoutGate {
     }
 
     /// [`with_readers`](Self::with_readers), from an already-shared check.
+    #[must_use]
     pub fn with_reader_check(mut self, check: AccessCheck) -> Self {
         self.readers = Some(check);
         self
@@ -213,12 +215,14 @@ impl LookoutGate {
     /// A gate that lets nobody in — except, through
     /// [`open_locally`](Dashboard::open_locally), in the local environment.
     /// The safe default when the application has said nothing.
+    #[must_use]
     pub fn deny_all() -> Self {
         Self::new(|_| Box::pin(async { false }))
     }
 
     /// A gate that lets everybody in, everywhere. For tests, and for a
     /// dashboard served only on an internal port.
+    #[must_use]
     pub fn allow_all() -> Self {
         Self::new(|_| Box::pin(async { true }))
     }
@@ -290,6 +294,7 @@ pub const LINK_VIEWER_ROUTES: &[(&str, &str)] = &[
 /// Whether `environment` is the local one — the only place
 /// [`Dashboard::open_locally`] applies. `testing` is deliberately not: a test
 /// asserting on the gate should see the production behaviour.
+#[must_use]
 pub fn is_local(environment: &str) -> bool {
     environment.eq_ignore_ascii_case("local")
 }
@@ -576,9 +581,8 @@ async fn seal_for_link(
         return Error::internal("link key vanished").into_response();
     };
     let status = response.status();
-    let body = match response.take_body().collect().await {
-        Ok(body) => body,
-        Err(_) => return Error::internal("could not read the answer").into_response(),
+    let Ok(body) = response.take_body().collect().await else {
+        return Error::internal("could not read the answer").into_response();
     };
     match rainier_lookout_link::seal(key, &seen.nonce, &body) {
         Ok(sealed) => {

@@ -70,6 +70,7 @@ pub enum DeferOutcome {
 
 impl DeferOutcome {
     /// The label value — `completed`, `failed`, `panicked`, `timed_out`, `shed`.
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             DeferOutcome::Completed => "completed",
@@ -98,6 +99,7 @@ pub enum Deferral {
 
 impl Deferral {
     /// Whether the work was spawned.
+    #[must_use]
     pub fn is_spawned(self) -> bool {
         self == Deferral::Spawned
     }
@@ -198,6 +200,7 @@ impl fmt::Debug for Deferrer {
 
 impl Deferrer {
     /// No ceiling, no timeout, no observer.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             inner: Arc::new(Inner {
@@ -232,6 +235,7 @@ impl Deferrer {
     /// the work is slow — a database that has stopped answering — and
     /// queueing it in memory is the unbounded pile-up the ceiling is there to
     /// prevent. Configure before spawning anything.
+    #[must_use]
     pub fn max_in_flight(self, max: usize) -> Self {
         self.rebuild(|inner| {
             inner.max_in_flight = (max > 0).then_some(max);
@@ -244,16 +248,19 @@ impl Deferrer {
     ///
     /// Worth setting alongside a ceiling: a task stuck on a dead connection
     /// holds its slot until it is cancelled.
+    #[must_use]
     pub fn timeout(self, timeout: Duration) -> Self {
         self.rebuild(|inner| inner.timeout = (!timeout.is_zero()).then_some(timeout))
     }
 
     /// Report every task's outcome and duration to `observer`.
+    #[must_use]
     pub fn with_observer(self, observer: Arc<dyn DeferObserver>) -> Self {
         self.rebuild(|inner| inner.observer = Some(observer))
     }
 
     /// How many tasks are running now.
+    #[must_use]
     pub fn in_flight(&self) -> usize {
         self.inner.in_flight.load(Ordering::Acquire)
     }
@@ -281,9 +288,10 @@ impl Deferrer {
         };
 
         let permit = match &self.inner.limit {
-            Some(limit) => match Arc::clone(limit).try_acquire_owned() {
-                Ok(permit) => Some(permit),
-                Err(_) => {
+            Some(limit) => {
+                if let Ok(permit) = Arc::clone(limit).try_acquire_owned() {
+                    Some(permit)
+                } else {
                     tracing::warn!(
                         deferred = name,
                         max_in_flight = self.inner.max_in_flight.unwrap_or_default(),
@@ -292,7 +300,7 @@ impl Deferrer {
                     self.observe_shed(name);
                     return Deferral::Shed;
                 }
-            },
+            }
             None => None,
         };
 
@@ -525,11 +533,11 @@ pub fn global() -> &'static Deferrer {
 
 /// The deferrer [`defer`] uses here: the facade application's, or
 /// [`global`].
+#[must_use]
 pub fn current() -> Deferrer {
     try_facade_application()
         .and_then(|app| app.try_resolve::<Deferrer>())
-        .map(|deferrer| (*deferrer).clone())
-        .unwrap_or_else(|| global().clone())
+        .map_or_else(|| global().clone(), |deferrer| (*deferrer).clone())
 }
 
 /// Run `work` in the background of the current request, named `name`.
@@ -658,6 +666,7 @@ mod tests {
         deferrer.spawn("ok.result", async { Ok::<_, String>(1) });
         deferrer.spawn("err", async { Err::<(), _>("database is read-only") });
         deferrer.spawn("boom", async {
+            #[allow(clippy::manual_assert, reason = "it is a panic, not a check")]
             if true {
                 panic!("deferred panic");
             }

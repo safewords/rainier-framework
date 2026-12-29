@@ -84,6 +84,7 @@ impl TelemetrySettings {
     /// still installed and the failure is printed — tracing is not worth a
     /// boot failure, and a service that will not start is worse than one that
     /// is not traced.
+    #[allow(clippy::must_use_candidate, reason = "called for its effect; the answer is optional")]
     pub fn install(&self, environment: &str, filter: &str) -> bool {
         self.install_with(environment, filter, Vec::new())
     }
@@ -92,6 +93,7 @@ impl TelemetrySettings {
     /// lines and the exporter — see
     /// [`subscriber`](TelemetrySettings::subscriber) for how `filter` applies
     /// to each.
+    #[allow(clippy::must_use_candidate, reason = "called for its effect; the answer is optional")]
     pub fn install_with(
         &self,
         environment: &str,
@@ -197,7 +199,8 @@ impl QueueMetrics {
 
     fn in_flight(&self, queue: &str, delta: i64) {
         let value = {
-            let mut counts = self.in_flight.lock().unwrap_or_else(|e| e.into_inner());
+            let mut counts =
+                self.in_flight.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             let count = counts.entry(queue.to_string()).or_insert(0);
             *count = (*count + delta).max(0);
             *count

@@ -35,6 +35,7 @@ impl CoseAlgorithm {
     pub const ALL: [CoseAlgorithm; 3] = [Self::Es256, Self::EdDsa, Self::Rs256];
 
     /// The COSE identifier.
+    #[must_use]
     pub fn id(self) -> i64 {
         match self {
             Self::Es256 => -7,
@@ -44,6 +45,7 @@ impl CoseAlgorithm {
     }
 
     /// The algorithm with this COSE identifier, if it is one of the three.
+    #[must_use]
     pub fn from_id(id: i128) -> Option<Self> {
         match id {
             -7 => Some(Self::Es256),
@@ -131,6 +133,7 @@ impl CoseKey {
     }
 
     /// The algorithm this key signs with.
+    #[must_use]
     pub fn algorithm(&self) -> CoseAlgorithm {
         match self {
             Self::Es256 { .. } => CoseAlgorithm::Es256,
@@ -140,6 +143,7 @@ impl CoseKey {
     }
 
     /// The canonical COSE encoding.
+    #[must_use]
     pub fn to_bytes(&self) -> Vec<u8> {
         let entries = match self {
             Self::Es256 { x, y } => vec![

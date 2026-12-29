@@ -42,7 +42,7 @@ impl SessionOperation {
             store: store.to_string(),
             found: read.as_ref().ok().map(Option::is_some),
             duration,
-            error: read.as_ref().err().map(|error| error.kind()),
+            error: read.as_ref().err().map(rainier_support::Error::kind),
         }
     }
 
@@ -56,7 +56,7 @@ impl SessionOperation {
             store: store.to_string(),
             found: None,
             duration,
-            error: saved.as_ref().err().map(|error| error.kind()),
+            error: saved.as_ref().err().map(rainier_support::Error::kind),
         }
     }
 }

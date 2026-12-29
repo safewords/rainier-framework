@@ -4,6 +4,7 @@ use bytes::Bytes;
 use chrono::DateTime;
 use rainier_drivers::{AwsConnector, S3Client};
 use rainier_support::{BoxFuture, Error, Result};
+use std::fmt::Write as _;
 
 use crate::filesystem::{normalise_path, normalise_prefix, Filesystem, Metadata};
 
@@ -47,6 +48,7 @@ impl S3Filesystem {
     }
 
     /// Use a client you already have.
+    #[must_use]
     pub fn with_client(client: S3Client) -> Self {
         Self { client, url_prefix: None }
     }
@@ -63,18 +65,21 @@ impl S3Filesystem {
     /// pointing a SigV4 query string at a CDN host that was never told to
     /// validate one produces a link the CDN either serves to everyone or
     /// refuses to everyone, neither of which is what was asked for.
+    #[must_use]
     pub fn with_url_prefix(mut self, prefix: impl Into<String>) -> Self {
         self.url_prefix = Some(prefix.into().trim_end_matches('/').to_string());
         self
     }
 
     /// The bucket name.
+    #[must_use]
     pub fn bucket(&self) -> &str {
         self.client.bucket()
     }
 
     /// The client, for an operation this port does not expose — a multipart
     /// upload, object tagging, a presigned `PUT`.
+    #[must_use]
     pub fn client(&self) -> &S3Client {
         &self.client
     }
@@ -238,7 +243,7 @@ impl S3Filesystem {
     /// **server-side**. Returns `Ok(false)` when the source does not
     /// exist.
     ///
-    /// This is a cross-bucket CopyObject with this filesystem's own
+    /// This is a cross-bucket `CopyObject` with this filesystem's own
     /// credentials, so it succeeds only when those credentials have
     /// `s3:GetObject` on `source.bucket()` — same account, or cross-account
     /// read explicitly granted. Call sites that straddle providers (R2 ↔
@@ -273,9 +278,11 @@ fn encode_path(path: &str) -> String {
     for byte in path.bytes() {
         match byte {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => {
-                out.push(byte as char)
+                out.push(byte as char);
             }
-            other => out.push_str(&format!("%{other:02X}")),
+            other => {
+                let _ = write!(out, "%{other:02X}");
+            }
         }
     }
     out
@@ -360,8 +367,7 @@ mod tests {
     async fn a_temporary_url_carries_an_expiry_and_a_signature() {
         // Presigning is local arithmetic over the credential, so this needs no
         // bucket and no network — which is the reason it can be asserted on.
-        let url =
-            s3().await.temporary_url("paid/film.mp4", Duration::from_secs(900)).await.unwrap();
+        let url = s3().await.temporary_url("paid/film.mp4", Duration::from_mins(15)).await.unwrap();
 
         assert!(url.contains("X-Amz-Expires=900"), "the expiry the caller asked for: {url}");
         assert!(url.contains("X-Amz-Signature="), "{url}");
@@ -428,11 +434,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_temporary_url_beyond_seven_days_is_refused_rather_than_clamped() {
-        let error = s3()
-            .await
-            .temporary_url("paid/film.mp4", Duration::from_secs(8 * 24 * 60 * 60))
-            .await
-            .unwrap_err();
+        let error =
+            s3().await.temporary_url("paid/film.mp4", Duration::from_hours(192)).await.unwrap_err();
 
         assert_eq!(error.status(), 400);
         assert!(error.message().contains("7 days"), "{}", error.message());

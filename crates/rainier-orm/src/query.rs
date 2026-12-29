@@ -87,6 +87,7 @@ impl<E: Entity> Default for Query<E> {
 
 impl<E: Entity> Query<E> {
     /// An unfiltered query over `E`'s table. Prefer [`repo::query`] for brevity.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             cond: Cond::all(),
@@ -126,6 +127,7 @@ impl<E: Entity> Query<E> {
 
     /// `column = value`. An equality on a shard-encoded column also fixes the
     /// query's shard route (transparently).
+    #[must_use]
     pub fn where_eq(mut self, column: &str, value: impl Into<Value>) -> Self {
         let val: Value = value.into();
         if matches!(self.route, ShardRoute::Global) {
@@ -136,41 +138,49 @@ impl<E: Entity> Query<E> {
     }
 
     /// `column <> value`.
+    #[must_use]
     pub fn where_ne(self, column: &str, value: impl Into<Value>) -> Self {
         self.add(Expr::col(col_ref::<E>(column)).ne(value.into()))
     }
 
     /// `column > value`.
+    #[must_use]
     pub fn where_gt(self, column: &str, value: impl Into<Value>) -> Self {
         self.add(Expr::col(col_ref::<E>(column)).gt(value.into()))
     }
 
     /// `column >= value`.
+    #[must_use]
     pub fn where_gte(self, column: &str, value: impl Into<Value>) -> Self {
         self.add(Expr::col(col_ref::<E>(column)).gte(value.into()))
     }
 
     /// `column < value`.
+    #[must_use]
     pub fn where_lt(self, column: &str, value: impl Into<Value>) -> Self {
         self.add(Expr::col(col_ref::<E>(column)).lt(value.into()))
     }
 
     /// `column <= value`.
+    #[must_use]
     pub fn where_lte(self, column: &str, value: impl Into<Value>) -> Self {
         self.add(Expr::col(col_ref::<E>(column)).lte(value.into()))
     }
 
     /// `column LIKE pattern` (use `%`/`_` wildcards).
+    #[must_use]
     pub fn where_like(self, column: &str, pattern: &str) -> Self {
         self.add(Expr::col(col_ref::<E>(column)).like(pattern))
     }
 
     /// `column NOT LIKE pattern`.
+    #[must_use]
     pub fn where_not_like(self, column: &str, pattern: &str) -> Self {
         self.add(Expr::col(col_ref::<E>(column)).not_like(pattern))
     }
 
     /// `column IN (values)`. An empty set matches nothing.
+    #[must_use]
     pub fn where_in<V: Into<Value>>(
         mut self,
         column: &str,
@@ -182,6 +192,7 @@ impl<E: Entity> Query<E> {
     }
 
     /// `column NOT IN (values)`.
+    #[must_use]
     pub fn where_not_in<V: Into<Value>>(
         self,
         column: &str,
@@ -192,11 +203,13 @@ impl<E: Entity> Query<E> {
     }
 
     /// `column IS NULL`.
+    #[must_use]
     pub fn where_null(self, column: &str) -> Self {
         self.add(Expr::col(col_ref::<E>(column)).is_null())
     }
 
     /// `column IS NOT NULL`.
+    #[must_use]
     pub fn where_not_null(self, column: &str) -> Self {
         self.add(Expr::col(col_ref::<E>(column)).is_not_null())
     }
@@ -204,6 +217,7 @@ impl<E: Entity> Query<E> {
     /// Add a raw [`sea_query::Cond`] (AND-combined with the rest). The escape
     /// hatch for OR groups and any predicate the helpers don't cover:
     /// `.filter(Cond::any().add(a).add(b))`.
+    #[must_use]
     pub fn filter(mut self, cond: Cond) -> Self {
         let existing = core::mem::replace(&mut self.cond, Cond::all());
         self.cond = existing.add(cond);
@@ -229,6 +243,7 @@ impl<E: Entity> Query<E> {
     /// let trashed_too: Vec<Document> =
     ///     repo::query::<Document>().where_eq("owner_id", id).with_trashed().all(&db).await?;
     /// ```
+    #[must_use]
     pub fn with_trashed(mut self) -> Self
     where
         E: SoftDeletes,
@@ -245,6 +260,7 @@ impl<E: Entity> Query<E> {
     /// [`with_trashed`](Self::with_trashed): "only the deleted rows" of a table
     /// that cannot delete rows is a question with no answer, and a version that
     /// compiled would have to return either every row or none.
+    #[must_use]
     pub fn only_trashed(mut self) -> Self
     where
         E: SoftDeletes,
@@ -269,11 +285,13 @@ impl<E: Entity> Query<E> {
 
     /// `INNER JOIN foreign_table ON E.local_col = foreign_table.foreign_col`.
     /// For filtering/selecting `E` only — the joined table is not decoded.
+    #[must_use]
     pub fn join(self, foreign_table: &str, local_col: &str, foreign_col: &str) -> Self {
         self.join_with(JoinType::InnerJoin, foreign_table, local_col, foreign_col)
     }
 
     /// As [`join`](Self::join) but a `LEFT JOIN`.
+    #[must_use]
     pub fn left_join(self, foreign_table: &str, local_col: &str, foreign_col: &str) -> Self {
         self.join_with(JoinType::LeftJoin, foreign_table, local_col, foreign_col)
     }
@@ -294,18 +312,21 @@ impl<E: Entity> Query<E> {
     // --- ordering / paging ------------------------------------------------
 
     /// `ORDER BY column ASC`.
+    #[must_use]
     pub fn order_by_asc(mut self, column: &str) -> Self {
         self.orders.push((col_ref::<E>(column), Order::Asc));
         self
     }
 
     /// `ORDER BY column DESC`.
+    #[must_use]
     pub fn order_by_desc(mut self, column: &str) -> Self {
         self.orders.push((col_ref::<E>(column), Order::Desc));
         self
     }
 
     /// `LIMIT n`.
+    #[must_use]
     pub fn limit(mut self, n: u64) -> Self {
         // Clamped: the binder converts to `i64` and panics past it.
         self.limit = Some(Ord::min(n, i64::MAX as u64));
@@ -313,6 +334,7 @@ impl<E: Entity> Query<E> {
     }
 
     /// `OFFSET n`.
+    #[must_use]
     pub fn offset(mut self, n: u64) -> Self {
         self.offset = Some(Ord::min(n, i64::MAX as u64));
         self
@@ -532,7 +554,7 @@ impl<E: Entity> Query<E> {
     /// marks a tombstone column: a purge job asks for the tombstoned rows
     /// precisely, and a scope would leave it matching nothing forever with
     /// nothing to say so.
-    pub fn delete<'a, X: Executor>(self, exec: &'a X) -> impl Future<Output = Result<u64>> + 'a {
+    pub fn delete<X: Executor>(self, exec: &X) -> impl Future<Output = Result<u64>> + '_ {
         let change =
             crate::RowChange::of_keys::<E>(crate::ChangeKind::Delete, self.keys.as_deref());
         let (route, sql, params) = self.render_delete(exec.dialect());

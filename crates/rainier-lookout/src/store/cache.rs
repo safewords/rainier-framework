@@ -131,6 +131,7 @@ struct Day {
     period_s: u32,
     entry_type: EntryType,
     /// Unix seconds / [`DAY_S`].
+    #[allow(clippy::struct_field_names, reason = "stored under this name")]
     day: i64,
     expires_ms: i64,
 }
@@ -175,14 +176,15 @@ impl CacheStore {
             cache,
             prefix,
             capacity: capacity.max(1),
-            batch_ttl: Duration::from_secs(24 * 3600),
-            aggregate_ttl: Duration::from_secs(30 * 86_400),
+            batch_ttl: Duration::from_hours(24),
+            aggregate_ttl: Duration::from_hours(720),
             lock_wait: Duration::from_secs(5),
         }
     }
 
     /// Put every key under `prefix` instead of `lookout:` — to keep two
     /// applications sharing a cache apart.
+    #[must_use]
     pub fn with_prefix(mut self, prefix: impl Into<String>) -> Self {
         self.prefix = prefix.into();
         self.locks =
@@ -191,6 +193,7 @@ impl CacheStore {
     }
 
     /// How long a batch, and an aggregate bucket, live in the cache.
+    #[must_use]
     pub fn with_retention(mut self, batches: Duration, aggregates: Duration) -> Self {
         self.batch_ttl = batches;
         self.aggregate_ttl = aggregates;
@@ -198,12 +201,14 @@ impl CacheStore {
     }
 
     /// How long a writer waits for another to finish before failing.
+    #[must_use]
     pub fn with_lock_wait(mut self, wait: Duration) -> Self {
         self.lock_wait = wait;
         self
     }
 
     /// How many batches are kept.
+    #[must_use]
     pub fn capacity(&self) -> usize {
         self.capacity
     }
@@ -1090,7 +1095,7 @@ impl std::fmt::Debug for CacheStore {
             .field("capacity", &self.capacity)
             .field("batch_ttl", &self.batch_ttl)
             .field("aggregate_ttl", &self.aggregate_ttl)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

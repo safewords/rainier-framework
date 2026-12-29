@@ -1,4 +1,4 @@
-//! `#[derive(Entity)]` for rainier_orm.
+//! `#[derive(Entity)]` for `rainier_orm`.
 //!
 //! From a plain struct it generates the `Entity` impl: table + column
 //! metadata (column SQL type is deferred to the field type's `SqlType`

@@ -48,24 +48,28 @@ impl LookoutUser {
     }
 
     /// With a name.
+    #[must_use]
     pub fn name(mut self, name: impl Into<String>) -> Self {
         self.name = Some(name.into());
         self
     }
 
     /// With an address.
+    #[must_use]
     pub fn email(mut self, email: impl Into<String>) -> Self {
         self.email = Some(email.into());
         self
     }
 
     /// With an avatar.
+    #[must_use]
     pub fn avatar_url(mut self, url: impl Into<String>) -> Self {
         self.avatar_url = Some(url.into());
         self
     }
 
     /// With one more field, shown as it is.
+    #[must_use]
     pub fn with(mut self, key: impl Into<String>, value: impl Into<Value>) -> Self {
         self.extra.insert(key.into(), value.into());
         self

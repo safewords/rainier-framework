@@ -85,24 +85,28 @@ impl Stripe {
     /// let (stripe, fake) = Stripe::fake();
     /// fake.responding(200, r#"{"id":"cus_1","object":"customer"}"#);
     /// ```
+    #[must_use]
     pub fn fake() -> (Self, Arc<FakeTransport>) {
         let fake = Arc::new(FakeTransport::new());
         (Self::new(Arc::clone(&fake) as Arc<dyn Transport>, "sk_test_fake"), fake)
     }
 
     /// Talk to a different base URL — `stripe-mock`, a proxy, a test double.
+    #[must_use]
     pub fn with_base_url(mut self, base: impl Into<String>) -> Self {
         self.base = base.into().trim_end_matches('/').to_string();
         self
     }
 
     /// Pin a different `Stripe-Version`.
+    #[must_use]
     pub fn api_version(mut self, version: impl Into<String>) -> Self {
         self.version = version.into();
         self
     }
 
     /// The pinned version.
+    #[must_use]
     pub fn version(&self) -> &str {
         &self.version
     }
@@ -111,6 +115,7 @@ impl Stripe {
     /// Stripe's own client default — a payment confirmation that waits on a
     /// card network can take a while, and timing it out client-side leaves
     /// you not knowing whether it happened.
+    #[must_use]
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self
@@ -118,6 +123,7 @@ impl Stripe {
 
     /// A client acting for a connected account — every call carries
     /// `Stripe-Account`. A per-call [`Params::on_account`] wins over this.
+    #[must_use]
     pub fn for_account(&self, account: impl Into<String>) -> Self {
         let mut scoped = self.clone();
         scoped.account = Some(account.into());
@@ -126,6 +132,7 @@ impl Stripe {
 
     /// Whether the key is a live-mode key. Worth asserting at boot in
     /// production, and refusing in every other environment.
+    #[must_use]
     pub fn is_live(&self) -> bool {
         self.secret.starts_with("sk_live_") || self.secret.starts_with("rk_live_")
     }
@@ -258,7 +265,7 @@ impl std::fmt::Debug for Stripe {
             .field("version", &self.version)
             .field("account", &self.account)
             .field("live", &self.is_live())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -322,6 +329,7 @@ pub struct StripeError {
 impl StripeError {
     /// Parse an error body. A body that is not Stripe's shape (a proxy's HTML
     /// page) still yields an error, with an excerpt as its message.
+    #[must_use]
     pub fn parse(status: u16, body: &[u8]) -> Self {
         #[derive(Deserialize)]
         struct Envelope {
@@ -339,6 +347,7 @@ impl StripeError {
     }
 
     /// The Stripe error behind a framework error, if it came from here.
+    #[must_use]
     pub fn from_error(error: &Error) -> Option<Self> {
         let details = error.details()?.get("stripe")?;
         serde_json::from_value(details.clone()).ok()
@@ -346,6 +355,7 @@ impl StripeError {
 
     /// Whether this is a card being declined — the error worth showing the
     /// customer, as opposed to one worth paging somebody about.
+    #[must_use]
     pub fn is_card_error(&self) -> bool {
         self.kind.as_deref() == Some("card_error")
     }

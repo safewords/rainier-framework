@@ -39,6 +39,7 @@ pub struct Schedule {
 
 impl Schedule {
     /// An empty schedule.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -72,21 +73,25 @@ impl Schedule {
     }
 
     /// Every scheduled task.
+    #[must_use]
     pub fn tasks(&self) -> &[ScheduledTask] {
         &self.tasks
     }
 
     /// How many are scheduled.
+    #[must_use]
     pub fn len(&self) -> usize {
         self.tasks.len()
     }
 
     /// Whether nothing is scheduled.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.tasks.is_empty()
     }
 
     /// The tasks whose expression fires at `at`.
+    #[must_use]
     pub fn due(&self, at: DateTime<Utc>) -> Vec<&ScheduledTask> {
         self.tasks.iter().filter(|task| task.is_due(at)).collect()
     }
@@ -96,6 +101,7 @@ impl Schedule {
     /// The builders are lenient — `.daily_at("nope")` keeps the previous
     /// expression rather than panicking mid-chain — so this is how a boot check
     /// turns that leniency back into a failure.
+    #[must_use]
     pub fn errors(&self) -> Vec<(String, String)> {
         self.tasks
             .iter()
@@ -109,6 +115,7 @@ impl Schedule {
     /// same thing with `without_overlapping` between them will block *each
     /// other* — which looks like a task that mysteriously never runs, and is
     /// nothing of the sort.
+    #[must_use]
     pub fn duplicate_names(&self) -> Vec<String> {
         let mut seen = std::collections::BTreeMap::<String, usize>::new();
         for task in &self.tasks {
@@ -126,8 +133,13 @@ impl Schedule {
     /// decoration. Each machine takes its own lock, gets it, and runs — which
     /// is the exact situation the flags were written to prevent, arriving
     /// without a single line of output to say so.
+    #[must_use]
     pub fn tasks_needing_shared_locks(&self) -> Vec<String> {
-        self.tasks.iter().filter(|t| t.needs_shared_locks()).map(|t| t.name()).collect()
+        self.tasks
+            .iter()
+            .filter(|t| t.needs_shared_locks())
+            .map(super::task::ScheduledTask::name)
+            .collect()
     }
 
     /// Run everything due at `at`.
@@ -218,7 +230,7 @@ impl Schedule {
 
 impl std::fmt::Debug for Schedule {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_list().entries(self.tasks.iter().map(|t| t.name())).finish()
+        f.debug_list().entries(self.tasks.iter().map(super::task::ScheduledTask::name)).finish()
     }
 }
 
@@ -242,6 +254,7 @@ pub struct RunSummary {
 
 impl RunSummary {
     /// How many were due.
+    #[must_use]
     pub fn considered(&self) -> usize {
         self.ran.len() + self.failed.len() + self.skipped.len()
     }
@@ -249,6 +262,7 @@ impl RunSummary {
     /// Whether anything failed.
     ///
     /// What `schedule:run` turns into its exit code, so a supervisor notices.
+    #[must_use]
     pub fn has_failures(&self) -> bool {
         !self.failed.is_empty()
     }

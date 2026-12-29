@@ -65,6 +65,7 @@ pub struct Prepared {
 
 impl Prepared {
     /// This statement, reporting `change` when it runs.
+    #[must_use]
     pub fn changing(mut self, change: RowChange) -> Self {
         self.change = Some(change);
         self
@@ -77,6 +78,7 @@ impl Prepared {
 ///
 /// Every other part of a criteria (more constraints, `OR` groups, subqueries)
 /// is `AND`-ed with these, so it can only narrow the set, never widen it.
+#[must_use]
 pub fn pinned_keys<E: Entity>(criteria: &Criteria) -> Option<Vec<Value>> {
     let pk = E::primary_key_columns();
     if pk.len() != 1 {
@@ -113,15 +115,16 @@ fn criteria_change<E: Entity>(kind: ChangeKind, criteria: &Criteria) -> RowChang
 /// its high bits; a string key is hashed with the ORM's `stable_hash`, which is
 /// deliberately *not* `std`'s randomised hasher so the same key always routes
 /// to the same shard across processes and builds.
+#[must_use]
 pub fn routing_key(value: &Value) -> Option<u64> {
     Some(match value {
         Value::TinyInt(Some(n)) => *n as u64,
         Value::SmallInt(Some(n)) => *n as u64,
         Value::Int(Some(n)) => *n as u64,
         Value::BigInt(Some(n)) => *n as u64,
-        Value::TinyUnsigned(Some(n)) => *n as u64,
-        Value::SmallUnsigned(Some(n)) => *n as u64,
-        Value::Unsigned(Some(n)) => *n as u64,
+        Value::TinyUnsigned(Some(n)) => u64::from(*n),
+        Value::SmallUnsigned(Some(n)) => u64::from(*n),
+        Value::Unsigned(Some(n)) => u64::from(*n),
         Value::BigUnsigned(Some(n)) => *n,
         Value::String(Some(s)) => rainier_orm::stable_hash(s.as_bytes()),
         Value::Char(Some(c)) => rainier_orm::stable_hash(c.encode_utf8(&mut [0u8; 4]).as_bytes()),
@@ -130,6 +133,7 @@ pub fn routing_key(value: &Value) -> Option<u64> {
 }
 
 /// The route for constraining `column` to `value` on `E`.
+#[must_use]
 pub fn route_for<E: Entity>(column: &str, value: &Value) -> ShardRoute {
     if E::shard_columns().contains(&column) {
         if let Some(key) = routing_key(value) {
@@ -217,6 +221,7 @@ fn scope_select<E: Entity>(stmt: &mut SelectStatement, scope: TrashScope) {
 /// Every row that is not tombstoned, on a soft-deleting entity. So are the rest
 /// of the readers below — they all route through the same private scoping step,
 /// which is what stops one of them being left unscoped.
+#[must_use]
 pub fn select_all<E: Entity>(dialect: Dialect) -> Prepared {
     let mut stmt = select_columns::<E>();
     scope_select::<E>(&mut stmt, TrashScope::Active);
@@ -229,6 +234,7 @@ pub fn select_all<E: Entity>(dialect: Dialect) -> Prepared {
 ///
 /// Bounded on [`SingleKey`], because one [`Value`] cannot name a row in a table
 /// keyed on two columns; see [`select_by_keys`].
+#[must_use]
 pub fn select_by_pk<E: Entity + SingleKey>(dialect: Dialect, key: Value) -> Prepared {
     let route = route_for::<E>(E::primary_key(), &key);
     let mut stmt = select_columns::<E>();
@@ -255,6 +261,7 @@ pub fn select_by_keys<E: Entity>(dialect: Dialect, keys: &[Value]) -> Result<Pre
 }
 
 /// `SELECT … WHERE column = ?`, optionally limited.
+#[must_use]
 pub fn select_by_column<E: Entity>(
     dialect: Dialect,
     column: &str,
@@ -431,7 +438,7 @@ fn projection_expr_in(
                 Dialect::Postgres => Func::cust(Alias::new("date_part"))
                     .args([SimpleExpr::from(Expr::val(postgres)), col(c)])
                     .into(),
-                _ => Func::cust(Alias::new(mysql)).arg(col(c)).into(),
+                Dialect::MySql => Func::cust(Alias::new(mysql)).arg(col(c)).into(),
             }
         }
     }
@@ -668,6 +675,7 @@ fn criteria_condition<E: Entity>(dialect: Dialect, criteria: &Criteria) -> (Cond
 ///
 /// The escape hatch that means an application never has to write raw SQL for
 /// an aggregate report — see [`Projection`].
+#[must_use]
 pub fn select_aggregate<E: Entity>(dialect: Dialect, criteria: &Criteria) -> Prepared {
     let mut stmt = SqQuery::select();
     stmt.from(alias(E::table()));
@@ -704,6 +712,7 @@ pub fn select_aggregate<E: Entity>(dialect: Dialect, criteria: &Criteria) -> Pre
 }
 
 /// `SELECT <model columns>` under a [`Criteria`]'s filters, joins and paging.
+#[must_use]
 pub fn select_matching<E: Entity>(dialect: Dialect, criteria: &Criteria) -> Prepared {
     let mut stmt = select_columns::<E>();
     let route = apply_criteria::<E>(dialect, &mut stmt, criteria, true);
@@ -716,6 +725,7 @@ pub fn select_matching<E: Entity>(dialect: Dialect, criteria: &Criteria) -> Prep
 ///
 /// Ordering and paging are dropped: counting a page's rows with the page's own
 /// `LIMIT` applied would always report the page size.
+#[must_use]
 pub fn count_matching<E: Entity>(dialect: Dialect, criteria: &Criteria) -> Prepared {
     let mut stmt = SqQuery::select();
     stmt.from(alias(E::table()));
@@ -730,6 +740,7 @@ pub fn count_matching<E: Entity>(dialect: Dialect, criteria: &Criteria) -> Prepa
 ///
 /// One row per distinct value, which is what turns "how many children does each
 /// of these parents have" into a single query.
+#[must_use]
 pub fn count_grouped<E: Entity>(dialect: Dialect, column: &str, criteria: &Criteria) -> Prepared {
     let mut stmt = SqQuery::select();
     stmt.from(alias(E::table()));
@@ -749,6 +760,7 @@ pub fn count_grouped<E: Entity>(dialect: Dialect, column: &str, criteria: &Crite
 /// The route is global: a pivot spanning shards cannot be resolved from one
 /// side's keys, and quietly picking a shard would silently lose the links held
 /// on the others.
+#[must_use]
 pub fn select_pivot(dialect: Dialect, query: &crate::relation::PivotQuery) -> Prepared {
     let mut stmt = SqQuery::select();
     stmt.from(alias(&query.table));
@@ -849,7 +861,7 @@ pub fn insert<E: Entity>(dialect: Dialect, entity: &E, assigned_id: Option<u64>)
     let mut pairs = entity.insert_values();
     if let Some(id) = assigned_id {
         let pk = E::primary_key();
-        for (column, value) in pairs.iter_mut() {
+        for (column, value) in &mut pairs {
             if *column == pk {
                 *value = id.into();
             }
@@ -1114,6 +1126,7 @@ pub fn insert_many<E: Entity>(dialect: Dialect, rows: &[E]) -> Result<Prepared> 
 ///
 /// No soft-delete scope is applied: a `SubSelect` names tables, not entities,
 /// so a `deleted_at IS NULL` it needs is written into it.
+#[must_use]
 pub fn select(dialect: Dialect, source: &SubSelect) -> Prepared {
     let (sql, params) = dialect.build_query(&render_sub_select(dialect, source));
     Prepared { sql, params: params.0, route: ShardRoute::Global, change: None }
@@ -1288,6 +1301,7 @@ pub fn update<E: Entity>(dialect: Dialect, entity: &E) -> Prepared {
 }
 
 /// `UPDATE table SET … WHERE <criteria>` — only the named columns.
+#[must_use]
 pub fn update_matching<E: Entity>(
     dialect: Dialect,
     criteria: &Criteria,
@@ -1363,6 +1377,7 @@ pub fn update_matching<E: Entity>(
 /// A subquery assignment does not move the shard route, and cannot: it is
 /// evaluated on whatever shard the outer rows are on, so — like a join — it
 /// reaches only the inner rows that live there.
+#[must_use]
 pub fn update_matching_with<E: Entity>(
     dialect: Dialect,
     criteria: &Criteria,
@@ -1408,6 +1423,7 @@ pub fn update_matching_with<E: Entity>(
 /// `DELETE FROM table WHERE pk = ?`.
 ///
 /// Bounded on [`SingleKey`]; see [`delete_by_keys`].
+#[must_use]
 pub fn delete_by_pk<E: Entity + SingleKey>(dialect: Dialect, key: Value) -> Prepared {
     let route = route_for::<E>(E::primary_key(), &key);
     let change = RowChange::of_keys::<E>(ChangeKind::Delete, Some(std::slice::from_ref(&key)));
@@ -1443,6 +1459,7 @@ pub fn delete_by_keys<E: Entity>(dialect: Dialect, keys: &[Value]) -> Result<Pre
 }
 
 /// `DELETE FROM table WHERE <criteria>`.
+#[must_use]
 pub fn delete_matching<E: Entity>(dialect: Dialect, criteria: &Criteria) -> Prepared {
     let mut stmt = SqQuery::delete();
     stmt.from_table(alias(E::table()));
@@ -1732,6 +1749,7 @@ mod tests {
         #[orm(pk, shard_key)]
         user_id: u64,
         #[orm(pk)]
+        #[allow(clippy::struct_field_names, reason = "the column is called that")]
         slot: i64,
         payload: String,
     }

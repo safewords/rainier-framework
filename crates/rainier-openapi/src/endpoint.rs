@@ -45,6 +45,7 @@ impl Rendered {
     }
 
     /// The rendered JSON.
+    #[must_use]
     pub fn json(&self) -> &str {
         &self.json
     }

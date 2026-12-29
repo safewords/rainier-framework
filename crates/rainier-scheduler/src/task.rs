@@ -92,6 +92,7 @@ pub enum Skipped {
 impl Skipped {
     /// A stable, low-cardinality label — `still_running`, `another_server`,
     /// `condition_false` — for a metric or a span.
+    #[must_use]
     pub fn label(&self) -> &'static str {
         match self {
             Skipped::StillRunning => "still_running",
@@ -124,6 +125,7 @@ pub enum Outcome {
 
 impl Outcome {
     /// Whether it ran at all.
+    #[must_use]
     pub fn did_run(&self) -> bool {
         matches!(self, Outcome::Ran | Outcome::Failed(_))
     }
@@ -375,31 +377,37 @@ impl ScheduledTask {
     // --- reading ------------------------------------------------------------
 
     /// The task's name — and its lock key.
+    #[must_use]
     pub fn name(&self) -> String {
         self.task.name()
     }
 
     /// The description, or the name.
+    #[must_use]
     pub fn description(&self) -> String {
         self.description.clone().unwrap_or_else(|| self.name())
     }
 
     /// The cron expression.
+    #[must_use]
     pub fn expression(&self) -> &CronExpression {
         &self.expression
     }
 
     /// The offset it is interpreted in, if not UTC.
+    #[must_use]
     pub fn timezone(&self) -> Option<FixedOffset> {
         self.timezone
     }
 
     /// How long an overlap lock is held, if it takes one.
+    #[must_use]
     pub fn overlap_ttl(&self) -> Option<Duration> {
         self.overlap
     }
 
     /// Whether it is restricted to one server.
+    #[must_use]
     pub fn is_one_server(&self) -> bool {
         self.one_server
     }
@@ -413,11 +421,13 @@ impl ScheduledTask {
     ///
     /// [`without_overlapping`]: Self::without_overlapping
     /// [`on_one_server`]: Self::on_one_server
+    #[must_use]
     pub fn needs_shared_locks(&self) -> bool {
         self.one_server || self.overlap.is_some()
     }
 
     /// The parse error, if a builder was given an expression that is not one.
+    #[must_use]
     pub fn error(&self) -> Option<&str> {
         self.error.as_deref()
     }
@@ -427,6 +437,7 @@ impl ScheduledTask {
     /// Only the expression, not the condition or the locks — those are decided
     /// when it runs, and `schedule:list` wants to show a task that is due but
     /// switched off.
+    #[must_use]
     pub fn is_due(&self, at: DateTime<Utc>) -> bool {
         match self.timezone {
             Some(offset) => self.expression.matches(at.with_timezone(&offset)),
@@ -435,6 +446,7 @@ impl ScheduledTask {
     }
 
     /// When it next fires after `at`.
+    #[must_use]
     pub fn next_run(&self, at: DateTime<Utc>) -> Option<DateTime<Utc>> {
         match self.timezone {
             Some(offset) => self
@@ -533,7 +545,7 @@ impl std::fmt::Debug for ScheduledTask {
             .field("expression", &self.expression.source())
             .field("without_overlapping", &self.overlap.is_some())
             .field("on_one_server", &self.one_server)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

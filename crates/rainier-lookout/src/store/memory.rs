@@ -84,6 +84,7 @@ impl MemoryStore {
     }
 
     /// A store keeping at most `capacity` batches (at least one).
+    #[must_use]
     pub fn new(capacity: usize) -> Self {
         Self { capacity: capacity.max(1), state: Mutex::new(State::default()) }
     }
@@ -109,7 +110,7 @@ impl MemoryStore {
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(|e| e.into_inner())
+        self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 

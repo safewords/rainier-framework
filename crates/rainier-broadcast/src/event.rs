@@ -106,18 +106,21 @@ impl Broadcast {
     }
 
     /// Exclude the socket that caused it.
+    #[must_use]
     pub fn except(mut self, socket_id: impl Into<String>) -> Self {
         self.except = Some(socket_id.into());
         self
     }
 
     /// Exclude a socket, when there is one — what a request handler has.
+    #[must_use]
     pub fn except_maybe(mut self, socket_id: Option<String>) -> Self {
         self.except = socket_id;
         self
     }
 
     /// Whether it has anywhere to go.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.channels.is_empty()
     }
@@ -126,6 +129,7 @@ impl Broadcast {
     ///
     /// The shape Pusher-protocol relays read: the event, the
     /// data, and the socket to skip.
+    #[must_use]
     pub fn wire_payload(&self) -> Value {
         let mut body = serde_json::json!({
             "event": self.event,

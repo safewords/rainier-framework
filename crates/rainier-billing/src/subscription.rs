@@ -61,11 +61,13 @@ pub enum SubscriptionStatus {
 impl SubscriptionStatus {
     /// Parse Stripe's string. Anything unrecognised is
     /// [`Unknown`](Self::Unknown), which grants nothing.
+    #[must_use]
     pub fn parse(status: &str) -> Self {
         serde_json::from_value(Value::String(status.to_string())).unwrap_or(Self::Unknown)
     }
 
     /// Stripe's string.
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Incomplete => "incomplete",
@@ -117,18 +119,15 @@ impl SubscriptionSnapshot {
     pub fn from_object(object: &Value) -> Self {
         let first_item = &object["items"]["data"][0];
 
-        let prices = object["items"]["data"]
-            .as_array()
-            .map(|items| {
-                items
-                    .iter()
-                    .filter_map(|item| match &item["price"] {
-                        Value::String(id) => Some(id.clone()),
-                        price => price["id"].as_str().map(String::from),
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let prices = object["items"]["data"].as_array().map_or_default(|items| {
+            items
+                .iter()
+                .filter_map(|item| match &item["price"] {
+                    Value::String(id) => Some(id.clone()),
+                    price => price["id"].as_str().map(String::from),
+                })
+                .collect()
+        });
 
         let customer = match &object["customer"] {
             Value::String(id) => Some(id.clone()),
@@ -140,8 +139,7 @@ impl SubscriptionSnapshot {
             customer,
             status: object["status"]
                 .as_str()
-                .map(SubscriptionStatus::parse)
-                .unwrap_or(SubscriptionStatus::Unknown),
+                .map_or(SubscriptionStatus::Unknown, SubscriptionStatus::parse),
             prices,
             quantity: first_item["quantity"].as_u64(),
             trial_end: timestamp(&object["trial_end"]),
@@ -154,11 +152,13 @@ impl SubscriptionSnapshot {
     }
 
     /// Whether `price` is on it.
+    #[must_use]
     pub fn has_price(&self, price: &str) -> bool {
         self.prices.iter().any(|p| p == price)
     }
 
     /// When access ends, if it has been told to end.
+    #[must_use]
     pub fn ends_at(&self) -> Option<DateTime<Utc>> {
         if self.status == SubscriptionStatus::Canceled {
             return self.ended_at.or(self.cancel_at).or(self.current_period_end);
@@ -170,11 +170,13 @@ impl SubscriptionSnapshot {
     }
 
     /// In a trial that has not run out.
+    #[must_use]
     pub fn on_trial(&self, now: DateTime<Utc>) -> bool {
         self.status == SubscriptionStatus::Trialing && self.trial_end.is_none_or(|end| end > now)
     }
 
     /// Told to end — now, or when the period does.
+    #[must_use]
     pub fn canceled(&self) -> bool {
         self.status == SubscriptionStatus::Canceled
             || self.cancel_at_period_end
@@ -183,6 +185,7 @@ impl SubscriptionSnapshot {
     }
 
     /// Canceled, but still inside the period the customer paid for.
+    #[must_use]
     pub fn on_grace_period(&self, now: DateTime<Utc>) -> bool {
         self.canceled()
             && self.status != SubscriptionStatus::Canceled
@@ -190,17 +193,20 @@ impl SubscriptionSnapshot {
     }
 
     /// Canceled and past its grace period.
+    #[must_use]
     pub fn ended(&self, now: DateTime<Utc>) -> bool {
         self.canceled() && !self.on_grace_period(now)
     }
 
     /// A renewal failed and Stripe is retrying.
+    #[must_use]
     pub fn past_due(&self) -> bool {
         self.status == SubscriptionStatus::PastDue
     }
 
     /// The first payment has not gone through — typically waiting on 3-D
     /// Secure.
+    #[must_use]
     pub fn incomplete(&self) -> bool {
         matches!(
             self.status,
@@ -213,12 +219,14 @@ impl SubscriptionSnapshot {
     /// `past_due` counts as **not** active. Being generous to a customer
     /// whose card failed is a product decision; if you want it, ask
     /// `active() || past_due()` explicitly where you mean it.
+    #[must_use]
     pub fn active(&self, now: DateTime<Utc>) -> bool {
         !self.ended(now)
             && matches!(self.status, SubscriptionStatus::Active | SubscriptionStatus::Trialing)
     }
 
     /// Whether to grant what the subscription pays for.
+    #[must_use]
     pub fn valid(&self, now: DateTime<Utc>) -> bool {
         self.active(now) || self.on_trial(now) || self.on_grace_period(now)
     }

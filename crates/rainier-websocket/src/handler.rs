@@ -135,6 +135,7 @@ pub struct WebSocketRoutes {
 
 impl WebSocketRoutes {
     /// No routes. Every upgrade is a `404` until something is declared.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -144,12 +145,14 @@ impl WebSocketRoutes {
     /// `{name}` captures a segment, readable from
     /// [`Socket::param`](crate::Socket::param). The first matching pattern
     /// wins, so declare the specific before the general.
+    #[must_use]
     pub fn add(mut self, pattern: impl Into<String>, handler: impl WebSocketHandler) -> Self {
         self.push(pattern, Arc::new(handler));
         self
     }
 
     /// Serve a handler you already share.
+    #[must_use]
     pub fn add_arc(
         mut self,
         pattern: impl Into<String>,
@@ -165,6 +168,7 @@ impl WebSocketRoutes {
     }
 
     /// The handler for `path`, and whatever its pattern captured.
+    #[must_use]
     pub fn match_path(&self, path: &str) -> Option<Matched> {
         self.routes.iter().find_map(|route| {
             match_segments(&route.segments, path).map(|params| (Arc::clone(&route.handler), params))
@@ -172,16 +176,19 @@ impl WebSocketRoutes {
     }
 
     /// The declared patterns, for `route:list`.
+    #[must_use]
     pub fn patterns(&self) -> Vec<&str> {
         self.routes.iter().map(|route| route.pattern.as_str()).collect()
     }
 
     /// How many are declared.
+    #[must_use]
     pub fn len(&self) -> usize {
         self.routes.len()
     }
 
     /// Whether none are.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.routes.is_empty()
     }
@@ -249,6 +256,7 @@ pub struct Rooms {
 
 impl Rooms {
     /// An empty registry.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -356,7 +364,7 @@ impl Rooms {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Vec<Socket>>> {
-        self.members.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.members.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 

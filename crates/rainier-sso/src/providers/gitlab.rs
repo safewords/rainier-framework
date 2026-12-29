@@ -16,6 +16,7 @@ pub struct GitLab {
 
 impl GitLab {
     /// gitlab.com.
+    #[must_use]
     pub fn new() -> Self {
         Self::at("https://gitlab.com")
     }

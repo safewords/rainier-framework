@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
@@ -93,6 +94,7 @@ impl Http {
     /// **Nothing reaches the network** afterwards, which is the other half of
     /// the point: a suite that accidentally calls a real endpoint is a suite
     /// that fails when somebody runs it on a train.
+    #[allow(clippy::must_use_candidate, reason = "called for its effect; the recorder is optional")]
     pub fn fake() -> Arc<FakeTransport> {
         let fake = Arc::new(FakeTransport::new());
 
@@ -129,6 +131,7 @@ impl Http {
     /// pass vacuously, and this is the same rule: an `assert_sent` that
     /// silently passed because somebody forgot [`fake`](Self::fake) is the
     /// most dangerous test in a suite.
+    #[must_use]
     pub fn faking() -> Arc<FakeTransport> {
         Self::scoped_fake()
             .or_else(|| FAKE.read().expect("fake lock poisoned").clone())
@@ -186,11 +189,13 @@ impl Http {
     /// ```ignore
     /// let sso = Sso::from_config(&config, Http::installed())?;
     /// ```
+    #[must_use]
     pub fn installed() -> Arc<dyn Transport> {
         Arc::new(Installed)
     }
 
     /// The installed transport, or the default one.
+    #[allow(clippy::unnecessary_wraps, reason = "without `reqwest-transport` this can fail")]
     fn transport() -> Result<Arc<dyn Transport>> {
         // Nearest first: this thread's fake, then whatever the process
         // installed, then a real one built on demand.
@@ -222,7 +227,7 @@ impl Http {
 struct Installed;
 
 impl Transport for Installed {
-    fn send<'a>(&'a self, request: OutboundRequest) -> BoxFuture<'a, Result<RawResponse>> {
+    fn send(&self, request: OutboundRequest) -> BoxFuture<'_, Result<RawResponse>> {
         Box::pin(async move { Http::transport()?.send(request).await })
     }
 
@@ -523,7 +528,7 @@ impl std::fmt::Debug for PendingRequest {
             .field("method", &self.method)
             .field("url", &self.shown_url())
             .field("attempts", &self.attempts)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -536,7 +541,9 @@ fn encode(value: &str) -> String {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
                 out.push(byte as char);
             }
-            _ => out.push_str(&format!("%{byte:02X}")),
+            _ => {
+                let _ = write!(out, "%{byte:02X}");
+            }
         }
     }
     out

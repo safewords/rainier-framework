@@ -56,7 +56,7 @@ impl TouchLedger {
         }
         let key = self.hasher.hash_one(id);
         let now = Instant::now();
-        let mut touched = self.touched.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut touched = self.touched.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if touched.get(&key).is_some_and(|at| now.duration_since(*at) < self.interval) {
             return false;
         }
@@ -78,7 +78,7 @@ impl TouchLedger {
             return;
         }
         let key = self.hasher.hash_one(id);
-        let mut touched = self.touched.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut touched = self.touched.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if touched.len() >= CAPACITY {
             touched.clear();
         }
@@ -111,10 +111,7 @@ mod tests {
             TouchLedger::for_lifetime(Duration::from_secs(1000)).interval,
             Duration::from_secs(10)
         );
-        assert_eq!(
-            TouchLedger::for_lifetime(Duration::from_secs(90 * 86_400)).interval,
-            MAX_INTERVAL
-        );
+        assert_eq!(TouchLedger::for_lifetime(Duration::from_hours(2160)).interval, MAX_INTERVAL);
     }
 
     #[test]

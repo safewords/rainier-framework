@@ -158,6 +158,7 @@ impl Column {
     }
 
     /// The column's name.
+    #[must_use]
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -347,16 +348,19 @@ pub struct IndexDef {
 
 impl IndexDef {
     /// The index's name.
+    #[must_use]
     pub fn name(&self) -> &str {
         &self.name
     }
 
     /// The columns it covers.
+    #[must_use]
     pub fn columns(&self) -> &[String] {
         &self.columns
     }
 
     /// Whether it enforces uniqueness.
+    #[must_use]
     pub fn is_unique(&self) -> bool {
         self.unique
     }
@@ -418,6 +422,7 @@ impl Blueprint {
     }
 
     /// The table's name.
+    #[must_use]
     pub fn table(&self) -> &str {
         &self.table
     }
@@ -618,6 +623,7 @@ impl Blueprint {
     // --- rendering ---------------------------------------------------------
 
     /// The `CREATE TABLE` statement, before rendering.
+    #[must_use]
     pub fn to_statement(&self, dialect: Dialect) -> TableCreateStatement {
         let mut stmt = Table::create();
         stmt.table(Alias::new(self.table.clone()));
@@ -669,6 +675,7 @@ impl Blueprint {
 
     /// Every statement that creates this table on `dialect`, in order: the
     /// table, then its indexes.
+    #[must_use]
     pub fn to_sql(&self, dialect: Dialect) -> Vec<String> {
         let mut statements = vec![dialect.build_schema(&self.to_statement(dialect))];
 
@@ -697,6 +704,7 @@ impl Blueprint {
     ///
     /// The indexes go with it — no engine keeps an index on a table that is no
     /// longer there — so one statement is the whole reversal.
+    #[must_use]
     pub fn to_reverse_sql(&self, dialect: Dialect) -> Vec<String> {
         let mut stmt = Table::drop();
         stmt.table(Alias::new(self.table.clone())).if_exists();
@@ -753,11 +761,13 @@ impl TableChanges {
     }
 
     /// The table being changed.
+    #[must_use]
     pub fn table(&self) -> &str {
         &self.table
     }
 
     /// Whether anything was asked for.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.changes.is_empty()
     }
@@ -931,6 +941,7 @@ impl TableChanges {
     // --- rendering ---------------------------------------------------------
 
     /// Every statement that applies these changes on `dialect`, in order.
+    #[must_use]
     pub fn to_sql(&self, dialect: Dialect) -> Vec<String> {
         let mut statements = Vec::new();
 
@@ -1004,6 +1015,7 @@ impl TableChanges {
     ///
     /// Checked before a rollback runs, so a batch that contains one
     /// irreversible step refuses up front rather than half-unwinding.
+    #[must_use]
     pub fn irreversible_because(&self) -> Option<String> {
         for change in &self.changes {
             match change {
@@ -1026,6 +1038,7 @@ impl TableChanges {
     ///
     /// Empty when [`irreversible_because`](Self::irreversible_because) has an
     /// answer — ask that first.
+    #[must_use]
     pub fn to_reverse_sql(&self, dialect: Dialect) -> Vec<String> {
         let mut statements = Vec::new();
 

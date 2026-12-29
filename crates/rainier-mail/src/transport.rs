@@ -57,6 +57,7 @@ pub struct MemoryTransport {
 
 impl MemoryTransport {
     /// A transport that accepts everything.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -118,6 +119,7 @@ impl FileTransport {
     }
 
     /// Where messages are written.
+    #[must_use]
     pub fn directory(&self) -> &std::path::Path {
         &self.directory
     }
@@ -145,6 +147,7 @@ impl Transport for FileTransport {
 /// Enough for a `.eml` a mail client will open, and for the SMTP `DATA`
 /// payload. Multipart is emitted only when there is more than one part to
 /// carry, so a plain-text message stays a plain-text message.
+#[must_use]
 pub fn render_eml(message: &Message) -> String {
     use std::fmt::Write as _;
     let mut out = String::new();
@@ -170,8 +173,8 @@ pub fn render_eml(message: &Message) -> String {
         let _ = writeln!(out, "{}: {}", sanitize_header(name), sanitize_header(value));
     }
 
-    let parts = message.html.is_some() as usize
-        + message.text.is_some() as usize
+    let parts = usize::from(message.html.is_some())
+        + usize::from(message.text.is_some())
         + message.attachments.len();
 
     if parts <= 1 && message.attachments.is_empty() {
@@ -215,7 +218,7 @@ pub fn render_eml(message: &Message) -> String {
 }
 
 fn join(addresses: &[crate::message::Address]) -> String {
-    addresses.iter().map(|address| address.to_header()).collect::<Vec<_>>().join(", ")
+    addresses.iter().map(super::message::Address::to_header).collect::<Vec<_>>().join(", ")
 }
 
 /// Strip CR and LF, which are how a header injection is spelled.

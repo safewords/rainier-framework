@@ -136,11 +136,10 @@ async fn main() -> Result<()> {
                     async move {
                         let user = guard.user(&request).await?;
                         let real = impersonator_id(&request)
-                            .map(|id| format!(" (really user {id})"))
-                            .unwrap_or_default();
+                            .map_or_default(|id| format!(" (really user {id})"));
                         Ok::<_, rainier_framework::support::Error>(Response::text(format!(
                             "{}{real}",
-                            user.map(|u| u.name).unwrap_or("guest")
+                            user.map_or("guest", |u| u.name)
                         )))
                     }
                 }

@@ -42,6 +42,7 @@ impl CoerceError {
     }
 
     /// The failure message.
+    #[must_use]
     pub fn message(&self) -> &str {
         &self.message
     }
@@ -68,6 +69,7 @@ pub struct Coercing<'de> {
 
 impl<'de> Coercing<'de> {
     /// Wrap a value.
+    #[must_use]
     pub fn new(value: &'de Value) -> Self {
         Self { value }
     }
@@ -358,7 +360,7 @@ impl<'de> SeqAccess<'de> for SingleReader<'de> {
     }
 
     fn size_hint(&self) -> Option<usize> {
-        Some(self.value.is_some() as usize)
+        Some(usize::from(self.value.is_some()))
     }
 }
 

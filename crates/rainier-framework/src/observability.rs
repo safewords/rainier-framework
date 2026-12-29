@@ -54,6 +54,7 @@ impl MetricsSettings {
     /// `None` rather than a registry nobody scrapes, so
     /// [`RecordMetrics`](rainier_metrics::RecordMetrics) is not installed
     /// either — a timer on every request that nothing reads is pure cost.
+    #[must_use]
     pub fn registry(&self) -> Option<Arc<Metrics>> {
         self.enabled.then(|| Arc::new(Metrics::new()))
     }
@@ -98,6 +99,7 @@ impl TelemetrySettings {
 
     /// The middleware, or `None` when neither tracing nor request tagging is
     /// on.
+    #[must_use]
     pub fn middleware(&self) -> Option<Trace> {
         (self.enabled || self.request_tagging).then(|| {
             let trace = Trace::new().sampling(self.sample_ratio > 0.0);
@@ -110,6 +112,7 @@ impl TelemetrySettings {
 
     /// Request tagging from the environment — `REQUEST_TAGGING_ENABLED` and
     /// `REQUEST_TAGGING_HEADER` — for whatever the configuration left unset.
+    #[must_use]
     pub fn with_request_tagging_env(mut self, config: &Config, env: &Env) -> Self {
         if config.get(keys::REQUEST_TAGGING_ENABLED).is_none() {
             self.request_tagging = env.bool("REQUEST_TAGGING_ENABLED", false);
@@ -126,6 +129,7 @@ impl TelemetrySettings {
     /// Propagating without exporting is a perfectly good configuration — the
     /// trace id reaches every log line, which is most of the value — so an
     /// endpoint is what distinguishes the two.
+    #[must_use]
     pub fn exports(&self) -> bool {
         self.enabled && self.endpoint.is_some()
     }
@@ -166,6 +170,7 @@ impl TelemetrySettings {
     ///
     /// `filter` is an `EnvFilter` directive, usually `RUST_LOG`. One that does
     /// not parse falls back to `info` rather than refusing to log at all.
+    #[allow(clippy::must_use_candidate, reason = "called for its effect; the answer is optional")]
     pub fn install_logging(&self, environment: &str, filter: &str) -> bool {
         self.install_logging_with(environment, filter, Vec::new())
     }
@@ -173,6 +178,7 @@ impl TelemetrySettings {
     /// [`install_logging`](Self::install_logging), with `unfiltered` layers
     /// beside the log lines — layers that must see every span whatever
     /// `RUST_LOG` says, such as Lookout's recorder.
+    #[allow(clippy::must_use_candidate, reason = "called for its effect; the answer is optional")]
     pub fn install_logging_with(
         &self,
         environment: &str,
@@ -207,6 +213,7 @@ impl TelemetrySettings {
     /// recorder alone. With no unfiltered layer, a callsite every filter
     /// rejects is still disabled outright, so the default build pays nothing
     /// for the change.
+    #[must_use]
     pub fn subscriber(
         &self,
         environment: &str,
@@ -283,6 +290,7 @@ impl OpenApiSettings {
     /// The application declares the endpoints; the configuration decides what
     /// the document calls itself, because a title and a version are deployment
     /// facts rather than code.
+    #[must_use]
     pub fn apply(&self, document: OpenApi) -> OpenApi {
         let document = document.titled(&self.title, &self.version);
 
@@ -293,6 +301,7 @@ impl OpenApiSettings {
     }
 
     /// Render it against `router`, or `None` when it is off.
+    #[must_use]
     pub fn render(&self, document: OpenApi, router: &CompiledRouter) -> Option<Arc<Rendered>> {
         self.enabled.then(|| Arc::new(Rendered::new(&self.apply(document), router)))
     }
@@ -303,6 +312,7 @@ impl OpenApiSettings {
 /// The crate-level [`rainier_metrics::endpoint`] takes the registry off the
 /// request; this one resolves it from the container, which is what an
 /// application wants because that is where boot put it.
+#[allow(clippy::unused_async, reason = "a route handler is async")]
 pub async fn metrics_endpoint(_request: rainier_routing::Req) -> rainier_http::Response {
     let Ok(metrics) = rainier_container::facade_application().resolve::<Metrics>() else {
         return rainier_http::Response::new(rainier_http::StatusCode::NOT_FOUND);
@@ -317,6 +327,7 @@ pub async fn metrics_endpoint(_request: rainier_routing::Req) -> rainier_http::R
 /// A `404` when nothing is bound, so an application with the feature off looks
 /// like one that has no such endpoint rather than one serving an empty
 /// document a client would try to use.
+#[allow(clippy::unused_async, reason = "a route handler is async")]
 pub async fn openapi_endpoint(_request: rainier_routing::Req) -> rainier_http::Response {
     let Ok(document) = rainier_container::facade_application().resolve::<Rendered>() else {
         return rainier_http::Response::new(rainier_http::StatusCode::NOT_FOUND);

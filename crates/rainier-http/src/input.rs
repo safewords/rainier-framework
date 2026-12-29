@@ -21,6 +21,7 @@ use serde_json::{Map, Value};
 
 /// Parse `application/x-www-form-urlencoded` bytes (a query string or a form
 /// body) into a JSON object.
+#[must_use]
 pub fn parse_urlencoded(raw: &[u8]) -> Value {
     let mut root = Value::Object(Map::new());
     for (key, value) in form_urlencoded::parse(raw) {
@@ -152,6 +153,7 @@ fn parse_segments(key: &str) -> Vec<Segment> {
 }
 
 /// Read a dotted path out of a JSON tree. `items.0.name` indexes arrays.
+#[must_use]
 pub fn lookup<'a>(root: &'a Value, path: &str) -> Option<&'a Value> {
     let mut cursor = root;
     for segment in path.split('.') {
@@ -168,6 +170,7 @@ pub fn lookup<'a>(root: &'a Value, path: &str) -> Option<&'a Value> {
 ///
 /// Scalars stringify; containers do not (a caller asking for a string does not
 /// want `[object Object]`), so they read as `None`.
+#[must_use]
 pub fn scalar_to_string(value: &Value) -> Option<String> {
     match value {
         Value::String(s) => Some(s.clone()),
@@ -178,6 +181,7 @@ pub fn scalar_to_string(value: &Value) -> Option<String> {
 }
 
 /// Merge `overlay` over `base`, recursing into objects.
+#[must_use]
 pub fn merge(base: Value, overlay: Value) -> Value {
     match (base, overlay) {
         (Value::Object(mut base), Value::Object(overlay)) => {

@@ -102,18 +102,21 @@ impl Source {
     }
 
     /// What a person reads.
+    #[must_use]
     pub fn name(mut self, name: impl Into<String>) -> Self {
         self.name = name.into();
         self.tidy()
     }
 
     /// Where the service mounts Lookout.
+    #[must_use]
     pub fn path(mut self, path: impl Into<String>) -> Self {
         self.path = path.into();
         self.tidy()
     }
 
     /// Another host the service is called by (see [`hosts`](Self::hosts)).
+    #[must_use]
     pub fn host(mut self, host: impl Into<String>) -> Self {
         self.hosts.push(host.into());
         self.tidy()
@@ -121,6 +124,7 @@ impl Source {
 
     /// Every host a call to this service could name: its URL's, and its
     /// [`hosts`](Self::hosts), lowercased.
+    #[must_use]
     pub fn all_hosts(&self) -> Vec<String> {
         let authority = self.url.split_once("://").map_or(self.url.as_str(), |(_, rest)| rest);
         let authority = authority.split('/').next().unwrap_or_default();
@@ -139,6 +143,7 @@ impl Source {
 
     /// Trailing slashes off the URL, a leading one on the path, the name
     /// filled in. What a source read from configuration should go through.
+    #[must_use]
     pub fn tidy(mut self) -> Self {
         self.id = self.id.trim().to_string();
         self.url = self.url.trim().trim_end_matches('/').to_string();
@@ -151,6 +156,7 @@ impl Source {
     }
 
     /// `{url}{path}/api/{tail}`, with `query` when there is one.
+    #[must_use]
     pub fn api_url(&self, tail: &str, query: &str) -> String {
         let mut url = format!("{}{}/api/{}", self.url, self.path, tail);
         if !query.is_empty() {
@@ -220,7 +226,7 @@ impl std::fmt::Debug for Longmire {
             .field("link", &self.link.as_ref().map(|k| k.id().to_string()))
             .field("credentials", &self.credentials.is_some())
             .field("timeout", &self.timeout)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -264,12 +270,14 @@ impl Longmire {
     /// Lookouts hold the same key in `LOOKOUT_LONGMIRE_KEYS`. With a link,
     /// [`credentials`](Self::credentials) are not sent, and an answer that is
     /// not sealed is refused. See `docs/longmire.md`, "The link".
+    #[must_use]
     pub fn link(mut self, key: rainier_lookout_link::LinkKey) -> Self {
         self.link = Some(key);
         self
     }
 
     /// How to sign in to each source's Lookout.
+    #[must_use]
     pub fn credentials(
         mut self,
         credentials: impl Fn(&Source) -> BoxFuture<'static, Option<String>> + Send + Sync + 'static,
@@ -279,18 +287,21 @@ impl Longmire {
     }
 
     /// How long each Lookout may take ([`DEFAULT_TIMEOUT`] by default).
+    #[must_use]
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self
     }
 
     /// Send through `transport` rather than the process's — for tests.
+    #[must_use]
     pub fn through(mut self, transport: Arc<dyn Transport>) -> Self {
         self.transport = Some(transport);
         self
     }
 
     /// The sources, as given (tidied, deduplicated).
+    #[must_use]
     pub fn sources(&self) -> &[Source] {
         &self.sources
     }
@@ -333,6 +344,7 @@ impl Longmire {
 
 /// A trace id as Lookout keys it: a UUID loses its dashes (request tagging
 /// stores a frontend's UUID that way), and case is lowered.
+#[must_use]
 pub fn normalize_trace_id(id: &str) -> String {
     let id = id.trim().to_ascii_lowercase();
     let bare: String = id.chars().filter(|c| *c != '-').collect();
@@ -345,6 +357,7 @@ pub fn normalize_trace_id(id: &str) -> String {
 
 /// Whether `id` can be a trace id: what Lookout accepts — letters, digits and
 /// dashes, at most 64.
+#[must_use]
 pub fn valid_trace_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
@@ -369,7 +382,7 @@ mod tests {
     }
 
     impl Transport for Lookouts {
-        fn send<'a>(&'a self, request: OutboundRequest) -> BoxFuture<'a, Result<RawResponse>> {
+        fn send(&self, request: OutboundRequest) -> BoxFuture<'_, Result<RawResponse>> {
             self.asked
                 .lock()
                 .unwrap()
@@ -493,12 +506,12 @@ mod tests {
             (200, json!({ "data": [
                 { "key": "2xx billing.internal", "count": 90, "average_us": 1000, "p95_us": 3000 },
                 { "key": "5xx billing.internal", "count": 10, "average_us": 2000, "p95_us": 9000 },
-                { "key": "failed api.payments.example", "count": 2, "average_us": 5000000, "p95_us": 5000000 }
+                { "key": "failed api.payments.example", "count": 2, "average_us": 5_000_000, "p95_us": 5_000_000 }
             ]})),
         );
         answers.insert(
             "http://billing.test/_lookout/api/aggregates/call_facet".to_string(),
-            (200, json!({ "data": [{ "key": "2xx api.payments.example", "count": 30, "average_us": 80000, "p95_us": 200000 }] })),
+            (200, json!({ "data": [{ "key": "2xx api.payments.example", "count": 30, "average_us": 80_000, "p95_us": 200_000 }] })),
         );
         let transport = Arc::new(Lookouts { answers, ..Lookouts::default() });
         let longmire = Longmire::new([

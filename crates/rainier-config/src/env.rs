@@ -30,6 +30,7 @@ pub struct Env {
 
 impl Env {
     /// An empty set — every lookup falls through to the process environment.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -67,7 +68,7 @@ impl Env {
                 continue;
             }
 
-            let line = line.strip_prefix("export ").map(str::trim_start).unwrap_or(line);
+            let line = line.strip_prefix("export ").map_or(line, str::trim_start);
             let Some((key, raw)) = line.split_once('=') else {
                 continue; // not an assignment; ignore rather than fail the boot
             };
@@ -90,6 +91,7 @@ impl Env {
     }
 
     /// The value of `key`: the process environment first, then the file.
+    #[must_use]
     pub fn get(&self, key: &str) -> Option<String> {
         if self.isolated {
             return self.vars.get(key).cloned();
@@ -145,6 +147,7 @@ impl Env {
     }
 
     /// Whether this `Env` ignores the process environment.
+    #[must_use]
     pub fn is_isolated(&self) -> bool {
         self.isolated
     }
@@ -164,6 +167,7 @@ impl Env {
 
     /// `key` parsed as a bool. `true`/`1`/`yes`/`on` are true, `false`/`0`/
     /// `no`/`off`/empty are false; anything else falls back to `default`.
+    #[must_use]
     pub fn bool(&self, key: &str, default: bool) -> bool {
         match self.get(key) {
             Some(raw) => match raw.trim().to_ascii_lowercase().as_str() {
@@ -176,6 +180,7 @@ impl Env {
     }
 
     /// `key` parsed as an integer, or `default` if unset or unparsable.
+    #[must_use]
     pub fn int(&self, key: &str, default: i64) -> i64 {
         self.get(key).and_then(|v| v.trim().parse().ok()).unwrap_or(default)
     }
@@ -185,6 +190,7 @@ impl Env {
     /// For a ratio or a multiplier — a sample rate, a backoff factor. Anything
     /// counted wants [`int`](Self::int), because a count that arrives as
     /// `3.0000000000000004` is a bug waiting for somewhere to happen.
+    #[must_use]
     pub fn float(&self, key: &str, default: f64) -> f64 {
         self.get(key)
             .and_then(|v| v.trim().parse::<f64>().ok())
@@ -277,6 +283,7 @@ impl Env {
     /// message reads ``  `` is not a valid cache driver``, whose most visible
     /// feature is an empty pair of backticks and which suggests spelling
     /// something rather than removing something.
+    #[allow(clippy::doc_markdown, reason = "the empty pair of backticks is the point")]
     fn parse_setting<T: rainier_support::Setting>(&self, key: &str, raw: &str) -> Result<T> {
         if raw.trim().is_empty() {
             return Err(Error::internal(format!(
@@ -310,6 +317,7 @@ impl Env {
 
     /// Every variable from the file layer. Does not include the process
     /// environment.
+    #[must_use]
     pub fn file_vars(&self) -> &HashMap<String, String> {
         &self.vars
     }
@@ -365,23 +373,17 @@ fn interpolate(value: &str, known: &HashMap<String, String>) -> String {
     while let Some(start) = rest.find("${") {
         out.push_str(&rest[..start]);
         let after = &rest[start + 2..];
-        match after.find('}') {
-            Some(end) => {
-                let name = &after[..end];
-                let resolved = known
-                    .get(name)
-                    .cloned()
-                    .or_else(|| std::env::var(name).ok())
-                    .unwrap_or_default();
-                out.push_str(&resolved);
-                rest = &after[end + 1..];
-            }
-            None => {
-                // Unterminated `${` — emit it literally rather than eating the
-                // rest of the value.
-                out.push_str("${");
-                rest = after;
-            }
+        if let Some(end) = after.find('}') {
+            let name = &after[..end];
+            let resolved =
+                known.get(name).cloned().or_else(|| std::env::var(name).ok()).unwrap_or_default();
+            out.push_str(&resolved);
+            rest = &after[end + 1..];
+        } else {
+            // Unterminated `${` — emit it literally rather than eating the
+            // rest of the value.
+            out.push_str("${");
+            rest = after;
         }
     }
     out.push_str(rest);

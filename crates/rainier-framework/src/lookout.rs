@@ -133,6 +133,7 @@ use crate::keys;
 ///
 /// Only needed with `LOOKOUT_STORE=database`. The tables are named
 /// `lookout_*`; the migrations `rainier_lookout_000N_…`.
+#[must_use]
 pub fn migrations() -> Migrator {
     DatabaseStore::migrations()
 }
@@ -170,16 +171,16 @@ pub(crate) fn configure(
     // reveals nothing about it. Without either, a key of this process's own:
     // reports then verify only on the replica that answered the request.
     if lookout.rum.enabled && lookout.rum.secret.is_empty() {
-        lookout.rum.secret = match env.get("APP_KEY").filter(|key| !key.trim().is_empty()) {
-            Some(key) => rainier_lookout::rum::derive_secret(key.as_bytes()),
-            None => {
+        lookout.rum.secret =
+            if let Some(key) = env.get("APP_KEY").filter(|key| !key.trim().is_empty()) {
+                rainier_lookout::rum::derive_secret(key.as_bytes())
+            } else {
                 tracing::warn!(
                     "lookout: LOOKOUT_RUM is on with neither LOOKOUT_RUM_SECRET nor APP_KEY set; \
-                     browser reports will verify only on the replica that served the request"
+                 browser reports will verify only on the replica that served the request"
                 );
                 rainier_lookout::rum::random_secret()
-            }
-        };
+            };
     }
     lookout.validate().map_err(|e| Error::internal(format!("lookout: {e}")))?;
     Ok(lookout)
@@ -684,15 +685,16 @@ pub async fn flush(app: &Application) {
 pub async fn shutdown(app: &Application) {
     let Ok(lookout) = app.resolve::<Lookout>() else { return };
     if let Ok(sampler) = app.resolve::<PoolSampler>() {
-        if let Some(handle) = sampler.0.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        if let Some(handle) =
+            sampler.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take()
+        {
             handle.abort();
         }
     }
     lookout.flush().await;
-    let handle = app
-        .resolve::<Writer>()
-        .ok()
-        .and_then(|writer| writer.0.lock().unwrap_or_else(|e| e.into_inner()).take());
+    let handle = app.resolve::<Writer>().ok().and_then(|writer| {
+        writer.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take()
+    });
     if let Some(handle) = handle {
         handle.shutdown().await;
     }
@@ -705,6 +707,7 @@ pub async fn shutdown(app: &Application) {
 /// Each resolves the booted [`Lookout`] when it runs and hands over to the
 /// command of the same name in [`rainier_lookout::commands`]. With Lookout
 /// not enabled, each says so and fails.
+#[must_use]
 pub fn console_commands() -> Vec<Arc<dyn Command>> {
     let config = Arc::new(LookoutConfig::default());
     let store: Arc<dyn Store> = Arc::new(MemoryStore::new(1));

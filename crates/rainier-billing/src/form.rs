@@ -39,6 +39,7 @@ pub struct Params {
 
 impl Params {
     /// No parameters.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -53,6 +54,7 @@ impl Params {
     }
 
     /// Set a top-level parameter. `null` unsets the field on Stripe's side.
+    #[must_use]
     pub fn set(mut self, key: impl Into<String>, value: impl Serialize) -> Self {
         self.insert(key, value);
         self
@@ -60,6 +62,7 @@ impl Params {
 
     /// Set a parameter only when there is one — what every optional builder
     /// field does, so `None` is absent rather than an explicit unset.
+    #[must_use]
     pub fn set_opt<T: Serialize>(self, key: impl Into<String>, value: Option<T>) -> Self {
         match value {
             Some(value) => self.set(key, value),
@@ -74,6 +77,7 @@ impl Params {
     }
 
     /// One `metadata[key]=value` entry.
+    #[must_use]
     pub fn metadata(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
         let entry = self.values.entry("metadata").or_insert_with(|| Value::Object(Map::new()));
         if let Value::Object(map) = entry {
@@ -83,6 +87,7 @@ impl Params {
     }
 
     /// Ask Stripe to inline a related object — `expand[]=customer`.
+    #[must_use]
     pub fn expand(mut self, path: impl Into<String>) -> Self {
         let entry = self.values.entry("expand").or_insert_with(|| Value::Array(Vec::new()));
         if let Value::Array(list) = entry {
@@ -97,18 +102,21 @@ impl Params {
     /// **not** protect a queued job that runs twice, because the second run
     /// generates a second key — so a job creating a charge should derive the
     /// key from its own record (`"order-42-charge"`), and pass it here.
+    #[must_use]
     pub fn idempotency_key(mut self, key: impl Into<String>) -> Self {
         self.idempotency_key = Some(key.into());
         self
     }
 
     /// Make this call on behalf of a connected account — `Stripe-Account`.
+    #[must_use]
     pub fn on_account(mut self, account: impl Into<String>) -> Self {
         self.account = Some(account.into());
         self
     }
 
     /// Merge another set over this one. The other's options win when set.
+    #[must_use]
     pub fn merge(mut self, other: Params) -> Self {
         self.values.extend(other.values);
         if other.idempotency_key.is_some() {
@@ -121,16 +129,19 @@ impl Params {
     }
 
     /// A parameter's current value.
+    #[must_use]
     pub fn get(&self, key: &str) -> Option<&Value> {
         self.values.get(key)
     }
 
     /// Whether there are no parameters.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.values.is_empty()
     }
 
     /// The flattened `(key, value)` pairs, in a stable order.
+    #[must_use]
     pub fn pairs(&self) -> Vec<(String, String)> {
         let mut out = Vec::new();
         for (key, value) in &self.values {
@@ -140,6 +151,7 @@ impl Params {
     }
 
     /// The encoded body or query string.
+    #[must_use]
     pub fn encode(&self) -> String {
         encode(&self.pairs())
     }
@@ -174,6 +186,7 @@ fn flatten(prefix: &str, value: &Value, out: &mut Vec<(String, String)>) {
 }
 
 /// `application/x-www-form-urlencoded` of the pairs.
+#[must_use]
 pub fn encode(pairs: &[(String, String)]) -> String {
     let mut serializer = form_urlencoded::Serializer::new(String::new());
     for (key, value) in pairs {

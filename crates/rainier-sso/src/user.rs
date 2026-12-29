@@ -39,11 +39,13 @@ impl AccessToken {
 
     /// Whether the access token has expired, by the provider's own account.
     /// A token with no stated expiry never reads as expired.
+    #[must_use]
     pub fn is_expired(&self) -> bool {
         self.expires_at.is_some_and(|at| at <= Utc::now())
     }
 
     /// Whether `scope` was granted.
+    #[must_use]
     pub fn has_scope(&self, scope: &str) -> bool {
         self.scopes.iter().any(|granted| granted == scope)
     }
@@ -98,6 +100,7 @@ pub struct SocialUser {
 
 impl SocialUser {
     /// The email, but only if the provider verified it.
+    #[must_use]
     pub fn verified_email(&self) -> Option<&str> {
         match self.email_verified {
             Some(true) => self.email.as_deref(),

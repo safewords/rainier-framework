@@ -42,11 +42,13 @@ pub struct DatabaseSessionStore {
 
 impl DatabaseSessionStore {
     /// A store over `db`, with two-hour sessions.
+    #[must_use]
     pub fn new(db: Database) -> Self {
         Self { rows: EntityRepository::new(db), lifetime: Duration::hours(2) }
     }
 
     /// Sessions expiring after `lifetime`.
+    #[must_use]
     pub fn with_lifetime(mut self, lifetime: Duration) -> Self {
         self.lifetime = lifetime;
         self
@@ -61,6 +63,7 @@ impl DatabaseSessionStore {
     ///     .create_table::<User>("0001_create_users")
     ///     .merge(DatabaseSessionStore::migrations())
     /// ```
+    #[must_use]
     pub fn migrations() -> Migrator {
         // The `down` is the drop that `create_table` implies. Rolling it back
         // logs everyone out, which is the correct meaning of undoing it.
@@ -184,7 +187,9 @@ impl SessionStore for DatabaseSessionStore {
 
 impl std::fmt::Debug for DatabaseSessionStore {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("DatabaseSessionStore").field("lifetime", &self.lifetime).finish()
+        f.debug_struct("DatabaseSessionStore")
+            .field("lifetime", &self.lifetime)
+            .finish_non_exhaustive()
     }
 }
 

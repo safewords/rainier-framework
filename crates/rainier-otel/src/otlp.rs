@@ -45,6 +45,7 @@ impl Otlp {
     }
 
     /// The version of this service, so a trace can be attributed to a deploy.
+    #[must_use]
     pub fn version(mut self, version: impl Into<String>) -> Self {
         self.service_version = Some(version.into());
         self
@@ -52,6 +53,7 @@ impl Otlp {
 
     /// `production`, `staging` — whatever separates one deployment from
     /// another in your collector.
+    #[must_use]
     pub fn environment(mut self, environment: impl Into<String>) -> Self {
         self.environment = Some(environment.into());
         self
@@ -62,6 +64,7 @@ impl Otlp {
     /// Short on purpose. A collector that is down must not become this
     /// service's latency, and a dropped span is a smaller problem than a
     /// dropped request.
+    #[must_use]
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self
@@ -72,6 +75,7 @@ impl Otlp {
     /// Applies only to traces this service **starts**: one that arrives with a
     /// sampling decision keeps it, because a trace sampled in half its services
     /// is a trace with holes in it.
+    #[must_use]
     pub fn sample_ratio(mut self, ratio: f64) -> Self {
         self.sample_ratio = ratio.clamp(0.0, 1.0);
         self

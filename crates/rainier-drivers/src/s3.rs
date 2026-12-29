@@ -5,6 +5,7 @@
 //! semantics — this module has never heard of a path, a traversal, or a URL
 //! prefix.
 
+use std::fmt::Write as _;
 use std::time::Duration;
 
 use aws_sdk_s3::error::{ProvideErrorMetadata, SdkError};
@@ -64,12 +65,14 @@ impl S3Client {
     }
 
     /// The bucket name.
+    #[must_use]
     pub fn bucket(&self) -> &str {
         &self.bucket
     }
 
     /// The SDK client, for an operation this does not expose — a multipart
     /// upload, object tagging, a presigned `PUT`.
+    #[must_use]
     pub fn inner(&self) -> &Client {
         &self.client
     }
@@ -166,7 +169,7 @@ impl S3Client {
 
         Ok(Some(S3Head {
             size: output.content_length().unwrap_or(0).max(0) as u64,
-            last_modified: output.last_modified().map(|time| time.secs()),
+            last_modified: output.last_modified().map(aws_sdk_s3::primitives::DateTime::secs),
             content_type: output.content_type().map(str::to_string),
         }))
     }
@@ -202,7 +205,9 @@ impl S3Client {
                 out.push(S3Object {
                     key: key.to_string(),
                     size: object.size().unwrap_or(0).max(0) as u64,
-                    last_modified: object.last_modified().map(|time| time.secs()),
+                    last_modified: object
+                        .last_modified()
+                        .map(aws_sdk_s3::primitives::DateTime::secs),
                 });
             }
         }
@@ -391,7 +396,7 @@ impl S3Client {
 
 impl std::fmt::Debug for S3Client {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("S3Client").field("bucket", &self.bucket).finish()
+        f.debug_struct("S3Client").field("bucket", &self.bucket).finish_non_exhaustive()
     }
 }
 
@@ -427,7 +432,9 @@ fn copy_source(bucket: &str, key: &str) -> String {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'/' => {
                 source.push(byte as char);
             }
-            _ => source.push_str(&format!("%{byte:02X}")),
+            _ => {
+                let _ = write!(source, "%{byte:02X}");
+            }
         }
     }
     source
@@ -528,7 +535,7 @@ mod tests {
         // No network: the signature is computed from the credential, which is
         // why this can be asserted on at all.
         let url =
-            client().await.presigned_get_url("a/b.txt", Duration::from_secs(900)).await.unwrap();
+            client().await.presigned_get_url("a/b.txt", Duration::from_mins(15)).await.unwrap();
 
         assert!(url.starts_with("https://my-bucket.s3.us-east-1.amazonaws.com/a/b.txt"), "{url}");
         assert!(url.contains("X-Amz-Expires=900"), "{url}");
@@ -542,7 +549,7 @@ mod tests {
         // being told the ask was impossible.
         let error = client()
             .await
-            .presigned_get_url("a/b.txt", Duration::from_secs(8 * 24 * 60 * 60))
+            .presigned_get_url("a/b.txt", Duration::from_hours(192))
             .await
             .unwrap_err();
 

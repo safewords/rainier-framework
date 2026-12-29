@@ -76,6 +76,7 @@ impl Default for ServerOptions {
 
 impl ServerOptions {
     /// Listen on `address`.
+    #[must_use]
     pub fn bind(mut self, address: SocketAddr) -> Self {
         self.address = address;
         self
@@ -91,12 +92,14 @@ impl ServerOptions {
     }
 
     /// Set the body-size limit.
+    #[must_use]
     pub fn max_body_bytes(mut self, bytes: usize) -> Self {
         self.max_body_bytes = bytes;
         self
     }
 
     /// How long a body may take to arrive; `None` for no limit.
+    #[must_use]
     pub fn body_read_timeout(mut self, timeout: Option<std::time::Duration>) -> Self {
         self.body_read_timeout = timeout;
         self
@@ -105,18 +108,21 @@ impl ServerOptions {
     /// How long headers may take and a kept-alive connection may idle. See
     /// [the field](Self::header_read_timeout) before setting it behind a
     /// proxy.
+    #[must_use]
     pub fn header_read_timeout(mut self, timeout: Option<std::time::Duration>) -> Self {
         self.header_read_timeout = timeout;
         self
     }
 
     /// How long a shutdown waits for the requests still being answered.
+    #[must_use]
     pub fn shutdown_timeout(mut self, timeout: std::time::Duration) -> Self {
         self.shutdown_timeout = timeout;
         self
     }
 
     /// Trust `X-Forwarded-For`. Only behind a proxy you control.
+    #[must_use]
     pub fn trust_forwarded_for(mut self, trust: bool) -> Self {
         self.trust_forwarded_for = trust;
         self
@@ -135,12 +141,14 @@ pub struct Server {
 
 impl Server {
     /// A server for `kernel`, listening on the default address.
+    #[must_use]
     pub fn new(kernel: Kernel) -> Self {
         Self::from_arc(Arc::new(kernel))
     }
 
     /// A server for a kernel that is already shared — how a console command
     /// serves the same kernel the container holds.
+    #[must_use]
     pub fn from_arc(kernel: Arc<Kernel>) -> Self {
         Self { kernel, options: ServerOptions::default(), websockets: None, application: None }
     }
@@ -156,12 +164,14 @@ impl Server {
     /// It matters when there is more than one: two servers in one process, or
     /// a test that booted its own application and then started a real listener
     /// to drive it.
+    #[must_use]
     pub fn for_application(mut self, app: Arc<Application>) -> Self {
         self.application = Some(app);
         self
     }
 
     /// Configure it.
+    #[must_use]
     pub fn with_options(mut self, options: ServerOptions) -> Self {
         self.options = options;
         self
@@ -173,17 +183,20 @@ impl Server {
     /// as an HTTP `GET` asking to upgrade, so there is nothing to run
     /// separately. Without this, an upgrade request falls through to the
     /// router and gets whatever an ordinary `GET` of that path would.
+    #[must_use]
     pub fn with_websockets(mut self, routes: Arc<WebSocketRoutes>) -> Self {
         self.websockets = Some(routes);
         self
     }
 
     /// The WebSocket routes it will serve, if any.
+    #[must_use]
     pub fn websockets(&self) -> Option<&Arc<WebSocketRoutes>> {
         self.websockets.as_ref()
     }
 
     /// The address it will bind to.
+    #[must_use]
     pub fn address(&self) -> SocketAddr {
         self.options.address
     }
@@ -534,8 +547,8 @@ async fn wait_for_shutdown_signal() {
     let terminate = std::future::pending::<()>();
 
     tokio::select! {
-        _ = interrupt => {},
-        _ = terminate => {},
+        () = interrupt => {},
+        () = terminate => {},
     }
 }
 
@@ -549,7 +562,7 @@ mod tests {
         router.get("/hello", || async { "world" });
         router.post("/echo", |request: rainier_routing::Req| async move { request.body_string() });
         router.get("/ip", |request: rainier_routing::Req| async move {
-            request.ip().map(|ip| ip.to_string()).unwrap_or_else(|| "none".into())
+            request.ip().map_or_else(|| "none".into(), |ip| ip.to_string())
         });
 
         Kernel::new(router.compile(&rainier_container::Container::new()).expect("compiles"))

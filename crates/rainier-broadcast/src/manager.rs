@@ -29,16 +29,19 @@ impl Broadcasting {
 
     /// Publishing to the log — the safe default, and what an unconfigured
     /// application gets.
+    #[must_use]
     pub fn log() -> Self {
         Self::new(Arc::new(LogBroadcaster))
     }
 
     /// The driver's name.
+    #[must_use]
     pub fn driver_name(&self) -> &'static str {
         self.driver.name()
     }
 
     /// The driver, for the auth endpoint's signature.
+    #[must_use]
     pub fn driver(&self) -> &Arc<dyn Broadcaster> {
         &self.driver
     }

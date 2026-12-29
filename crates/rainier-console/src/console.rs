@@ -74,18 +74,21 @@ impl Console {
     }
 
     /// Register a command.
+    #[must_use]
     pub fn register(mut self, command: impl Command) -> Self {
         self.commands.push(Arc::new(command));
         self
     }
 
     /// Register an already-shared command.
+    #[must_use]
     pub fn register_arc(mut self, command: Arc<dyn Command>) -> Self {
         self.commands.push(command);
         self
     }
 
     /// Every registered command, sorted by name.
+    #[must_use]
     pub fn commands(&self) -> Vec<Arc<dyn Command>> {
         let mut commands = self.commands.clone();
         commands.sort_by(|a, b| a.name().cmp(b.name()));
@@ -93,6 +96,7 @@ impl Console {
     }
 
     /// Look a command up by name.
+    #[must_use]
     pub fn find(&self, name: &str) -> Option<Arc<dyn Command>> {
         self.commands.iter().find(|command| command.name() == name).cloned()
     }
@@ -120,12 +124,11 @@ impl Console {
         }
 
         if args.command() == "help" {
-            return match args.argument(0) {
-                Some(name) => self.print_help(name),
-                None => {
-                    println!("{}", self.usage());
-                    exit::SUCCESS
-                }
+            return if let Some(name) = args.argument(0) {
+                self.print_help(name)
+            } else {
+                println!("{}", self.usage());
+                exit::SUCCESS
             };
         }
 
@@ -194,7 +197,12 @@ impl Console {
         match &handled {
             Ok(code) => publish_ran(command.name(), Some(*code), None, started),
             Err(error) => {
-                publish_ran(command.name(), Some(exit::FAILURE), Some(error.kind().name()), started)
+                publish_ran(
+                    command.name(),
+                    Some(exit::FAILURE),
+                    Some(error.kind().name()),
+                    started,
+                );
             }
         }
 
@@ -236,6 +244,7 @@ impl Console {
     }
 
     /// The usage text: a header and the command list, aligned.
+    #[must_use]
     pub fn usage(&self) -> String {
         use std::fmt::Write as _;
 
@@ -298,7 +307,7 @@ impl Console {
                     || candidate.contains(&lower)
                     || lower.contains(&candidate)
             })
-            .min_by_key(|candidate| candidate.len())
+            .min_by_key(std::string::String::len)
     }
 }
 
@@ -561,7 +570,7 @@ mod tests {
                 a.lock().unwrap().push(format!(
                     "ran {} {} {}",
                     fields.text("rainier.command.name").unwrap_or("?"),
-                    fields.get("process.exit.code").map(|v| v.render()).unwrap_or_default(),
+                    fields.get("process.exit.code").map_or_default(rainier_events::Value::render),
                     fields.text("error.type").unwrap_or("-"),
                 ));
                 Ok(())

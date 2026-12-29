@@ -11,6 +11,7 @@ use rainier_events::Exception;
 use rainier_http::{Response, StatusCode};
 use rainier_support::ErrorKind;
 use serde_json::{Map, Value};
+use std::fmt::Write as _;
 
 /// A refusal from the authorization server.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,18 +45,21 @@ impl OAuthError {
     }
 
     /// Attach a hint.
+    #[must_use]
     pub fn with_hint(mut self, hint: impl Into<String>) -> Self {
         self.hint = Some(hint.into());
         self
     }
 
     /// Answer by redirecting to `uri` with the error in the query string.
+    #[must_use]
     pub fn redirecting_to(mut self, uri: impl Into<String>) -> Self {
         self.redirect_uri = Some(uri.into());
         self
     }
 
     /// `unsupported_grant_type`.
+    #[must_use]
     pub fn unsupported_grant_type() -> Self {
         Self::new(
             "unsupported_grant_type",
@@ -66,6 +70,7 @@ impl OAuthError {
     }
 
     /// `invalid_request`, naming the parameter at fault.
+    #[must_use]
     pub fn invalid_request(parameter: &str) -> Self {
         Self::new(
             "invalid_request",
@@ -82,11 +87,13 @@ impl OAuthError {
     }
 
     /// `invalid_client` — 401.
+    #[must_use]
     pub fn invalid_client() -> Self {
         Self::new("invalid_client", "Client authentication failed", 401)
     }
 
     /// `invalid_scope`, naming the scope.
+    #[must_use]
     pub fn invalid_scope(scope: &str) -> Self {
         let hint = if scope.is_empty() {
             "Specify a scope in the request or set a default scope".to_string()
@@ -98,6 +105,7 @@ impl OAuthError {
     }
 
     /// `invalid_grant` for wrong resource-owner credentials.
+    #[must_use]
     pub fn invalid_credentials() -> Self {
         Self::new("invalid_grant", "The user credentials were incorrect.", 400)
     }
@@ -120,6 +128,7 @@ impl OAuthError {
     }
 
     /// `unauthorized_client` — the client may not use this grant.
+    #[must_use]
     pub fn unauthorized_client() -> Self {
         Self::new(
             "unauthorized_client",
@@ -168,6 +177,7 @@ impl OAuthError {
     }
 
     /// The JSON body: `error`, `error_description`, and `hint` when there is one.
+    #[must_use]
     pub fn payload(&self) -> Map<String, Value> {
         let mut payload = Map::new();
         payload.insert("error".into(), self.error.into());
@@ -180,6 +190,7 @@ impl OAuthError {
 
     /// The HTTP answer: a redirect when there is somewhere to send the
     /// browser, JSON otherwise.
+    #[must_use]
     pub fn into_response(self) -> Response {
         let payload = self.payload();
 
@@ -265,10 +276,12 @@ pub(crate) fn encode(value: &str) -> String {
     for byte in value.bytes() {
         match byte {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'*' => {
-                out.push(byte as char)
+                out.push(byte as char);
             }
             b' ' => out.push('+'),
-            other => out.push_str(&format!("%{other:02X}")),
+            other => {
+                let _ = write!(out, "%{other:02X}");
+            }
         }
     }
     out

@@ -76,7 +76,7 @@ pub fn table_to_string(headers: &[&str], rows: &[Vec<String>]) -> String {
     let mut out = String::new();
     out.push_str(&rule);
     if !headers.is_empty() {
-        out.push_str(&render_row(headers.iter().map(|h| h.to_string()), &widths));
+        out.push_str(&render_row(headers.iter().map(std::string::ToString::to_string), &widths));
         out.push_str(&rule);
     }
     for row in rows {
@@ -208,6 +208,7 @@ pub fn confirm_by_typing(warning: &str, phrase: &str) -> Result<bool> {
 ///
 /// For deciding whether to prompt at all, or whether a progress display is
 /// worth printing. `false` under `cron`, in CI, and behind a pipe.
+#[must_use]
 pub fn is_interactive() -> bool {
     io::stdin().is_terminal() && io::stdout().is_terminal()
 }

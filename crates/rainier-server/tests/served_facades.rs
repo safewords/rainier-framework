@@ -28,8 +28,7 @@ fn kernel() -> Kernel {
         // A facade-style resolution: no request, no container argument, just
         // the ambient application. Which is exactly the thing that goes wrong
         // silently inside a spawned task.
-        let name =
-            facade_application().resolve::<Name>().map(|name| name.0).unwrap_or("nothing is bound");
+        let name = facade_application().resolve::<Name>().map_or("nothing is bound", |name| name.0);
 
         Response::ok(name)
     });

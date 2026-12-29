@@ -52,11 +52,13 @@ impl PrefixedCache {
     }
 
     /// The prefix, without its separator.
+    #[must_use]
     pub fn prefix(&self) -> &str {
         &self.prefix
     }
 
     /// The cache underneath.
+    #[must_use]
     pub fn inner(&self) -> &Arc<dyn Cache> {
         &self.inner
     }
@@ -185,7 +187,7 @@ impl std::fmt::Debug for PrefixedCache {
         f.debug_struct("PrefixedCache")
             .field("prefix", &self.prefix)
             .field("inner", &self.inner.name())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

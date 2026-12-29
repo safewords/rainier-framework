@@ -238,6 +238,7 @@ impl BroadcasterConfig {
     }
 
     /// The driver this declares, by the name the configuration tree uses.
+    #[must_use]
     pub fn driver_name(&self) -> &'static str {
         match self {
             Self::Log => "log",
@@ -253,6 +254,7 @@ impl BroadcasterConfig {
     /// `POST /broadcasting/auth` answers `200` with an empty body, the browser
     /// subscribes to nothing, and every realtime feature is dead while the
     /// application looks entirely healthy.
+    #[must_use]
     pub fn can_authorise_private_channels(&self) -> bool {
         self.auth().is_some()
     }

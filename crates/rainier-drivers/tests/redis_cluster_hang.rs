@@ -106,7 +106,7 @@ async fn serve(socket: tokio::net::TcpStream, port: u16, silent: Arc<AtomicBool>
             continue;
         }
 
-        let name = command.first().map(|c| c.to_ascii_uppercase()).unwrap_or_default();
+        let name = command.first().map_or_default(|c| c.to_ascii_uppercase());
         let reply = match name.as_str() {
             "CLUSTER" if command.get(1).is_some_and(|s| s.eq_ignore_ascii_case("SLOTS")) => {
                 format!("*1\r\n*3\r\n:0\r\n:16383\r\n*2\r\n$9\r\n127.0.0.1\r\n:{port}\r\n")

@@ -69,6 +69,7 @@ impl ResourceAction {
     ];
 
     /// The action's name, as used in the route name suffix.
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             ResourceAction::Index => "index",
@@ -120,6 +121,7 @@ pub struct ActionName(String);
 
 impl ActionName {
     /// The name as written.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -215,17 +217,20 @@ pub struct ControllerMiddleware {
 
 impl ControllerMiddleware {
     /// No middleware.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Apply to every action.
+    #[must_use]
     pub fn always(mut self, middleware: impl IntoMiddlewareStack) -> Self {
         self.entries.push((Scope::Always, middleware.into_middleware_stack()));
         self
     }
 
     /// Apply to the listed actions only.
+    #[must_use]
     pub fn only(
         mut self,
         actions: impl IntoIterator<Item = impl Into<ActionName>>,
@@ -246,6 +251,7 @@ impl ControllerMiddleware {
     /// inclusion it would expand to. An action added next year is covered
     /// because it is not in the list, without anyone having to re-register
     /// anything — which is precisely the case the safer default exists for.
+    #[must_use]
     pub fn except(
         mut self,
         actions: impl IntoIterator<Item = impl Into<ActionName>>,
@@ -269,6 +275,7 @@ impl ControllerMiddleware {
     }
 
     /// Whether anything is declared.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.entries.iter().all(|(_, stack)| stack.is_empty())
     }

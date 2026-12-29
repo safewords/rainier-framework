@@ -184,6 +184,7 @@ impl Rainier {
     }
 
     /// Adjust the configuration.
+    #[must_use]
     pub fn configure(self, adjust: impl FnOnce(&Config)) -> Self {
         adjust(&self.config);
         self
@@ -210,6 +211,7 @@ impl Rainier {
     /// ))
     /// # }
     /// ```
+    #[must_use]
     pub fn with_exception_renderer(
         mut self,
         renderer: Arc<dyn rainier_server::ExceptionRenderer>,
@@ -219,6 +221,7 @@ impl Rainier {
     }
 
     /// Register event listeners.
+    #[must_use]
     pub fn with_events(self, register: impl FnOnce(&Dispatcher)) -> Self {
         register(&self.events);
         self
@@ -263,6 +266,7 @@ impl Rainier {
     /// [`without_facades`](Self::without_facades), boot also installs this
     /// reporter as the process-wide one, for the components that have no
     /// handle to the application — see [`crate::reporting`].
+    #[must_use]
     pub fn with_reporting(
         mut self,
         configure: impl FnOnce(Reporter) -> Reporter + 'static,
@@ -272,12 +276,14 @@ impl Rainier {
     }
 
     /// Register middleware aliases and groups.
+    #[must_use]
     pub fn with_middleware(self, register: impl FnOnce(&MiddlewareRegistry)) -> Self {
         register(&self.middleware);
         self
     }
 
     /// Declare routes.
+    #[must_use]
     pub fn with_routes(mut self, declare: impl FnOnce(&mut Router)) -> Self {
         declare(&mut self.router);
         self
@@ -285,6 +291,7 @@ impl Rainier {
 
     /// Use a specific view engine. Defaults to a [`TemplateEngine`] over
     /// `<base>/resources/views`.
+    #[must_use]
     pub fn with_views(mut self, engine: Arc<dyn ViewEngine>) -> Self {
         self.views = Some(engine);
         self
@@ -302,6 +309,7 @@ impl Rainier {
     /// over the declared disks: it is in the builder chain a reviewer is already
     /// reading, next to whatever it overrides, rather than in an environment a
     /// platform injected.
+    #[must_use]
     pub fn with_database(mut self, database: Database) -> Self {
         self.database = Some(database);
         self
@@ -337,6 +345,7 @@ impl Rainier {
     ///
     /// Declaring this **and** setting `DATABASE_URL` fails the boot — see
     /// [`keys::DATABASES`].
+    #[must_use]
     pub fn with_databases(mut self, databases: Databases) -> Self {
         if let Err(e) = self.config.set(keys::DATABASES, databases) {
             self.deferred = self.deferred.or(Some(e));
@@ -351,6 +360,7 @@ impl Rainier {
     /// Declaring connections is [`with_queues`](Self::with_queues) or
     /// `QUEUE_DRIVER`, and it wins over both for the reason
     /// [`with_database`](Self::with_database) does.
+    #[must_use]
     pub fn with_queue(mut self, queue: QueueManager) -> Self {
         self.queue = Some(queue);
         self
@@ -384,6 +394,7 @@ impl Rainier {
     ///
     /// Declaring this **and** setting `QUEUE_DRIVER` fails the boot — see
     /// [`keys::QUEUES`].
+    #[must_use]
     pub fn with_queues(mut self, queues: QueueConnections) -> Self {
         if let Err(e) = self.config.set(keys::QUEUES, queues) {
             self.deferred = self.deferred.or(Some(e));
@@ -417,12 +428,14 @@ impl Rainier {
     /// jobs in a provider does not reach the framework's own queue either: a
     /// provider runs *after* the queue is built, because a provider may
     /// legitimately resolve one.
+    #[must_use]
     pub fn with_jobs(mut self, jobs: JobRegistry) -> Self {
         self.jobs = Some(Arc::new(jobs));
         self
     }
 
     /// Use this mailer.
+    #[must_use]
     pub fn with_mailer(mut self, mailer: Mailer) -> Self {
         self.mailer = Some(mailer);
         self
@@ -433,6 +446,7 @@ impl Rainier {
     /// Without this, sessions default to an in-process store — right for
     /// development and wrong the moment there are two instances. See
     /// [`SessionManager`].
+    #[must_use]
     pub fn with_sessions(mut self, sessions: SessionManager) -> Self {
         self.sessions = Some(sessions);
         self
@@ -464,6 +478,7 @@ impl Rainier {
     /// [`with_database`](Self::with_database) and
     /// [`with_storage`](Self::with_storage), each of which replaces its own
     /// section's branch and its own checks.
+    #[must_use]
     pub fn with_cache(mut self, cache: CacheManager) -> Self {
         self.cache = Some(cache);
         self
@@ -482,6 +497,7 @@ impl Rainier {
     ///         .with(DatabaseChannel::new(database)),
     /// )
     /// ```
+    #[must_use]
     pub fn with_notifier(mut self, notifier: rainier_notify::Notifier) -> Self {
         self.notifier = Some(notifier);
         self
@@ -502,6 +518,7 @@ impl Rainier {
     ///     RedisBroadcaster::connect(&connector).await?.with_pusher_auth(auth),
     /// )))
     /// ```
+    #[must_use]
     pub fn with_broadcasting(mut self, broadcasting: rainier_broadcast::Broadcasting) -> Self {
         self.broadcasting = Some(broadcasting);
         self
@@ -531,6 +548,7 @@ impl Rainier {
     /// A declaration the framework cannot build fails the boot — see
     /// [`keys::BROADCASTING`] for why, and for the way to ask for the
     /// degrading behaviour on purpose.
+    #[must_use]
     pub fn with_broadcaster(mut self, broadcaster: rainier_broadcast::BroadcasterConfig) -> Self {
         if let Err(e) = self.config.set(keys::BROADCASTING, broadcaster) {
             self.deferred = self.deferred.or(Some(e));
@@ -549,6 +567,7 @@ impl Rainier {
     ///     WebSocketRoutes::new().add("/ws/rooms/{room}", Chat::new(rooms)),
     /// )
     /// ```
+    #[must_use]
     pub fn with_websockets(mut self, routes: rainier_websocket::WebSocketRoutes) -> Self {
         self.websockets = Some(routes);
         self
@@ -564,6 +583,7 @@ impl Rainier {
     ///
     /// A provider is still the right answer when the value has to be *built*
     /// from other bound services; this is for one that already exists.
+    #[must_use]
     pub fn with_instance<T: Send + Sync + 'static>(mut self, value: T) -> Self {
         let value = Arc::new(value);
         self.instances.push(Box::new(move |app| app.instance_arc(Arc::clone(&value))));
@@ -571,6 +591,7 @@ impl Rainier {
     }
 
     /// Bind something already shared, keeping your handle to it.
+    #[must_use]
     pub fn with_instance_arc<T: Send + Sync + 'static>(mut self, value: Arc<T>) -> Self {
         self.instances.push(Box::new(move |app| app.instance_arc(Arc::clone(&value))));
         self
@@ -583,6 +604,7 @@ impl Rainier {
     /// ```
     ///
     /// Bound in the container, so `schedule:run` and `schedule:list` find it.
+    #[must_use]
     pub fn with_schedule(mut self, declare: impl FnOnce(&mut rainier_scheduler::Schedule)) -> Self {
         let mut schedule = self.schedule.take().unwrap_or_default();
         declare(&mut schedule);
@@ -599,6 +621,7 @@ impl Rainier {
     /// disk, or a disk on a driver the framework does not ship. Declaring disks
     /// is [`with_disks`](Self::with_disks) or the `filesystems` section, both of
     /// which build each disk from its own settings.
+    #[must_use]
     pub fn with_storage(mut self, storage: Storage) -> Self {
         self.storage = Some(storage);
         self
@@ -628,6 +651,7 @@ impl Rainier {
     /// [`configure`](Self::configure) can still add to it. A declaration that
     /// cannot be built — a default naming a disk nobody declared, half a key
     /// pair — fails at [`boot`](Self::boot).
+    #[must_use]
     pub fn with_disks(mut self, disks: rainier_filesystem::Disks) -> Self {
         if let Err(e) = self.config.set(keys::FILESYSTEMS, disks) {
             self.deferred = self.deferred.or(Some(e));
@@ -640,12 +664,14 @@ impl Rainier {
     /// Defaults to `APP_KEY` from the environment. With neither, a random key
     /// is generated per boot — which works, and silently invalidates every
     /// encrypted value the last boot produced, so it warns.
+    #[must_use]
     pub fn with_encryption(mut self, crypt: Encryption) -> Self {
         self.crypt = Some(crypt);
         self
     }
 
     /// Register a service provider.
+    #[must_use]
     pub fn with_provider(mut self, provider: impl ServiceProvider) -> Self {
         self.providers.push(Arc::new(provider));
         self
@@ -655,12 +681,14 @@ impl Rainier {
     ///
     /// Two applications in one process would otherwise fight over it — which
     /// is exactly what a test suite building an app per test does.
+    #[must_use]
     pub fn without_facades(mut self) -> Self {
         self.install_facades = false;
         self
     }
 
     /// Do not install a tracing subscriber.
+    #[must_use]
     pub fn without_tracing(mut self) -> Self {
         self.install_tracing = false;
         self
@@ -693,6 +721,7 @@ impl Rainier {
     /// Calling this does not turn Lookout on; `LOOKOUT_ENABLED` does, or
     /// `.enabled(true)` in the closure. See `docs/lookout.md`.
     #[cfg(feature = "lookout")]
+    #[must_use]
     pub fn with_lookout(
         mut self,
         configure: impl FnOnce(crate::lookout::LookoutConfig) -> crate::lookout::LookoutConfig + 'static,
@@ -709,6 +738,7 @@ impl Rainier {
     /// Without this call nobody may — the dashboard answers 404 — and the same
     /// holds when either is not bound, or the ability is not defined.
     #[cfg(feature = "lookout")]
+    #[must_use]
     pub fn with_lookout_viewers<U: rainier_auth::Authenticatable>(mut self) -> Self {
         self.lookout_viewers = Some(crate::lookout::viewers::<U>(None));
         self
@@ -727,6 +757,7 @@ impl Rainier {
     /// The dashboard's [`ability`](crate::lookout::config::Dashboard::ability)
     /// is not consulted. A later call to either method replaces this one.
     #[cfg(feature = "lookout")]
+    #[must_use]
     pub fn with_lookout_viewers_where<U: rainier_auth::Authenticatable>(
         self,
         allow: impl Fn(&U, &rainier_http::Request) -> bool + Send + Sync + 'static,
@@ -746,6 +777,7 @@ impl Rainier {
     /// block. Answer `false` when the check fails; the dashboard is refused,
     /// never opened, when the answer cannot be had.
     #[cfg(feature = "lookout")]
+    #[must_use]
     pub fn with_lookout_viewers_where_async<U: rainier_auth::Authenticatable>(
         mut self,
         allow: impl Fn(&U, &rainier_http::Request) -> rainier_support::BoxFuture<'static, bool>
@@ -785,6 +817,7 @@ impl Rainier {
     /// # }
     /// ```
     #[cfg(feature = "lookout")]
+    #[must_use]
     pub fn with_lookout_readers_where_async(
         mut self,
         allow: impl Fn(&rainier_http::Request) -> rainier_support::BoxFuture<'static, bool>
@@ -814,6 +847,7 @@ impl Rainier {
     /// # }
     /// ```
     #[cfg(feature = "mcp")]
+    #[must_use]
     pub fn with_mcp(
         mut self,
         configure: impl FnOnce(crate::mcp::McpServer) -> crate::mcp::McpServer + 'static,
@@ -835,6 +869,7 @@ impl Rainier {
     /// # }
     /// ```
     #[cfg(feature = "mcp")]
+    #[must_use]
     pub fn with_mcp_settings(
         mut self,
         adjust: impl FnOnce(crate::mcp::McpSettings) -> crate::mcp::McpSettings + 'static,
@@ -848,6 +883,7 @@ impl Rainier {
     ///
     /// The future is `'static`; take what it needs from the request first.
     #[cfg(feature = "mcp")]
+    #[must_use]
     pub fn with_mcp_access(
         mut self,
         allow: impl Fn(&rainier_http::Request) -> rainier_support::BoxFuture<'static, bool>
@@ -1051,9 +1087,10 @@ impl Rainier {
         // Whoever built it, so the setting means the same thing for a store
         // the application handed over as for one it declared.
         let config = app.resolve::<Config>()?;
-        let cache = match config.has(keys::CACHE_FAILURE_MODE) {
-            true => cache.on_failure(config.setting(keys::CACHE_FAILURE_MODE)?),
-            false => cache,
+        let cache = if config.has(keys::CACHE_FAILURE_MODE) {
+            cache.on_failure(config.setting(keys::CACHE_FAILURE_MODE)?)
+        } else {
+            cache
         };
 
         // The locks behind `without_overlapping` and `on_one_server` — and
@@ -1152,17 +1189,16 @@ impl Rainier {
             app.instance_arc(Arc::clone(jobs));
         }
 
-        let queue = match self.queue {
-            Some(queue) => Some(queue),
-            None => {
-                let resources = queue_resources(&app, self.jobs.unwrap_or_default())?;
-                build_queues(
-                    app.resolve::<Env>()?.as_ref(),
-                    app.resolve::<Config>()?.as_ref(),
-                    &resources,
-                )
-                .await?
-            }
+        let queue = if let Some(queue) = self.queue {
+            Some(queue)
+        } else {
+            let resources = queue_resources(&app, self.jobs.unwrap_or_default())?;
+            build_queues(
+                app.resolve::<Env>()?.as_ref(),
+                app.resolve::<Config>()?.as_ref(),
+                &resources,
+            )
+            .await?
         };
         if let Some(queue) = queue {
             // Given the same locks as everything else, so `unique_id` is
@@ -1308,7 +1344,7 @@ impl Rainier {
             let mut dashboard_config = config.clone();
             #[cfg(feature = "mcp")]
             {
-                dashboard_config.dashboard.mcp = mcp_link.clone();
+                dashboard_config.dashboard.mcp.clone_from(&mcp_link);
             }
             let gate = match &self.lookout_viewers {
                 Some(viewers) => crate::lookout::LookoutGate::from_check(viewers(
@@ -1527,7 +1563,7 @@ impl Rainier {
 /// set](rainier_support::Setting) — `QUEUE_DRIVER=databse` is a deployment
 /// mistake, and running on the default instead of the driver somebody asked for
 /// is not a recovery. Everything else here has a total parse: a `SERVER_PORT`
-/// that is not a number falls back, because the alternative is refusing to boot
+/// that is not a port number falls back, because the alternative is refusing to boot
 /// over a trailing space.
 fn default_config(env: &Env, base_path: &std::path::Path) -> Result<Config> {
     let config = Config::new();
@@ -1548,7 +1584,7 @@ fn default_config(env: &Env, base_path: &std::path::Path) -> Result<Config> {
     config.set(keys::APP_BASE_PATH, base_path.to_string_lossy().into_owned())?;
 
     config.set(keys::SERVER_HOST, env.string("SERVER_HOST", "127.0.0.1"))?;
-    config.set(keys::SERVER_PORT, env.int("SERVER_PORT", 8000) as u16)?;
+    config.set(keys::SERVER_PORT, u16::try_from(env.int("SERVER_PORT", 8000)).unwrap_or(8000))?;
     config.set(keys::SERVER_MAX_BODY_BYTES, env.int("SERVER_MAX_BODY", 2 * 1024 * 1024) as u64)?;
     config.set(
         keys::SERVER_REQUEST_TIMEOUT_SECS,
@@ -2043,8 +2079,8 @@ fn app_keys(env: &Env, failures: &mut Vec<ConfigurationFailed>) -> KeyRing {
     let previous: Vec<String> =
         env.get("APP_PREVIOUS_KEYS").unwrap_or_default().split(',').map(str::to_string).collect();
 
-    match env.get("APP_KEY").filter(|key| !key.trim().is_empty()) {
-        Some(key) => match KeyRing::from_base64(&key, &previous) {
+    if let Some(key) = env.get("APP_KEY").filter(|key| !key.trim().is_empty()) {
+        match KeyRing::from_base64(&key, &previous) {
             Ok(ring) => ring,
             Err(e) => {
                 // Falling back to a random key would "work" and quietly make
@@ -2061,27 +2097,26 @@ fn app_keys(env: &Env, failures: &mut Vec<ConfigurationFailed>) -> KeyRing {
                 );
                 KeyRing::new(Key::generate())
             }
-        },
-        None => {
-            // Not the generated key: a report travels further than a log line.
-            push_once(
-                failures,
-                ConfigurationFailed::new(
-                    Exception::message(
-                        ErrorKind::Internal,
-                        "APP_KEY is not set; a temporary key was generated, so nothing encrypted \
-                         will survive a restart",
-                    ),
-                    "APP_KEY",
-                ),
-            );
-            tracing::warn!(
-                "APP_KEY is not set; generating a temporary key. Set one with \
-                 `APP_KEY={}` or nothing encrypted will survive a restart.",
-                Key::generate().to_base64()
-            );
-            KeyRing::new(Key::generate())
         }
+    } else {
+        // Not the generated key: a report travels further than a log line.
+        push_once(
+            failures,
+            ConfigurationFailed::new(
+                Exception::message(
+                    ErrorKind::Internal,
+                    "APP_KEY is not set; a temporary key was generated, so nothing encrypted \
+                     will survive a restart",
+                ),
+                "APP_KEY",
+            ),
+        );
+        tracing::warn!(
+            "APP_KEY is not set; generating a temporary key. Set one with \
+             `APP_KEY={}` or nothing encrypted will survive a restart.",
+            Key::generate().to_base64()
+        );
+        KeyRing::new(Key::generate())
     }
 }
 
@@ -2275,6 +2310,15 @@ mod tests {
             rainier_queue::QueueDriver::Database
         );
         assert!(config.setting(keys::APP_ENV).unwrap().is_developing());
+    }
+
+    #[test]
+    fn a_server_port_that_is_not_a_port_falls_back() {
+        for port in ["70000", "-1", "eighty"] {
+            let env = Env::parse(&format!("SERVER_PORT={port}"));
+            let config = default_config(&env, std::path::Path::new(".")).unwrap();
+            assert_eq!(config.get(keys::SERVER_PORT), Some(8000), "{port}");
+        }
     }
 
     #[test]

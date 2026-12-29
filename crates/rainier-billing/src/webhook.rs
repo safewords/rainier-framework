@@ -79,6 +79,7 @@ impl WebhookVerifier {
     }
 
     /// Also accept this secret — for the window while one is being rotated.
+    #[must_use]
     pub fn with_secret(mut self, secret: impl Into<String>) -> Self {
         self.secrets.push(secret.into());
         self
@@ -86,6 +87,7 @@ impl WebhookVerifier {
 
     /// How old a signed timestamp may be. Five minutes by default, which is
     /// Stripe's own; zero turns the check off, which you should not do.
+    #[must_use]
     pub fn tolerance(mut self, tolerance: Duration) -> Self {
         self.tolerance = tolerance;
         self
@@ -149,6 +151,7 @@ impl std::fmt::Debug for WebhookVerifier {
 
 /// A `Stripe-Signature` value for `payload`, signed with `secret` at
 /// `timestamp` — so a test can deliver a webhook the real verifier accepts.
+#[must_use]
 pub fn sign_payload(secret: &str, timestamp: i64, payload: &[u8]) -> String {
     let signature: String =
         sign(secret, timestamp, payload).iter().map(|byte| format!("{byte:02x}")).collect();
@@ -180,7 +183,7 @@ fn parse_header(header: &str) -> Result<(i64, Vec<&str>)> {
                     value
                         .parse::<i64>()
                         .map_err(|_| refused("the signature timestamp is not a number"))?,
-                )
+                );
             }
             "v1" => signatures.push(value),
             _ => {}
@@ -253,11 +256,13 @@ impl WebhookEvent {
     }
 
     /// The object's `id`.
+    #[must_use]
     pub fn object_id(&self) -> Option<&str> {
         self.data.object["id"].as_str()
     }
 
     /// Whether `field` changed in this update.
+    #[must_use]
     pub fn changed(&self, field: &str) -> bool {
         self.data.previous_attributes.as_ref().is_some_and(|previous| previous.get(field).is_some())
     }
@@ -327,6 +332,7 @@ typed_events! {
 
 impl CustomerSubscriptionCreated {
     /// The subscription's state, ready to store.
+    #[must_use]
     pub fn snapshot(&self) -> SubscriptionSnapshot {
         SubscriptionSnapshot::from_object(&self.0.data.object)
     }
@@ -334,6 +340,7 @@ impl CustomerSubscriptionCreated {
 
 impl CustomerSubscriptionUpdated {
     /// The subscription's state, ready to store.
+    #[must_use]
     pub fn snapshot(&self) -> SubscriptionSnapshot {
         SubscriptionSnapshot::from_object(&self.0.data.object)
     }
@@ -341,6 +348,7 @@ impl CustomerSubscriptionUpdated {
 
 impl CustomerSubscriptionDeleted {
     /// The subscription's state, ready to store.
+    #[must_use]
     pub fn snapshot(&self) -> SubscriptionSnapshot {
         SubscriptionSnapshot::from_object(&self.0.data.object)
     }
@@ -373,12 +381,13 @@ pub struct Webhooks {
 impl Webhooks {
     /// Verify with `verifier` and dispatch onto `events`.
     pub fn new(verifier: WebhookVerifier, events: Arc<Dispatcher>) -> Self {
-        Self { verifier, events, dedupe: None, dedupe_ttl: Duration::from_secs(3 * 24 * 60 * 60) }
+        Self { verifier, events, dedupe: None, dedupe_ttl: Duration::from_hours(72) }
     }
 
     /// Remember handled event ids in `cache`, so a redelivery is not handled
     /// twice. Use a **shared** store: a per-process one deduplicates nothing
     /// across replicas.
+    #[must_use]
     pub fn deduplicate_with(mut self, cache: Arc<dyn Cache>) -> Self {
         self.dedupe = Some(cache);
         self
@@ -386,6 +395,7 @@ impl Webhooks {
 
     /// How long a handled id is remembered. Three days by default — Stripe
     /// retries an undelivered event for up to three days in live mode.
+    #[must_use]
     pub fn remember_for(mut self, ttl: Duration) -> Self {
         self.dedupe_ttl = ttl;
         self
@@ -490,7 +500,7 @@ impl std::fmt::Debug for Webhooks {
             .field("verifier", &self.verifier)
             .field("deduplicates", &self.dedupe.is_some())
             .field("ttl", &self.dedupe_ttl)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

@@ -165,6 +165,7 @@ impl<U: Authenticatable> SessionGuard<U> {
     }
 
     /// The user provider this guard looks users up through.
+    #[must_use]
     pub fn provider(&self) -> &Arc<dyn UserProvider<U>> {
         &self.provider
     }
@@ -340,6 +341,7 @@ impl<U: Authenticatable> AuthManager<U> {
     }
 
     /// Register a guard under its own name.
+    #[must_use]
     pub fn register(mut self, guard: Arc<dyn Guard<U>>) -> Self {
         self.guards.insert(guard.name().to_string(), guard);
         self
@@ -361,6 +363,7 @@ impl<U: Authenticatable> AuthManager<U> {
     }
 
     /// The default guard's name.
+    #[must_use]
     pub fn default_name(&self) -> &str {
         &self.default
     }
@@ -368,7 +371,7 @@ impl<U: Authenticatable> AuthManager<U> {
     /// Every registered guard's name.
     pub fn guard_names(&self) -> Vec<&str> {
         let mut names: Vec<&str> = self.guards.keys().map(String::as_str).collect();
-        names.sort();
+        names.sort_unstable();
         names
     }
 

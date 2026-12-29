@@ -148,6 +148,7 @@ impl PublicFiles {
     /// Separated from the serving so the rule can be asserted on without a
     /// filesystem — traversal is the part worth testing exhaustively, and it
     /// is pure.
+    #[must_use]
     pub fn resolve(&self, uri_path: &str) -> Option<PathBuf> {
         let decoded = percent_decode_str(uri_path.trim_start_matches('/')).decode_utf8().ok()?;
 
@@ -427,8 +428,7 @@ fn etag(metadata: &std::fs::Metadata) -> String {
         .modified()
         .ok()
         .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|since| since.as_millis())
-        .unwrap_or(0);
+        .map_or(0, |since| since.as_millis());
 
     format!("\"{:x}-{:x}\"", metadata.len(), modified)
 }
