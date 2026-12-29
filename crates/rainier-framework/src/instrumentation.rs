@@ -308,10 +308,17 @@ pub async fn serve_metrics(
     address: std::net::SocketAddr,
     metrics: Arc<Metrics>,
 ) -> std::io::Result<tokio::task::JoinHandle<()>> {
+    Ok(serve_metrics_on(tokio::net::TcpListener::bind(address).await?, metrics))
+}
+
+/// [`serve_metrics`] on a listener that is already bound.
+fn serve_metrics_on(
+    listener: tokio::net::TcpListener,
+    metrics: Arc<Metrics>,
+) -> tokio::task::JoinHandle<()> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-    let listener = tokio::net::TcpListener::bind(address).await?;
-    Ok(tokio::spawn(async move {
+    tokio::spawn(async move {
         loop {
             let mut stream = match listener.accept().await {
                 Ok((stream, _)) => stream,
@@ -351,7 +358,7 @@ pub async fn serve_metrics(
                 let _ = stream.shutdown().await;
             });
         }
-    }))
+    })
 }
 
 #[cfg(test)]
@@ -524,10 +531,9 @@ mod tests {
         metrics.counter("probe_total", "a probe");
         metrics.increment("probe_total", labels([("a", "b")]));
 
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        drop(listener);
-        let server = serve_metrics(address, metrics).await.unwrap();
+        let server = serve_metrics_on(listener, metrics);
 
         let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
         stream.write_all(b"GET /metrics HTTP/1.1\r\nhost: x\r\n\r\n").await.unwrap();

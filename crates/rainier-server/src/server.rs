@@ -221,13 +221,28 @@ impl Server {
     ///
     /// In-flight requests are allowed to finish, for up to
     /// [`shutdown_timeout`](ServerOptions::shutdown_timeout); new connections
-    /// are not accepted. An open WebSocket is not waited for. Tests use this
-    /// to stop a server deterministically.
-    pub async fn run_until(self, mut shutdown: watch::Receiver<bool>) -> Result<()> {
+    /// are not accepted. An open WebSocket is not waited for.
+    pub async fn run_until(self, shutdown: watch::Receiver<bool>) -> Result<()> {
         let listener = TcpListener::bind(self.options.address).await.map_err(|e| {
             Error::internal(format!("could not bind {}: {e}", self.options.address))
         })?;
 
+        self.run_on(listener, shutdown).await
+    }
+
+    /// [`run_until`](Self::run_until) on a listener that is already bound; the
+    /// address in the options is not used.
+    ///
+    /// For a test: bind port 0, read the address off the listener and hand it
+    /// over. A connection made before the server first accepts waits in the
+    /// listener's queue, so there is nothing to poll for. Choosing a free port
+    /// and letting it go for the server to bind again leaves a moment in which
+    /// something else can take it.
+    pub async fn run_on(
+        self,
+        listener: TcpListener,
+        mut shutdown: watch::Receiver<bool>,
+    ) -> Result<()> {
         let bound = listener.local_addr().unwrap_or(self.options.address);
         tracing::info!(address = %bound, "Rainier is listening");
 
@@ -573,23 +588,15 @@ mod tests {
     async fn start() -> (SocketAddr, watch::Sender<bool>) {
         let listener = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0))).await.unwrap();
         let address = listener.local_addr().unwrap();
-        drop(listener);
 
         let (tx, rx) = watch::channel(false);
-        let server = Server::new(kernel())
-            .with_options(ServerOptions::default().bind(address).max_body_bytes(64));
+        let server =
+            Server::new(kernel()).with_options(ServerOptions::default().max_body_bytes(64));
 
         tokio::spawn(async move {
-            let _ = server.run_until(rx).await;
+            let _ = server.run_on(listener, rx).await;
         });
 
-        // Wait for the listener to be up rather than racing the first request.
-        for _ in 0..100 {
-            if tokio::net::TcpStream::connect(address).await.is_ok() {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
         (address, tx)
     }
 
@@ -611,6 +618,23 @@ mod tests {
 
     fn get(path: &str) -> String {
         format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+    }
+
+    #[tokio::test]
+    async fn run_until_binds_the_address_it_was_given() {
+        // Port 0, and told to stop before it starts: it binds, then returns.
+        let (shutdown, rx) = watch::channel(false);
+        shutdown.send(true).unwrap();
+        let options = ServerOptions::default().bind(SocketAddr::from(([127, 0, 0, 1], 0)));
+        Server::new(kernel()).with_options(options).run_until(rx).await.unwrap();
+
+        // An address somebody holds is an error that names it.
+        let held = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0))).await.unwrap();
+        let address = held.local_addr().unwrap();
+        let (_shutdown, rx) = watch::channel(false);
+        let options = ServerOptions::default().bind(address);
+        let error = Server::new(kernel()).with_options(options).run_until(rx).await.unwrap_err();
+        assert!(error.message().contains(&address.to_string()), "{}", error.message());
     }
 
     #[tokio::test]
@@ -759,19 +783,12 @@ mod tests {
     async fn start_kernel(kernel: Kernel) -> (SocketAddr, watch::Sender<bool>) {
         let listener = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0))).await.unwrap();
         let address = listener.local_addr().unwrap();
-        drop(listener);
 
         let (tx, rx) = watch::channel(false);
-        let server = Server::new(kernel).with_options(ServerOptions::default().bind(address));
+        let server = Server::new(kernel);
         tokio::spawn(async move {
-            let _ = server.run_until(rx).await;
+            let _ = server.run_on(listener, rx).await;
         });
-        for _ in 0..100 {
-            if tokio::net::TcpStream::connect(address).await.is_ok() {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
         (address, tx)
     }
 
@@ -916,21 +933,13 @@ mod tests {
         // A client that declares a body and never finishes sending it.
         let listener = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0))).await.unwrap();
         let address = listener.local_addr().unwrap();
-        drop(listener);
-        let options = ServerOptions::default()
-            .bind(address)
-            .body_read_timeout(Some(std::time::Duration::from_millis(100)));
+        let options =
+            ServerOptions::default().body_read_timeout(Some(std::time::Duration::from_millis(100)));
         let (shutdown, stopped) = watch::channel(false);
         let server = Server::new(kernel()).with_options(options);
         tokio::spawn(async move {
-            let _ = server.run_until(stopped).await;
+            let _ = server.run_on(listener, stopped).await;
         });
-        for _ in 0..200 {
-            if tokio::net::TcpStream::connect(address).await.is_ok() {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-        }
 
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let mut client = tokio::net::TcpStream::connect(address).await.unwrap();
@@ -989,19 +998,12 @@ mod tests {
         async fn start(router: Router, options: ServerOptions) -> Self {
             let listener = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0))).await.unwrap();
             let address = listener.local_addr().unwrap();
-            drop(listener);
             let kernel = Kernel::new(
                 router.compile(&rainier_container::Container::new()).expect("compiles"),
             );
             let (shutdown, rx) = watch::channel(false);
-            let server = Server::new(kernel).with_options(options.bind(address));
-            let stopped = tokio::spawn(server.run_until(rx));
-            for _ in 0..100 {
-                if tokio::net::TcpStream::connect(address).await.is_ok() {
-                    break;
-                }
-                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-            }
+            let server = Server::new(kernel).with_options(options);
+            let stopped = tokio::spawn(server.run_on(listener, rx));
             Self { address, shutdown, stopped }
         }
 

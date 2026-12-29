@@ -10,7 +10,8 @@ use std::sync::Arc;
 use rainier_container::{facade_application, set_facade_application, Application};
 use rainier_http::Response;
 use rainier_routing::Router;
-use rainier_server::{Kernel, Server, ServerOptions};
+use rainier_server::{Kernel, Server};
+use tokio::net::TcpListener;
 
 /// A marker resolved from whichever container the handler ends up in.
 struct Name(&'static str);
@@ -36,11 +37,11 @@ fn kernel() -> Kernel {
     Kernel::new(router.compile(&Application::new(".")).expect("compiles"))
 }
 
-async fn free_port() -> SocketAddr {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a port");
+/// A listener on a free port, and its address.
+async fn listen() -> (TcpListener, SocketAddr) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
     let address = listener.local_addr().expect("an address");
-    drop(listener);
-    address
+    (listener, address)
 }
 
 /// One `GET`, spelled by hand so this test needs no HTTP client.
@@ -67,22 +68,12 @@ async fn a_handler_resolves_through_the_servers_application_and_not_the_global()
     // otherwise find.
     set_facade_application(application("the global one"));
 
-    let address = free_port().await;
+    let (listener, address) = listen().await;
     let (tx, rx) = tokio::sync::watch::channel(false);
 
-    let server = Server::new(kernel())
-        .with_options(ServerOptions::default().bind(address))
-        .for_application(application("the server's own"));
+    let server = Server::new(kernel()).for_application(application("the server's own"));
 
-    let serving = tokio::spawn(async move { server.run_until(rx).await });
-
-    // Wait for the listener rather than racing it.
-    for _ in 0..100 {
-        if tokio::net::TcpStream::connect(address).await.is_ok() {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    }
+    let serving = tokio::spawn(async move { server.run_on(listener, rx).await });
 
     // Several, so at least one connection is served by a worker other than the
     // one that accepted it.
@@ -104,18 +95,11 @@ async fn without_one_it_falls_back_to_the_global() {
     // is right for a single-application process and wrong for any other.
     set_facade_application(application("the global one"));
 
-    let address = free_port().await;
+    let (listener, address) = listen().await;
     let (tx, rx) = tokio::sync::watch::channel(false);
 
-    let server = Server::new(kernel()).with_options(ServerOptions::default().bind(address));
-    let serving = tokio::spawn(async move { server.run_until(rx).await });
-
-    for _ in 0..100 {
-        if tokio::net::TcpStream::connect(address).await.is_ok() {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    }
+    let server = Server::new(kernel());
+    let serving = tokio::spawn(async move { server.run_on(listener, rx).await });
 
     let response = get(address, "/whose").await;
     assert!(response.contains("the global one"), "{response}");

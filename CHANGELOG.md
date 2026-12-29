@@ -50,6 +50,7 @@ the release as a whole and names the crate it landed in.
 
 ### Added
 
+- **`Server::run_on(listener, shutdown)`** (`rainier-server`): `run_until` on a listener that is already bound, so a test can serve on a free port without letting it go first. The framework's own server tests did that, and failed now and then with a refused connection.
 - **`@include` takes arguments** (`rainier-view`): `@include('partials.card', post = posts.0, rows = 2)` renders the partial with those values added to its parent's data, so one partial can be used several times on a page without looping over a one-element list. A value is a path or a literal. **Breaking** for code that matches on parsed templates: `Node::Include` is now `Node::Include { name, arguments }`.
 
 - **`Http::installed()`** (`rainier-http-client`): the transport `Http::` uses, for a client that takes one at boot, such as `Sso::from_config`. It is looked up on each send, so `Http::fake()` in a test reaches a client built before it.
