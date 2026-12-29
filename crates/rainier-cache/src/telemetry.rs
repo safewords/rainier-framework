@@ -163,7 +163,7 @@ impl Cache for TracedCache {
         })
     }
 
-    fn health<'a>(&'a self) -> BoxFuture<'a, Result<()>> {
+    fn health(&self) -> BoxFuture<'_, Result<()>> {
         // Not observed: a readiness probe every few seconds is not an
         // operation anybody wants a span or an event for.
         self.inner.health()
@@ -246,9 +246,10 @@ impl Cache for TracedCache {
     }
 
     fn on_failure(&self) -> OnCacheFailure {
-        match self.halts.load(Ordering::Relaxed) {
-            true => OnCacheFailure::Halt,
-            false => OnCacheFailure::Bypass,
+        if self.halts.load(Ordering::Relaxed) {
+            OnCacheFailure::Halt
+        } else {
+            OnCacheFailure::Bypass
         }
     }
 
@@ -274,7 +275,7 @@ impl std::fmt::Debug for TracedCache {
         f.debug_struct("TracedCache")
             .field("name", &self.label)
             .field("store", &self.inner.name())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -301,7 +302,7 @@ mod tests {
         assert_eq!(gets[1].field("cache.hit"), Some("false"));
         assert_eq!(gets[0].field("cache.store"), Some("memory"));
         assert_eq!(recorder.span("cache.put").field("otel.name"), Some("cache put"));
-        recorder.span("cache.forget");
+        let _ = recorder.span("cache.forget");
 
         let everything = recorder.everything();
         assert!(!everything.contains("ada@example.com"), "never the key");

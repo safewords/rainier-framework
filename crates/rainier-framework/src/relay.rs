@@ -110,6 +110,7 @@ impl SocketFanOut {
     /// ```ignore
     /// fan_out.shaping(|event, data| json!({ "type": event, "data": data }).to_string())
     /// ```
+    #[must_use]
     pub fn shaping<F>(mut self, shape: F) -> Self
     where
         F: Fn(&str, &Value) -> String + Send + Sync + 'static,
@@ -145,6 +146,7 @@ impl SocketFanOut {
     /// `None` drops the broadcast, which is how a relay ignores channels this
     /// process does not serve — a topic shared with another application, or a
     /// channel that only a Pusher client listens to.
+    #[must_use]
     pub fn naming_rooms<F>(mut self, room_for: F) -> Self
     where
         F: Fn(&str) -> Option<String> + Send + Sync + 'static,
@@ -175,6 +177,7 @@ impl SocketFanOut {
     }
 
     /// The registry being fanned out to.
+    #[must_use]
     pub fn rooms(&self) -> &Arc<Rooms> {
         &self.rooms
     }
@@ -225,6 +228,7 @@ pub async fn run(relay: &KafkaRelay, fan_out: &SocketFanOut) -> Result<()> {
 /// Each time it falls over it is reported as a
 /// [`BroadcastFailed`] (operation `relay`, `meta.extra["topic"]`) through the
 /// process-wide reporter, then reconnects.
+#[allow(clippy::must_use_candidate, reason = "the task runs whether or not its handle is kept")]
 pub fn spawn(relay: KafkaRelay, fan_out: SocketFanOut) -> tokio::task::JoinHandle<()> {
     rainier_container::spawn_with_facades(async move {
         loop {
@@ -299,6 +303,7 @@ where
 
 /// [`spawn_redis`] into a `Rooms` registry through a [`SocketFanOut`].
 #[cfg(feature = "redis")]
+#[allow(clippy::must_use_candidate, reason = "the task runs whether or not its handle is kept")]
 pub fn spawn_redis_into(
     relay: rainier_broadcast::redis::RedisRelay,
     fan_out: SocketFanOut,
@@ -323,7 +328,7 @@ mod published_tests {
     fn text(rx: &mut mpsc::UnboundedReceiver<rainier_websocket::Outbound>) -> String {
         match rx.try_recv().unwrap() {
             rainier_websocket::Outbound::Send(m) => m.as_text().unwrap().to_string(),
-            other => panic!("{other:?}"),
+            other @ rainier_websocket::Outbound::Close(_) => panic!("{other:?}"),
         }
     }
 
@@ -529,7 +534,7 @@ mod tests {
                 assert_eq!(body["event"], "OrderShipped");
                 assert_eq!(body["data"]["id"], 7);
             }
-            other => panic!("{other:?}"),
+            other @ rainier_websocket::Outbound::Close(_) => panic!("{other:?}"),
         }
     }
 }

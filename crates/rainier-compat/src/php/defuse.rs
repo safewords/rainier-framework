@@ -63,6 +63,7 @@ enum Secret<'a> {
 }
 
 /// Encrypt with a password, as `Crypto::encryptWithPassword` — hex-encoded.
+#[must_use]
 pub fn encrypt_with_password(plaintext: &[u8], password: &[u8]) -> String {
     hex(&encrypt_raw(plaintext, Secret::Password(password)))
 }
@@ -73,6 +74,7 @@ pub fn decrypt_with_password(ciphertext: &str, password: &[u8]) -> Result<Vec<u8
 }
 
 /// Encrypt with a 32-byte key, as `Crypto::encrypt` — hex-encoded.
+#[must_use]
 pub fn encrypt_with_key(plaintext: &[u8], key: &[u8; 32]) -> String {
     hex(&encrypt_raw(plaintext, Secret::Key(key)))
 }
@@ -83,6 +85,7 @@ pub fn decrypt_with_key(ciphertext: &str, key: &[u8; 32]) -> Result<Vec<u8>> {
 }
 
 /// [`encrypt_with_password`] without the hex — `$raw_binary = true`.
+#[must_use]
 pub fn encrypt_with_password_raw(plaintext: &[u8], password: &[u8]) -> Vec<u8> {
     encrypt_raw(plaintext, Secret::Password(password))
 }
@@ -93,6 +96,7 @@ pub fn decrypt_with_password_raw(ciphertext: &[u8], password: &[u8]) -> Result<V
 }
 
 /// [`encrypt_with_key`] without the hex.
+#[must_use]
 pub fn encrypt_with_key_raw(plaintext: &[u8], key: &[u8; 32]) -> Vec<u8> {
     encrypt_raw(plaintext, Secret::Key(key))
 }

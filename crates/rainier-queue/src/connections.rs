@@ -301,6 +301,7 @@ mod secs {
     use super::Duration;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+    #[allow(clippy::ref_option, reason = "the signature serde's `with` calls")]
     pub fn serialize<S: Serializer>(
         value: &Option<Duration>,
         serializer: S,
@@ -322,6 +323,7 @@ impl QueueDeclaration {
     }
 
     /// Put it on a named connection.
+    #[must_use]
     pub fn on(mut self, connection: impl Into<String>) -> Self {
         self.connection = Some(connection.into());
         self
@@ -331,6 +333,7 @@ impl QueueDeclaration {
     ///
     /// Clamped to at least one: a queue admitting zero jobs is drained by
     /// nobody while the worker reports itself healthy.
+    #[must_use]
     pub fn concurrency(mut self, concurrency: usize) -> Self {
         self.concurrency = Some(concurrency.max(1));
         self
@@ -341,6 +344,7 @@ impl QueueDeclaration {
     /// A job declaring its own still wins; see [`timeout`](Self::timeout) for
     /// the full order and for why this must stay under the connection's
     /// reservation.
+    #[must_use]
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = Some(timeout);
         self
@@ -366,6 +370,7 @@ pub struct Connections {
     /// make an error that lists the declared connections read differently each
     /// run.
     #[serde(default)]
+    #[allow(clippy::struct_field_names, reason = "the name of the config section")]
     connections: BTreeMap<String, ConnectionConfig>,
 
     /// The queues this application declares, each naming its connection.
@@ -404,6 +409,7 @@ impl Connections {
     }
 
     /// Declare a connection under `name`.
+    #[must_use]
     pub fn with(
         mut self,
         name: impl Into<String>,
@@ -414,11 +420,13 @@ impl Connections {
     }
 
     /// The name of the connection that will be the default.
+    #[must_use]
     pub fn default_name(&self) -> &str {
         &self.default
     }
 
     /// The declaration filed under `name`.
+    #[must_use]
     pub fn get(&self, name: &str) -> Option<&ConnectionConfig> {
         self.connections.get(name)
     }
@@ -427,17 +435,20 @@ impl Connections {
     ///
     /// Order is priority order: a worker reserves from the first of these that
     /// has anything waiting.
+    #[must_use]
     pub fn with_queue(mut self, queue: QueueDeclaration) -> Self {
         self.queues.push(queue);
         self
     }
 
     /// Every declared queue, in the priority order they were declared in.
+    #[must_use]
     pub fn queues(&self) -> &[QueueDeclaration] {
         &self.queues
     }
 
     /// The declaration for `queue`, if it has one.
+    #[must_use]
     pub fn queue(&self, queue: &str) -> Option<&QueueDeclaration> {
         self.queues.iter().find(|declared| declared.name == queue)
     }
@@ -447,6 +458,7 @@ impl Connections {
     /// The question a worker actually asks, answered in one place so that
     /// "undeclared" and "declared without a connection" cannot come to mean
     /// different things.
+    #[must_use]
     pub fn connection_for(&self, queue: &str) -> &str {
         self.queue(queue)
             .and_then(|declared| declared.connection.as_deref())
@@ -459,6 +471,7 @@ impl Connections {
     }
 
     /// Whether anything is declared at all.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.connections.is_empty()
     }
@@ -630,24 +643,23 @@ impl Connections {
             // A job's own `Job::TIMEOUT` is NOT visible here: it lives on the
             // registry, which this does not have. Declaring a long timeout on the
             // queue rather than on each job is what brings it inside this check.
-            let longest = match worker.timeout_override {
-                Some(explicit) => explicit,
-                None => {
-                    let declared = worker
-                        .queues
-                        .iter()
-                        .filter_map(|queue| worker.queue_timeouts.get(queue))
-                        .copied()
-                        .max();
+            let longest = if let Some(explicit) = worker.timeout_override {
+                explicit
+            } else {
+                let declared = worker
+                    .queues
+                    .iter()
+                    .filter_map(|queue| worker.queue_timeouts.get(queue))
+                    .copied()
+                    .max();
 
-                    // A queue that declared nothing falls back to the worker's
-                    // default, so that is in the running too; `None` there means
-                    // unbounded, which no finite claim survives.
-                    match (declared, worker.timeout) {
-                        (_, None) => None,
-                        (Some(declared), Some(default)) => Some(declared.max(default)),
-                        (None, Some(default)) => Some(default),
-                    }
+                // A queue that declared nothing falls back to the worker's
+                // default, so that is in the running too; `None` there means
+                // unbounded, which no finite claim survives.
+                match (declared, worker.timeout) {
+                    (_, None) => None,
+                    (Some(declared), Some(default)) => Some(declared.max(default)),
+                    (None, Some(default)) => Some(default),
                 }
             };
 
@@ -700,7 +712,7 @@ impl std::fmt::Debug for Connections {
         f.debug_struct("Connections")
             .field("default", &self.default)
             .field("connections", &self.connections)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -730,6 +742,7 @@ impl QueueResources {
     }
 
     /// The database a `database` connection stores its jobs in.
+    #[must_use]
     pub fn with_database(mut self, database: Database) -> Self {
         self.database = Some(database);
         self
@@ -742,27 +755,32 @@ impl QueueResources {
     /// It must be shared between processes to be worth anything — an in-process
     /// cache excludes nobody, and the Kafka driver refuses one outright rather
     /// than let every worker own every partition.
+    #[must_use]
     pub fn with_lock_store(mut self, cache: Arc<dyn Cache>) -> Self {
         self.lock_store = Some(cache);
         self
     }
 
     /// The job registry.
+    #[must_use]
     pub fn registry(&self) -> &Arc<JobRegistry> {
         &self.registry
     }
 
     /// The container a `sync` connection resolves job dependencies from.
+    #[must_use]
     pub fn container(&self) -> &Arc<Container> {
         &self.container
     }
 
     /// The database, if one was given.
+    #[must_use]
     pub fn database(&self) -> Option<&Database> {
         self.database.as_ref()
     }
 
     /// The lock store, if one was given.
+    #[must_use]
     pub fn lock_store(&self) -> Option<&Arc<dyn Cache>> {
         self.lock_store.as_ref()
     }
@@ -777,7 +795,7 @@ impl std::fmt::Debug for QueueResources {
             .field("jobs", &self.registry.names())
             .field("database", &self.database.is_some())
             .field("lock_store", &self.lock_store.is_some())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -961,17 +979,20 @@ pub enum ConnectionConfig {
 
 impl ConnectionConfig {
     /// Jobs run inline. The shorthand.
+    #[must_use]
     pub fn sync() -> Self {
         Self::Sync
     }
 
     /// Jobs in this process's memory. The shorthand.
+    #[must_use]
     pub fn memory() -> Self {
         Self::Memory
     }
 
     /// Jobs in the application's own database, with the driver's default
     /// reservation.
+    #[must_use]
     pub fn database() -> Self {
         Self::Database(DatabaseConnection::new())
     }
@@ -989,6 +1010,7 @@ impl ConnectionConfig {
     /// consumed. A command-line flag would have to be repeated in a
     /// Dockerfile, a chart and a systemd unit, and those copies drift — which
     /// is the failure `--queue` already produces.
+    #[must_use]
     pub fn concurrency(&self) -> Option<usize> {
         match self {
             Self::Sync | Self::Memory => None,
@@ -1017,6 +1039,7 @@ impl ConnectionConfig {
     /// The default comes from the driver's own constant rather than a copy of
     /// it, so the two cannot drift apart into a check that compares against a
     /// number the driver stopped using.
+    #[must_use]
     pub fn reservation_period(&self) -> Option<Duration> {
         match self {
             Self::Sync | Self::Memory => None,
@@ -1053,6 +1076,7 @@ impl ConnectionConfig {
     }
 
     /// Which driver this declares.
+    #[must_use]
     pub fn driver(&self) -> QueueDriver {
         match self {
             Self::Sync => QueueDriver::Sync,
@@ -1192,11 +1216,13 @@ impl DatabaseConnection {
     ///
     /// Clamped to at least one: a worker admitting zero jobs reports itself
     /// healthy and drains nothing.
+    #[must_use]
     pub fn concurrency(mut self, concurrency: usize) -> Self {
         self.concurrency = Some(concurrency.max(1));
         self
     }
     /// The driver's own defaults.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -1212,17 +1238,20 @@ impl DatabaseConnection {
     /// [`Connections::check_reservations`] compares this against a worker's
     /// timeout so the mistake is a boot failure rather than a support ticket.
     /// Defaults to [`DatabaseQueue::DEFAULT_RESERVATION`] when not set.
+    #[must_use]
     pub fn reservation(mut self, reservation: Duration) -> Self {
         self.reservation = Some(reservation);
         self
     }
 
     /// The reservation period, if one was declared.
+    #[must_use]
     pub fn reservation_period(&self) -> Option<Duration> {
         self.reservation
     }
 
     /// Build the connection, as its concrete driver.
+    #[must_use]
     pub fn build(&self, database: Database) -> DatabaseQueue {
         let queue = DatabaseQueue::new(database);
         match self.reservation {
@@ -1275,6 +1304,7 @@ impl RedisConnection {
     ///
     /// Clamped to at least one: a worker admitting zero jobs reports itself
     /// healthy and drains nothing.
+    #[must_use]
     pub fn concurrency(mut self, concurrency: usize) -> Self {
         self.concurrency = Some(concurrency.max(1));
         self
@@ -1331,6 +1361,7 @@ impl RedisConnection {
     /// What keeps two applications on one Redis from draining each other's
     /// jobs, and what makes two connections on the same server genuinely
     /// separate queues rather than one queue with two names.
+    #[must_use]
     pub fn prefix(mut self, prefix: impl Into<String>) -> Self {
         self.prefix = Some(prefix.into());
         self
@@ -1346,6 +1377,7 @@ impl RedisConnection {
     /// [`Connections::check_reservations`] compares this against a worker's
     /// timeout so the mistake is a boot failure rather than a support ticket.
     /// Defaults to `RedisQueue::DEFAULT_RESERVATION` when not set.
+    #[must_use]
     pub fn reservation(mut self, reservation: Duration) -> Self {
         self.reservation = Some(reservation);
         self
@@ -1364,6 +1396,7 @@ impl RedisConnection {
     /// apply, and there is no `max_connections` because there is nothing to
     /// exhaust. See
     /// [`RedisSettings`](rainier_drivers::RedisSettings) for the whole account.
+    #[must_use]
     pub fn connect_timeout(mut self, timeout: Duration) -> Self {
         self.connect_timeout = Some(timeout);
         self
@@ -1377,6 +1410,7 @@ impl RedisConnection {
     /// the cache and the broadcaster, it holds *every* request open at once —
     /// which presents as the whole application being slow rather than as
     /// anything naming Redis.
+    #[must_use]
     pub fn response_timeout(mut self, timeout: Duration) -> Self {
         self.response_timeout = Some(timeout);
         self
@@ -1395,6 +1429,7 @@ impl RedisConnection {
     /// finds out — and [`reconnect_attempts`](Self::reconnect_attempts) and
     /// [`reconnect_max_backoff`](Self::reconnect_max_backoff) shape what
     /// happens after it.
+    #[must_use]
     pub fn reconnect(mut self) -> Self {
         self.reconnect = true;
         self
@@ -1405,6 +1440,7 @@ impl RedisConnection {
     /// Turns reconnection on, since asking for attempts is asking for it.
     /// Left out, the driver's own default applies rather than a number kept
     /// here — a second copy is a second thing to drift.
+    #[must_use]
     pub fn reconnect_attempts(mut self, attempts: u32) -> Self {
         self.reconnect = true;
         self.reconnect_attempts = Some(attempts);
@@ -1417,6 +1453,7 @@ impl RedisConnection {
     /// a server that stays down for a while the later attempts are minutes
     /// apart, and when it comes back the worker does not — it is asleep until
     /// whatever wait it last started.
+    #[must_use]
     pub fn reconnect_max_backoff(mut self, ceiling: Duration) -> Self {
         self.reconnect = true;
         self.reconnect_max_backoff = Some(ceiling);
@@ -1424,36 +1461,43 @@ impl RedisConnection {
     }
 
     /// The key prefix, if one was declared.
+    #[must_use]
     pub fn prefix_name(&self) -> Option<&str> {
         self.prefix.as_deref()
     }
 
     /// The reservation period, if one was declared.
+    #[must_use]
     pub fn reservation_period(&self) -> Option<Duration> {
         self.reservation
     }
 
     /// The connect timeout, if one was declared.
+    #[must_use]
     pub fn connect_timeout_period(&self) -> Option<Duration> {
         self.connect_timeout
     }
 
     /// The response timeout, if one was declared.
+    #[must_use]
     pub fn response_timeout_period(&self) -> Option<Duration> {
         self.response_timeout
     }
 
     /// Whether this connection re-opens itself after losing its socket.
+    #[must_use]
     pub fn reconnects(&self) -> bool {
         self.reconnect
     }
 
     /// The retry limit, if one was declared.
+    #[must_use]
     pub fn reconnect_attempt_limit(&self) -> Option<u32> {
         self.reconnect_attempts
     }
 
     /// The ceiling on the wait between attempts, if one was declared.
+    #[must_use]
     pub fn reconnect_backoff_ceiling(&self) -> Option<Duration> {
         self.reconnect_max_backoff
     }
@@ -1522,6 +1566,7 @@ impl RedisConnection {
     /// Every seed carries its own userinfo, so redacting only the first would
     /// print the rest of the cluster's passwords — the one case where showing
     /// the whole list matters more than showing one name.
+    #[must_use]
     pub fn url_without_credentials(&self) -> String {
         match &self.cluster_seeds {
             Some(seeds) => {
@@ -1532,6 +1577,7 @@ impl RedisConnection {
     }
 
     /// Whether this connection routes across a sharded cluster.
+    #[must_use]
     pub fn is_cluster(&self) -> bool {
         self.cluster_seeds.is_some()
     }
@@ -1608,7 +1654,7 @@ impl std::fmt::Debug for RedisConnection {
             .field("reconnect", &self.reconnect)
             .field("reconnect_attempts", &self.reconnect_attempts)
             .field("reconnect_max_backoff", &self.reconnect_max_backoff)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -1619,7 +1665,7 @@ impl std::fmt::Debug for RedisConnection {
 /// than anyone will wait" into a handful of milliseconds — which is the wrong
 /// direction for a timeout to be wrong in.
 fn millis(duration: Duration) -> u64 {
-    duration.as_millis().min(u64::MAX as u128) as u64
+    duration.as_millis().min(u128::from(u64::MAX)) as u64
 }
 
 /// Jobs on an Amazon SQS queue.
@@ -1644,6 +1690,7 @@ impl SqsConnection {
     ///
     /// Clamped to at least one: a worker admitting zero jobs reports itself
     /// healthy and drains nothing.
+    #[must_use]
     pub fn concurrency(mut self, concurrency: usize) -> Self {
         self.concurrency = Some(concurrency.max(1));
         self
@@ -1663,12 +1710,14 @@ impl SqsConnection {
     }
 
     /// The region to sign for.
+    #[must_use]
     pub fn region(mut self, region: impl Into<String>) -> Self {
         self.region = Some(region.into());
         self
     }
 
     /// Talk to something other than AWS — ElasticMQ, LocalStack, a test double.
+    #[must_use]
     pub fn endpoint(mut self, endpoint: impl Into<String>) -> Self {
         self.endpoint = Some(endpoint.into());
         self
@@ -1684,6 +1733,7 @@ impl SqsConnection {
     /// [`Connections::check_reservations`] compares this against a worker's
     /// timeout so the mistake is a boot failure rather than a support ticket.
     /// Defaults to `SqsQueue::DEFAULT_VISIBILITY` when not set.
+    #[must_use]
     pub fn visibility_timeout(mut self, visibility: Duration) -> Self {
         self.visibility_timeout = Some(visibility);
         self
@@ -1693,6 +1743,7 @@ impl SqsConnection {
     ///
     /// Long polling, and worth turning on: at zero a worker on an empty queue
     /// makes a billed request every time round its loop.
+    #[must_use]
     pub fn wait_time(mut self, wait_time: Duration) -> Self {
         self.wait_time = Some(wait_time);
         self
@@ -1701,6 +1752,7 @@ impl SqsConnection {
     /// Authenticate with an explicit key pair rather than the ambient chain.
     ///
     /// A [`region`](Self::region) becomes required — see [`SqsCredentials`].
+    #[must_use]
     pub fn credentials(
         mut self,
         access_key_id: impl Into<String>,
@@ -1714,31 +1766,37 @@ impl SqsConnection {
     }
 
     /// The queue's URL.
+    #[must_use]
     pub fn queue_url(&self) -> &str {
         &self.queue_url
     }
 
     /// The region, if one was declared.
+    #[must_use]
     pub fn region_name(&self) -> Option<&str> {
         self.region.as_deref()
     }
 
     /// The endpoint override, if one was declared.
+    #[must_use]
     pub fn endpoint_url(&self) -> Option<&str> {
         self.endpoint.as_deref()
     }
 
     /// The visibility timeout, if one was declared.
+    #[must_use]
     pub fn visibility_period(&self) -> Option<Duration> {
         self.visibility_timeout
     }
 
     /// The long-poll wait, if one was declared.
+    #[must_use]
     pub fn wait_period(&self) -> Option<Duration> {
         self.wait_time
     }
 
     /// How this connection authenticates.
+    #[must_use]
     pub fn credential_source(&self) -> &SqsCredentials {
         &self.credentials
     }
@@ -1830,7 +1888,7 @@ impl std::fmt::Debug for SqsConnection {
             // `SqsCredentials`, whose own `Debug` names the source and nothing
             // else.
             .field("credentials", &self.credentials)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -1895,6 +1953,7 @@ impl KafkaConnection {
     ///
     /// Clamped to at least one: a worker admitting zero jobs reports itself
     /// healthy and drains nothing.
+    #[must_use]
     pub fn concurrency(mut self, concurrency: usize) -> Self {
         self.concurrency = Some(concurrency.max(1));
         self
@@ -1919,12 +1978,14 @@ impl KafkaConnection {
     /// A consumer group by another name: two deployments reading the same topic
     /// under different groups each get every job, and under the same group they
     /// share it out.
+    #[must_use]
     pub fn group(mut self, group: impl Into<String>) -> Self {
         self.group = Some(group.into());
         self
     }
 
     /// Prefix the topic a queue name maps to.
+    #[must_use]
     pub fn topic_prefix(mut self, prefix: impl Into<String>) -> Self {
         self.topic_prefix = Some(prefix.into());
         self
@@ -1942,27 +2003,32 @@ impl KafkaConnection {
     /// connection that declares nothing and a worker that declares nothing are
     /// already the misconfiguration.
     /// [`Connections::check_reservations`] says so at boot.
+    #[must_use]
     pub fn lease(mut self, lease: Duration) -> Self {
         self.lease = Some(lease);
         self
     }
 
     /// The bootstrap brokers.
+    #[must_use]
     pub fn brokers(&self) -> &[String] {
         &self.brokers
     }
 
     /// The consumer group, if one was declared.
+    #[must_use]
     pub fn group_name(&self) -> Option<&str> {
         self.group.as_deref()
     }
 
     /// The topic prefix, if one was declared.
+    #[must_use]
     pub fn topic_prefix_name(&self) -> Option<&str> {
         self.topic_prefix.as_deref()
     }
 
     /// The partition lease, if one was declared.
+    #[must_use]
     pub fn lease_period(&self) -> Option<Duration> {
         self.lease
     }
@@ -2029,7 +2095,7 @@ struct RawConnection {
 
     /// Declared by nobody, and present only to be refused with a reason — see
     /// [`ConnectionConfig`]. Without it, a section ported from PHP fails
-    /// with `unknown field \`queue\``, which explains nothing about why the
+    /// with ``unknown field `queue` ``, which explains nothing about why the
     /// framework does not have one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     queue: Option<String>,
@@ -3342,7 +3408,7 @@ mod tests {
 
         let worker = WorkerOptions::default()
             .queues(["latency", "intense"])
-            .queue_timeout("intense", Duration::from_secs(900));
+            .queue_timeout("intense", Duration::from_mins(15));
 
         let err = connections.check_reservations(&worker).err().expect("900s outlives a 90s claim");
 
@@ -3370,7 +3436,7 @@ mod tests {
 
         let worker = WorkerOptions::default()
             .queues(["latency"])
-            .queue_timeout("intense", Duration::from_secs(900));
+            .queue_timeout("intense", Duration::from_mins(15));
 
         connections.check_reservations(&worker).expect("it does not drain `intense`");
     }
@@ -3385,7 +3451,7 @@ mod tests {
         let worker = WorkerOptions::default()
             .queues(["intense"])
             .queue_timeout("intense", Duration::from_secs(30))
-            .override_timeout(Some(Duration::from_secs(900)));
+            .override_timeout(Some(Duration::from_mins(15)));
 
         let err = connections.check_reservations(&worker).err().expect("the override outlives it");
         assert!(err.message().contains("900s"), "{}", err.message());
@@ -3397,13 +3463,13 @@ mod tests {
         // to be built; a field lost in that round trip is a setting that reads
         // as honoured and does nothing. Seconds rather than serde's default
         // `{secs, nanos}`, so a person can edit the file.
-        let declared = QueueDeclaration::new("intense").timeout(Duration::from_secs(900));
+        let declared = QueueDeclaration::new("intense").timeout(Duration::from_mins(15));
 
         let json = serde_json::to_value(&declared).expect("serialises");
         assert_eq!(json.get("timeout").and_then(serde_json::Value::as_u64), Some(900));
 
         let back: QueueDeclaration = serde_json::from_value(json).expect("deserialises");
-        assert_eq!(back.timeout, Some(Duration::from_secs(900)));
+        assert_eq!(back.timeout, Some(Duration::from_mins(15)));
         assert_eq!(back, declared);
     }
 

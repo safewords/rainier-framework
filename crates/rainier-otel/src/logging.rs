@@ -64,6 +64,7 @@ impl LogFormat {
     /// // Anything explicit is left alone.
     /// assert_eq!(LogFormat::Compact.resolve("production"), LogFormat::Compact);
     /// ```
+    #[must_use]
     pub fn resolve(self, environment: &str) -> Self {
         match self {
             Self::Auto if matches!(environment, "production" | "prod" | "staging") => Self::Json,
@@ -73,6 +74,7 @@ impl LogFormat {
     }
 
     /// Whether lines in this format are meant to be parsed rather than read.
+    #[must_use]
     pub fn is_structured(self) -> bool {
         matches!(self, Self::Json)
     }

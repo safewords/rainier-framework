@@ -145,11 +145,13 @@ impl EntryType {
 
     /// Whether this type exists only as aggregate rows. See
     /// [`ROLLUPS`](Self::ROLLUPS).
+    #[must_use]
     pub fn is_rollup(self) -> bool {
         Self::ROLLUPS.contains(&self)
     }
 
-    /// The snake_case name used in storage, config and the API.
+    /// The `snake_case` name used in storage, config and the API.
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             EntryType::Request => "request",
@@ -184,7 +186,8 @@ impl EntryType {
         }
     }
 
-    /// Parse the snake_case name.
+    /// Parse the `snake_case` name.
+    #[must_use]
     pub fn parse(name: &str) -> Option<Self> {
         Self::ALL.iter().copied().find(|t| t.as_str() == name)
     }
@@ -231,6 +234,7 @@ pub struct Entry {
 impl Entry {
     /// The key this entry is aggregated and grouped under: its
     /// [`family_hash`](Self::family_hash), or its summary when it has none.
+    #[must_use]
     pub fn family_key(&self) -> &str {
         self.family_hash.as_deref().unwrap_or(&self.summary)
     }
@@ -251,6 +255,7 @@ impl Entry {
 /// assert_eq!(id, family_id(EntryType::Query, "SELECT 1"));
 /// assert_ne!(id, family_id(EntryType::Slow, "SELECT 1"));
 /// ```
+#[must_use]
 pub fn family_id(entry_type: EntryType, key: &str) -> String {
     crate::cases::case_id(&format!("{}\n{key}", entry_type.as_str()))
 }
@@ -324,6 +329,7 @@ pub struct Batch {
 
 impl Batch {
     /// How many entries of each type the batch holds — for list views.
+    #[must_use]
     pub fn counts(&self) -> BTreeMap<EntryType, usize> {
         let mut counts = BTreeMap::new();
         for entry in &self.entries {
@@ -333,6 +339,7 @@ impl Batch {
     }
 
     /// The batch without its entries, for list views.
+    #[must_use]
     pub fn summarize(&self) -> BatchSummary {
         BatchSummary {
             id: self.id.clone(),

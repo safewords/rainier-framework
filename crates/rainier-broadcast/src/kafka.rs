@@ -90,6 +90,7 @@ impl KafkaBroadcaster {
     }
 
     /// Publish to `topic` instead.
+    #[must_use]
     pub fn on_topic(mut self, topic: impl Into<String>) -> Self {
         self.topic = topic.into();
         self
@@ -100,6 +101,7 @@ impl KafkaBroadcaster {
     /// The same knob the Redis broadcaster has, and it matters more here: two
     /// applications sharing a topic is normal, and without a prefix each one's
     /// relay would fan out the other's broadcasts to its own browsers.
+    #[must_use]
     pub fn with_prefix(mut self, prefix: impl Into<String>) -> Self {
         self.prefix = prefix.into();
         self
@@ -110,12 +112,14 @@ impl KafkaBroadcaster {
     /// Only needed when what relays these to browsers is a Pusher-compatible
     /// server. A [`KafkaRelay`] inside your own process is not, because it has
     /// already authorised the subscription itself.
+    #[must_use]
     pub fn with_pusher_auth(mut self, auth: PusherAuth) -> Self {
         self.auth = Some(Arc::new(auth));
         self
     }
 
     /// The topic being published to.
+    #[must_use]
     pub fn topic(&self) -> &str {
         &self.topic
     }
@@ -218,11 +222,13 @@ impl RelayedBroadcast {
     /// False only for the socket the broadcast asked to skip — the exclusion
     /// applied at the point of delivery because that is the only
     /// place that knows which socket it is talking to.
+    #[must_use]
     pub fn should_reach(&self, socket: &str) -> bool {
         self.except.as_deref() != Some(socket)
     }
 
     /// The body to send to a browser: `{"event": …, "data": …}`.
+    #[must_use]
     pub fn wire_payload(&self) -> Value {
         serde_json::json!({ "event": self.event, "data": self.payload })
     }
@@ -316,18 +322,21 @@ impl KafkaRelay {
     /// For a test, and for the rare consumer that genuinely wants the history.
     /// A relay pushing to browsers does not: it would deliver a backlog to
     /// people who were not there.
+    #[must_use]
     pub fn from_earliest(mut self) -> Self {
         self.start = KafkaOffset::Earliest;
         self
     }
 
     /// How long a fetch waits for something to arrive.
+    #[must_use]
     pub fn with_max_wait(mut self, max_wait: std::time::Duration) -> Self {
         self.max_wait = max_wait;
         self
     }
 
     /// The topic being relayed.
+    #[must_use]
     pub fn topic(&self) -> &str {
         &self.topic
     }
@@ -451,16 +460,19 @@ pub struct RelayCursor {
 
 impl RelayCursor {
     /// The partitions being followed, and the next offset for each.
+    #[must_use]
     pub fn positions(&self) -> &[(i32, i64)] {
         &self.at
     }
 
     /// How many partitions are being followed.
+    #[must_use]
     pub fn len(&self) -> usize {
         self.at.len()
     }
 
     /// Whether it is following none.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.at.is_empty()
     }

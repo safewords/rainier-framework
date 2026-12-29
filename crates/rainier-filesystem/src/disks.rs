@@ -149,17 +149,20 @@ impl Disks {
     }
 
     /// Declare a disk under `name`.
+    #[must_use]
     pub fn with(mut self, name: impl Into<String>, disk: impl Into<DiskConfig>) -> Self {
         self.disks.insert(name.into(), disk.into());
         self
     }
 
     /// The name of the disk that will be the default.
+    #[must_use]
     pub fn default_name(&self) -> &str {
         &self.default
     }
 
     /// The declaration filed under `name`.
+    #[must_use]
     pub fn get(&self, name: &str) -> Option<&DiskConfig> {
         self.disks.get(name)
     }
@@ -170,6 +173,7 @@ impl Disks {
     }
 
     /// Whether anything is declared at all.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.disks.is_empty()
     }
@@ -280,6 +284,7 @@ impl DiskConfig {
     }
 
     /// Files in memory.
+    #[must_use]
     pub fn memory() -> Self {
         Self::Memory
     }
@@ -296,6 +301,7 @@ impl DiskConfig {
     /// a built-in still reads as it did — `disk.driver() ==
     /// FilesystemDriver::S3` — and [`built_in`](DiskDriver::built_in) is the way
     /// back to the closed set for code that matches on it.
+    #[must_use]
     pub fn driver(&self) -> DiskDriver {
         match self {
             Self::Local(_) => FilesystemDriver::Local.into(),
@@ -466,22 +472,26 @@ impl LocalDisk {
     /// Only meaningful if something — nginx, a CDN, a route you wrote —
     /// actually serves it. Without it [`Filesystem::url`] is `None`, because a
     /// link that 404s is worse than no link.
+    #[must_use]
     pub fn url(mut self, url: impl Into<String>) -> Self {
         self.url = Some(url.into());
         self
     }
 
     /// The root directory.
+    #[must_use]
     pub fn root(&self) -> &std::path::Path {
         &self.root
     }
 
     /// The public URL prefix, if one was declared.
+    #[must_use]
     pub fn url_prefix(&self) -> Option<&str> {
         self.url.as_deref()
     }
 
     /// Build the disk, as its concrete driver.
+    #[must_use]
     pub fn build(&self) -> LocalFilesystem {
         let disk = LocalFilesystem::new(&self.root);
         match &self.url {
@@ -520,6 +530,7 @@ impl S3Disk {
     }
 
     /// The region to sign for. `auto` for Cloudflare R2.
+    #[must_use]
     pub fn region(mut self, region: impl Into<String>) -> Self {
         self.region = Some(region.into());
         self
@@ -529,6 +540,7 @@ impl S3Disk {
     ///
     /// Also turns on path-style addressing, because a fixed endpoint host has
     /// nowhere to put a bucket subdomain.
+    #[must_use]
     pub fn endpoint(mut self, endpoint: impl Into<String>) -> Self {
         self.endpoint = Some(endpoint.into());
         self
@@ -538,6 +550,7 @@ impl S3Disk {
     ///
     /// Without it [`Filesystem::url`] is `None`, because a private bucket's
     /// object URL answers `403` and a link that fails is worse than no link.
+    #[must_use]
     pub fn url(mut self, url: impl Into<String>) -> Self {
         self.url = Some(url.into());
         self
@@ -548,6 +561,7 @@ impl S3Disk {
     /// Only ever turns it *on*: an endpoint override turns it on by itself, and
     /// there is no arrangement where a fixed host addresses a bucket by
     /// subdomain.
+    #[must_use]
     pub fn path_style(mut self) -> Self {
         self.path_style = true;
         self
@@ -557,6 +571,7 @@ impl S3Disk {
     ///
     /// For a service that is not AWS and has no chain to discover. A
     /// [`region`](Self::region) becomes required — see [`S3Credentials`].
+    #[must_use]
     pub fn credentials(
         mut self,
         access_key_id: impl Into<String>,
@@ -570,31 +585,37 @@ impl S3Disk {
     }
 
     /// The bucket name.
+    #[must_use]
     pub fn bucket(&self) -> &str {
         &self.bucket
     }
 
     /// The region, if one was declared.
+    #[must_use]
     pub fn region_name(&self) -> Option<&str> {
         self.region.as_deref()
     }
 
     /// The endpoint override, if one was declared.
+    #[must_use]
     pub fn endpoint_url(&self) -> Option<&str> {
         self.endpoint.as_deref()
     }
 
     /// The public URL prefix, if one was declared.
+    #[must_use]
     pub fn url_prefix(&self) -> Option<&str> {
         self.url.as_deref()
     }
 
     /// Whether addressing is path-style.
+    #[must_use]
     pub fn is_path_style(&self) -> bool {
         self.path_style || self.endpoint.is_some()
     }
 
     /// How this disk authenticates.
+    #[must_use]
     pub fn credential_source(&self) -> &S3Credentials {
         &self.credentials
     }
@@ -765,22 +786,26 @@ impl CustomDisk {
     }
 
     /// Declare a setting.
+    #[must_use]
     pub fn with(mut self, key: impl Into<String>, value: impl Into<Value>) -> Self {
         self.settings.insert(key.into(), value.into());
         self
     }
 
     /// The driver name this disk was declared with.
+    #[must_use]
     pub fn driver(&self) -> &str {
         &self.driver
     }
 
     /// Every setting, as written.
+    #[must_use]
     pub fn settings(&self) -> &Map<String, Value> {
         &self.settings
     }
 
     /// One setting, as written.
+    #[must_use]
     pub fn get(&self, key: &str) -> Option<&Value> {
         self.settings.get(key)
     }
@@ -791,6 +816,7 @@ impl CustomDisk {
     /// string, because a driver reading `endpoint` wants the same answer either
     /// way: it was not declared usably. Where the difference matters,
     /// [`get`](Self::get) has it.
+    #[must_use]
     pub fn string(&self, key: &str) -> Option<&str> {
         self.get(key)?.as_str()
     }
@@ -1484,7 +1510,7 @@ mod tests {
         // One shared connector makes these equal, and this is the assertion
         // that catches it.
         let region = |disk: &S3Filesystem| {
-            disk.client().inner().config().region().map(|region| region.to_string())
+            disk.client().inner().config().region().map(std::string::ToString::to_string)
         };
         assert_eq!(region(uploads).as_deref(), Some("us-east-1"));
         assert_eq!(region(archive).as_deref(), Some("eu-west-2"));

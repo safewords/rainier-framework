@@ -79,6 +79,7 @@ impl MailDriver {
     /// Spelled as the list of senders on purpose — a new variant fails to
     /// compile nothing, but it does fail [the test](self) that pins which side
     /// of this line every variant sits on, so adding one means deciding.
+    #[must_use]
     pub fn delivers(&self) -> bool {
         matches!(
             self,
@@ -93,6 +94,7 @@ impl MailDriver {
     }
 
     /// Whether the sent messages can be read back and asserted on.
+    #[must_use]
     pub fn is_inspectable(&self) -> bool {
         matches!(self, Self::Memory | Self::File)
     }
@@ -128,6 +130,7 @@ setting_enum! {
 impl MailEncryption {
     /// The port this arrangement conventionally uses, when `MAIL_PORT` does
     /// not say otherwise.
+    #[must_use]
     pub fn default_port(&self) -> u16 {
         match self {
             Self::StartTls => 587,

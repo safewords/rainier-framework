@@ -96,6 +96,7 @@ pub struct CookieSessionStore {
 
 impl CookieSessionStore {
     /// A store encrypting with `crypt`.
+    #[must_use]
     pub fn new(crypt: Encryption) -> Self {
         Self { crypt, max_bytes: MAX_VALUE_BYTES, lifetime: None }
     }
@@ -108,6 +109,7 @@ impl CookieSessionStore {
     /// sealed inside the value and checked here, and every response that
     /// re-sends the cookie moves it forward. Give it the session lifetime
     /// the cookie itself is configured with.
+    #[must_use]
     pub fn lasting(mut self, lifetime: std::time::Duration) -> Self {
         self.lifetime = Some(lifetime);
         self
@@ -118,12 +120,14 @@ impl CookieSessionStore {
     /// Only worth touching if you know what your clients and any proxy in front
     /// of them accept. A cookie over the browser's limit is silently dropped,
     /// and a session that silently does not persist is a bad afternoon.
+    #[must_use]
     pub fn with_max_bytes(mut self, max_bytes: usize) -> Self {
         self.max_bytes = max_bytes;
         self
     }
 
     /// The size limit in force.
+    #[must_use]
     pub fn max_bytes(&self) -> usize {
         self.max_bytes
     }
@@ -233,7 +237,9 @@ fn now() -> i64 {
 
 impl std::fmt::Debug for CookieSessionStore {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("CookieSessionStore").field("max_bytes", &self.max_bytes).finish()
+        f.debug_struct("CookieSessionStore")
+            .field("max_bytes", &self.max_bytes)
+            .finish_non_exhaustive()
     }
 }
 

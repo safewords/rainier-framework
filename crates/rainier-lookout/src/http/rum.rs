@@ -12,7 +12,7 @@ use rainier_routing::Req;
 use super::Shared;
 use crate::rum::{self, ReplayUpload, Report, MAX_CALLS, MAX_REPORT_BYTES};
 
-/// A short fingerprint of `text`, for an ETag or a `?v=`.
+/// A short fingerprint of `text`, for an `ETag` or a `?v=`.
 fn fingerprint(text: &str) -> String {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -26,7 +26,7 @@ fn fingerprint(text: &str) -> String {
 /// may stretch a lifetime it is given — Cloudflare turned this script's hour
 /// into eight days — and a fix to the script must reach browsers on their
 /// next page. `private, no-cache` keeps it out of shared caches and makes the
-/// browser ask; the ETag makes the answer a `304` with no body while the
+/// browser ask; the `ETag` makes the answer a `304` with no body while the
 /// script is unchanged.
 pub(crate) async fn script(state: Arc<Shared>, request: Req) -> Response {
     let body = rum::script(&state.config.rum);

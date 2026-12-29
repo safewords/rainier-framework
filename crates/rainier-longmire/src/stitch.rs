@@ -201,23 +201,22 @@ pub fn merge_recent(parts: &[Part]) -> Value {
                 continue;
             };
             let started = text(item, "started_at").unwrap_or_default();
-            let index = match rows.iter().position(|r| r.trace_id == trace_id) {
-                Some(index) => index,
-                None => {
-                    rows.push(Row {
-                        trace_id,
-                        started_at: started.clone(),
-                        summary: item["summary"].clone(),
-                        services: Vec::new(),
-                        batches: 0,
-                        duration_us: 0,
-                        has_exception: false,
-                        has_slow: false,
-                        kept: false,
-                        failed: false,
-                    });
-                    rows.len() - 1
-                }
+            let index = if let Some(index) = rows.iter().position(|r| r.trace_id == trace_id) {
+                index
+            } else {
+                rows.push(Row {
+                    trace_id,
+                    started_at: started.clone(),
+                    summary: item["summary"].clone(),
+                    services: Vec::new(),
+                    batches: 0,
+                    duration_us: 0,
+                    has_exception: false,
+                    has_slow: false,
+                    kept: false,
+                    failed: false,
+                });
+                rows.len() - 1
             };
             let row = &mut rows[index];
             if !started.is_empty() && started < row.started_at {

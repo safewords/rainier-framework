@@ -28,6 +28,7 @@ pub type Histogram = BTreeMap<u16, u64>;
 const SLOTS_PER_DOUBLING: f64 = 4.0;
 
 /// The [`Histogram`] slot holding `us` microseconds.
+#[must_use]
 pub fn slot(us: u64) -> u16 {
     if us == 0 {
         return 0;
@@ -54,6 +55,7 @@ fn lower_bound(slot: u16) -> f64 {
 /// falls, geometrically: a slot's only duration reads as its upper bound
 /// (then clamped to the maximum, so a lone run reads exactly), and many
 /// spread across it.
+#[must_use]
 pub fn percentile(histogram: &Histogram, p: f64, max_us: u64) -> Option<u64> {
     let total: u64 = histogram.values().sum();
     if total == 0 {
@@ -88,6 +90,7 @@ pub fn add_histogram(into: &mut Histogram, from: &Histogram) {
 /// Whole slots below `us` count fully; the slot holding `us` counts in
 /// proportion to how far into it `us` falls, geometrically — the same
 /// reading [`percentile`] makes, the other way round.
+#[must_use]
 pub fn count_at_or_below(histogram: &Histogram, us: u64) -> f64 {
     let holding = slot(us);
     let mut total = 0.0;
@@ -111,6 +114,7 @@ pub fn count_at_or_below(histogram: &Histogram, us: u64) -> f64 {
 /// `histogram` against a target of `target_us`: satisfied at or under it,
 /// tolerating at or under four times it, `(satisfied + tolerating / 2) /
 /// total`. `None` when the histogram is empty.
+#[must_use]
 pub fn apdex(histogram: &Histogram, target_us: u64) -> Option<f64> {
     let total: u64 = histogram.values().sum();
     if total == 0 {
@@ -148,6 +152,7 @@ fn counted_untimed(entry_type: EntryType) -> bool {
 }
 
 /// The start of the `period_s`-second bucket holding `at`.
+#[must_use]
 pub fn bucket_start(at: DateTime<Utc>, period_s: u32) -> DateTime<Utc> {
     let period = i64::from(period_s.max(1));
     let secs = at.timestamp().div_euclid(period) * period;
@@ -159,6 +164,7 @@ pub fn bucket_start(at: DateTime<Utc>, period_s: u32) -> DateTime<Utc> {
 /// The key is the entry's family key ([`Entry::family_hash`](crate::entry::Entry::family_hash)),
 /// falling back to its summary. Exceptions and model changes are counted
 /// without a duration.
+#[must_use]
 pub fn rollup(batches: &[Batch]) -> Vec<Aggregate> {
     rollup_entries(batches.iter().flat_map(|b| &b.entries))
 }
@@ -217,6 +223,7 @@ pub fn rollup_entries<'a>(entries: impl IntoIterator<Item = &'a Entry>) -> Vec<A
 /// What a store writes when aggregates arrive from two sources at once — the
 /// batches it keeps and the batches only counted — so no statement names a
 /// row twice.
+#[must_use]
 pub fn combine(rows: Vec<Aggregate>) -> Vec<Aggregate> {
     let mut out: BTreeMap<BucketKey, Aggregate> = BTreeMap::new();
     for row in rows {

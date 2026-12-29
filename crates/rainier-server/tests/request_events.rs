@@ -116,7 +116,7 @@ async fn a_server_error_is_published_failed_with_its_route() {
         .iter()
         .find_map(|s| match s {
             Seen::Handled(handled, _) => Some(handled),
-            _ => None,
+            Seen::Completed(_) => None,
         })
         .expect("RequestHandled");
     assert!(handled.failed());

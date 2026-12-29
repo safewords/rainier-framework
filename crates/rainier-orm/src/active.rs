@@ -176,9 +176,7 @@ mod tests {
             Ok(Vec::new())
         }
         async fn execute(&self, sql: &str, params: Vec<Value>) -> Result<ExecOutcome> {
-            if self.forbid {
-                panic!("execute called on a clean save: {sql}");
-            }
+            assert!(!self.forbid, "execute called on a clean save: {sql}");
             self.calls.borrow_mut().push((sql.to_string(), params));
             Ok(ExecOutcome { rows_affected: 1, last_insert_id: 0 })
         }

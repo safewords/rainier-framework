@@ -87,6 +87,7 @@ impl Request {
     }
 
     /// A fluent builder, mainly for tests.
+    #[must_use]
     pub fn builder() -> RequestBuilder {
         RequestBuilder::new()
     }
@@ -390,9 +391,7 @@ impl Request {
     /// Every file uploaded under `field`.
     pub fn files(&self, field: &str) -> &[UploadedFile] {
         match self.parsed_body() {
-            ParsedBody::Multipart(parsed) => {
-                parsed.files.get(field).map(Vec::as_slice).unwrap_or(&[])
-            }
+            ParsedBody::Multipart(parsed) => parsed.files.get(field).map_or(&[][..], Vec::as_slice),
             _ => &[],
         }
     }
@@ -460,6 +459,7 @@ impl Request {
     }
 
     /// Store a per-request attribute, returning `self` for chaining.
+    #[must_use]
     pub fn with_extension<T: Send + Sync + 'static>(mut self, value: T) -> Self {
         self.extensions.insert(value);
         self
@@ -518,6 +518,7 @@ impl Default for RequestBuilder {
 
 impl RequestBuilder {
     /// A `GET /` request with no headers or body.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             method: Method::GET,
@@ -529,18 +530,21 @@ impl RequestBuilder {
     }
 
     /// Set the method.
+    #[must_use]
     pub fn method(mut self, method: Method) -> Self {
         self.method = method;
         self
     }
 
     /// Set the URI (path and optional query string).
+    #[must_use]
     pub fn uri(mut self, uri: impl Into<String>) -> Self {
         self.uri = uri.into();
         self
     }
 
     /// Add a header. Ignored if the name or value is not a legal header.
+    #[must_use]
     pub fn header(mut self, name: &str, value: &str) -> Self {
         if let (Ok(name), Ok(value)) =
             (http::header::HeaderName::try_from(name), http::header::HeaderValue::from_str(value))
@@ -551,18 +555,21 @@ impl RequestBuilder {
     }
 
     /// Set a raw body.
+    #[must_use]
     pub fn body(mut self, body: impl Into<Bytes>) -> Self {
         self.body = body.into();
         self
     }
 
     /// Set a JSON body and the matching `Content-Type`.
+    #[must_use]
     pub fn json(self, value: &impl serde::Serialize) -> Self {
         let encoded = serde_json::to_vec(value).unwrap_or_default();
         self.header("content-type", "application/json").body(encoded)
     }
 
     /// Set a urlencoded form body and the matching `Content-Type`.
+    #[must_use]
     pub fn form(self, pairs: &[(&str, &str)]) -> Self {
         let encoded: String =
             form_urlencoded::Serializer::new(String::new()).extend_pairs(pairs).finish();
@@ -570,6 +577,7 @@ impl RequestBuilder {
     }
 
     /// Pre-set a route parameter, as the router would after matching.
+    #[must_use]
     pub fn route_param(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
         self.route_params.insert(name.into(), value.into());
         self
@@ -833,8 +841,8 @@ mod tests {
     #[test]
     fn parsing_is_cached_across_calls() {
         let request = Request::builder().uri("/x?a=1").build();
-        let first = request.query() as *const Value;
-        let second = request.query() as *const Value;
+        let first = std::ptr::from_ref::<Value>(request.query());
+        let second = std::ptr::from_ref::<Value>(request.query());
         assert_eq!(first, second, "the query string must be parsed once");
     }
 

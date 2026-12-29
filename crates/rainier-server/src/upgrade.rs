@@ -97,6 +97,7 @@ pub const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
 
 /// The transport settings every upgraded connection runs with: a small
 /// initial read buffer, and [`MAX_MESSAGE_BYTES`] for a message and a frame.
+#[must_use]
 pub fn socket_config() -> WebSocketConfig {
     WebSocketConfig::default()
         .read_buffer_size(INITIAL_READ_BUFFER)
@@ -110,6 +111,7 @@ pub fn socket_config() -> WebSocketConfig {
 /// with no protocol is an HTTP/2 cleartext attempt, and `Upgrade: websocket`
 /// without `Connection` is a client that has misread the RFC. Both are
 /// compared case-insensitively, and `Connection` may be a list.
+#[must_use]
 pub fn is_websocket_upgrade(headers: &hyper::HeaderMap) -> bool {
     let header =
         |name: &str| headers.get(name).and_then(|value| value.to_str().ok()).unwrap_or_default();
@@ -131,6 +133,7 @@ pub fn is_websocket_upgrade(headers: &hyper::HeaderMap) -> bool {
 /// the last group to the end. It hashed cleanly, it looked right, and every
 /// browser would have refused the connection. There is no reason to own this
 /// when the library doing the framing already has it.
+#[must_use]
 pub fn accept_key(client_key: &str) -> String {
     derive_accept_key(client_key.as_bytes())
 }
@@ -140,6 +143,7 @@ pub fn accept_key(client_key: &str) -> String {
 /// Returns the response hyper should send. When that response is `101`, a task
 /// has been spawned that waits for hyper to finish with the connection and
 /// then runs the handler over it.
+#[allow(clippy::unused_async, reason = "public, and every caller awaits it")]
 pub async fn handle_upgrade(
     routes: Arc<WebSocketRoutes>,
     mut request: hyper::Request<hyper::body::Incoming>,
@@ -340,7 +344,7 @@ async fn run<S>(
                 match from_tungstenite(frame) {
                     // Ping and pong are the transport's business; tungstenite
                     // has already answered the ping by the time we see it.
-                    None => continue,
+                    None => {}
                     Some(message) => {
                         let closing = message.is_close();
                         #[cfg(feature = "telemetry")]
@@ -762,7 +766,7 @@ mod tests {
                 "{} {} {}",
                 activity.kind(),
                 fields.text("rainier.websocket.kind").unwrap_or("-"),
-                fields.get("rainier.websocket.bytes").map(|v| v.render()).unwrap_or_default(),
+                fields.get("rainier.websocket.bytes").map_or_default(rainier_events::Value::render),
             ));
             Ok(())
         });

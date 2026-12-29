@@ -86,7 +86,7 @@ async fn through(middleware: RequireAbility, request: Request) -> Response {
         .through(middleware)
         .then(|request: Request| async move {
             // Proof the abilities reached the handler, not just the guard.
-            Response::ok(request.token_abilities().map(Abilities::to_csv).unwrap_or_default())
+            Response::ok(request.token_abilities().map_or_default(Abilities::to_csv))
         })
         .run(request)
         .await

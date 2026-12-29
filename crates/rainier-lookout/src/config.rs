@@ -45,6 +45,7 @@ pub struct Patterns {
 
 impl Patterns {
     /// Whether `value` passes. `*` matches any run of characters.
+    #[must_use]
     pub fn allows(&self, value: &str) -> bool {
         if self.exclude.iter().any(|p| glob(p, value)) {
             return false;
@@ -53,6 +54,7 @@ impl Patterns {
     }
 
     /// Whether nothing is configured.
+    #[must_use]
     pub fn is_unrestricted(&self) -> bool {
         self.include.is_empty() && self.exclude.is_empty()
     }
@@ -60,6 +62,7 @@ impl Patterns {
 
 /// `*` matches any run of characters (including none); everything else is
 /// literal.
+#[must_use]
 pub fn glob(pattern: &str, value: &str) -> bool {
     let parts: Vec<&str> = pattern.split('*').collect();
     if parts.len() == 1 {
@@ -281,6 +284,7 @@ impl RequestTracing {
     /// Whether the trace `trace_id` is in the sample every service agrees on:
     /// its first sixteen hex digits, as a fraction of the largest, below the
     /// rate. A trace id that is not hex is never sampled.
+    #[must_use]
     pub fn samples(&self, trace_id: &str) -> bool {
         if self.trace_sample_rate <= 0.0 {
             return false;
@@ -417,7 +421,7 @@ impl std::fmt::Debug for Rum {
             .field("slow_ms", &self.slow_ms)
             .field("secret", &if self.secret.is_empty() { "unset" } else { "set" })
             .field("country_header", &self.country_header)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -497,7 +501,7 @@ fn default_field_patterns() -> BTreeSet<String> {
         "recovery_code",
     ]
     .iter()
-    .map(|s| s.to_string())
+    .map(std::string::ToString::to_string)
     .collect()
 }
 
@@ -529,8 +533,8 @@ impl Default for Redaction {
             "handoff",
         ];
         Self {
-            headers: headers.iter().map(|s| s.to_string()).collect(),
-            fields: fields.iter().map(|s| s.to_string()).collect(),
+            headers: headers.iter().map(std::string::ToString::to_string).collect(),
+            fields: fields.iter().map(std::string::ToString::to_string).collect(),
             field_patterns: default_field_patterns(),
             mask_secrets: true,
             max_value_len: 2048,
@@ -731,6 +735,7 @@ pub enum LongmireReach {
 
 impl LongmireReach {
     /// `reader` or `viewer`.
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Reader => "reader",
@@ -739,6 +744,7 @@ impl LongmireReach {
     }
 
     /// The reach named `value` (`reader`, `viewer`; case ignored).
+    #[must_use]
     pub fn parse(value: &str) -> Option<Self> {
         match value.trim().to_ascii_lowercase().as_str() {
             "reader" => Some(Self::Reader),
@@ -770,7 +776,14 @@ impl std::fmt::Debug for LookoutConfig {
             .field("insights", &self.insights)
             .field("rum", &self.rum)
             .field("request_tracing", &self.request_tracing)
-            .field("longmire_keys", &self.longmire_keys.iter().map(|k| k.id()).collect::<Vec<_>>())
+            .field(
+                "longmire_keys",
+                &self
+                    .longmire_keys
+                    .iter()
+                    .map(rainier_lookout_link::LinkKey::id)
+                    .collect::<Vec<_>>(),
+            )
             .field("longmire_reach", &self.longmire_reach)
             .finish()
     }
@@ -828,29 +841,34 @@ impl Default for LookoutConfig {
 
 impl LookoutConfig {
     /// The settings for one watcher.
+    #[must_use]
     pub fn watcher(&self, entry_type: EntryType) -> WatcherConfig {
         self.watchers.get(&entry_type).cloned().unwrap_or_default()
     }
 
     /// Turn Lookout on.
+    #[must_use]
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
         self
     }
 
     /// Where batches go.
+    #[must_use]
     pub fn store(mut self, store: StoreKind) -> Self {
         self.store = store;
         self
     }
 
     /// Set the scope.
+    #[must_use]
     pub fn scope(mut self, scope: Scope) -> Self {
         self.scope = scope;
         self
     }
 
     /// Adjust one watcher.
+    #[must_use]
     pub fn watch(
         mut self,
         entry_type: EntryType,
@@ -862,18 +880,21 @@ impl LookoutConfig {
     }
 
     /// Turn one watcher off.
+    #[must_use]
     pub fn disable(self, entry_type: EntryType) -> Self {
         self.watch(entry_type, |w| WatcherConfig { enabled: false, ..w })
     }
 
     /// Turn on request tracing: keep traces that cross services whole, and
     /// answer for them on the trace API. See [`RequestTracing`].
+    #[must_use]
     pub fn request_tracing(mut self, request_tracing: RequestTracing) -> Self {
         self.request_tracing = request_tracing;
         self
     }
 
     /// Keep only batches that pass `rule`.
+    #[must_use]
     pub fn keep_batch_if(mut self, rule: impl Fn(&Batch) -> bool + Send + Sync + 'static) -> Self {
         self.keep = Some(std::sync::Arc::new(rule));
         self
@@ -1272,6 +1293,7 @@ impl LookoutConfig {
 
     /// Mark this the local environment, where the default keep rule keeps
     /// every batch.
+    #[must_use]
     pub fn local(mut self, local: bool) -> Self {
         self.local = local;
         self

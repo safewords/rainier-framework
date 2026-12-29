@@ -180,6 +180,7 @@ pub struct Channels {
 impl Channels {
     /// No channels. A notification returning this is not sent anywhere, which
     /// is a legitimate answer — "this user has opted out of everything".
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -189,6 +190,7 @@ impl Channels {
     /// By type only — no instance and no `Default` bound. Selecting a channel
     /// and *configuring* one are different things: a `MailChannel` needs a
     /// mailer, and the notification has no business holding one.
+    #[must_use]
     pub fn with<C: Channel>(mut self) -> Self {
         self.push(TypeId::of::<C>(), short_type_name(std::any::type_name::<C>()));
         self
@@ -203,11 +205,13 @@ impl Channels {
     }
 
     /// How many channels are selected.
+    #[must_use]
     pub fn len(&self) -> usize {
         self.selected.len()
     }
 
     /// Whether none are.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.selected.is_empty()
     }
@@ -222,6 +226,7 @@ impl Channels {
     /// A channel's *own* [`name`](Channel::name) — the one `route_for` is asked
     /// about — comes from the configured instance, which only the notifier
     /// has.
+    #[must_use]
     pub fn names(&self) -> Vec<&'static str> {
         self.selected.iter().map(|(_, name)| *name).collect()
     }
@@ -274,6 +279,7 @@ impl Delivery {
     }
 
     /// The same delivery, routed for `channel`.
+    #[must_use]
     pub fn routed_for(mut self, channel: &str, to: &(impl Notifiable + ?Sized)) -> Self {
         self.route = to.route_for(channel);
         self
@@ -283,6 +289,7 @@ impl Delivery {
     ///
     /// What the notifier hands each channel: the renderings are shared, only
     /// the address differs.
+    #[must_use]
     pub fn with_route(&self, route: Option<String>) -> Self {
         Self { route, ..self.clone() }
     }
@@ -290,16 +297,19 @@ impl Delivery {
     /// The email form, if the notification produced one.
     ///
     /// Unrendered — the mail channel has the view engine, and this does not.
+    #[must_use]
     pub fn mail(&self) -> Option<&dyn Mailable> {
         self.mail.as_deref()
     }
 
     /// The short-text form.
+    #[must_use]
     pub fn text(&self) -> Option<&str> {
         self.text.as_deref()
     }
 
     /// The structured form.
+    #[must_use]
     pub fn data(&self) -> Option<&Value> {
         self.data.as_ref()
     }
@@ -308,6 +318,7 @@ impl Delivery {
     ///
     /// For a channel that wants data and will settle for a line of it, which is
     /// most of them.
+    #[must_use]
     pub fn data_or_text(&self) -> Option<Value> {
         self.data
             .clone()
@@ -316,6 +327,7 @@ impl Delivery {
 
     /// The error a channel returns when the notification rendered nothing it
     /// can use.
+    #[must_use]
     pub fn nothing_to_send(&self, channel: &str, wanted: &str) -> rainier_support::Error {
         rainier_support::Error::internal(format!(
             "`{}` selected the `{channel}` channel but produced no {wanted}",
@@ -324,6 +336,7 @@ impl Delivery {
     }
 
     /// The error a channel returns when the recipient has no address on it.
+    #[must_use]
     pub fn no_route(&self, channel: &str) -> rainier_support::Error {
         rainier_support::Error::internal(format!(
             "`{} {}` has no `{channel}` address",
@@ -338,7 +351,7 @@ impl std::fmt::Debug for Delivery {
             .field("notification", &self.notification)
             .field("to", &format_args!("{} {}", self.recipient_type, self.recipient_id))
             .field("route", &self.route)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -359,11 +372,13 @@ pub enum Sent {
 
 impl Sent {
     /// Whether it was delivered.
+    #[must_use]
     pub fn is_delivered(&self) -> bool {
         matches!(self, Sent::Delivered)
     }
 
     /// Whether it failed — as opposed to being skipped.
+    #[must_use]
     pub fn is_failure(&self) -> bool {
         matches!(self, Sent::Failed(_) | Sent::NotRegistered)
     }
@@ -389,11 +404,13 @@ pub struct Receipt {
 
 impl Receipt {
     /// Whether it reached at least one channel.
+    #[must_use]
     pub fn delivered_anywhere(&self) -> bool {
         self.outcomes.iter().any(|(_, sent)| sent.is_delivered())
     }
 
     /// The channels it was delivered on.
+    #[must_use]
     pub fn delivered(&self) -> Vec<&'static str> {
         self.outcomes
             .iter()
@@ -403,6 +420,7 @@ impl Receipt {
     }
 
     /// The channels it failed on.
+    #[must_use]
     pub fn failures(&self) -> Vec<&'static str> {
         self.outcomes.iter().filter(|(_, sent)| sent.is_failure()).map(|(name, _)| *name).collect()
     }

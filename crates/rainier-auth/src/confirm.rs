@@ -66,16 +66,19 @@ impl ConfirmPassword {
     /// Fifteen minutes is the conventional default and a reasonable one: long enough
     /// that changing three settings does not mean typing the password three
     /// times, short enough that a walked-away-from laptop is not an open door.
+    #[must_use]
     pub fn within(window: Duration) -> Self {
         Self { window }
     }
 
     /// Fifteen minutes.
+    #[must_use]
     pub fn recently() -> Self {
-        Self::within(Duration::from_secs(900))
+        Self::within(Duration::from_mins(15))
     }
 
     /// The window.
+    #[must_use]
     pub fn window(&self) -> Duration {
         self.window
     }
@@ -203,6 +206,7 @@ pub fn confirm_password<U: Authenticatable>(
 
 /// [`ConfirmPassword`] as a stack, for symmetry with the rest of the auth
 /// middleware.
+#[must_use]
 pub fn confirm_password_within<U: Authenticatable>(window: Duration) -> MiddlewareStack {
     // The manager is not needed to *check* a confirmation — only to make one —
     // but resolving it here keeps a misconfigured application failing at boot
@@ -214,8 +218,7 @@ pub fn confirm_password_within<U: Authenticatable>(window: Duration) -> Middlewa
 fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|since| since.as_secs() as i64)
-        .unwrap_or(0)
+        .map_or(0, |since| since.as_secs() as i64)
 }
 
 #[cfg(test)]
@@ -370,6 +373,6 @@ mod tests {
 
     #[test]
     fn the_default_window_is_fifteen_minutes() {
-        assert_eq!(ConfirmPassword::recently().window(), Duration::from_secs(900));
+        assert_eq!(ConfirmPassword::recently().window(), Duration::from_mins(15));
     }
 }

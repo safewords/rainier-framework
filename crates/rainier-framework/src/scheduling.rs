@@ -338,10 +338,10 @@ impl Command for ScheduleListCommand {
             .tasks()
             .iter()
             .map(|task| {
-                let next = task
-                    .next_run(now)
-                    .map(|at| at.format("%Y-%m-%d %H:%M:%S").to_string())
-                    .unwrap_or_else(|| "never".to_string());
+                let next = task.next_run(now).map_or_else(
+                    || "never".to_string(),
+                    |at| at.format("%Y-%m-%d %H:%M:%S").to_string(),
+                );
 
                 let mut guards = Vec::new();
                 if task.overlap_ttl().is_some() {
@@ -600,7 +600,7 @@ mod tests {
 
         let err = refuse_a_broken_schedule(&schedule).unwrap_err();
         assert!(err.message().contains("`wrong`"), "{}", err.message());
-        assert!(err.message().contains("5"), "{}", err.message());
+        assert!(err.message().contains('5'), "{}", err.message());
     }
 
     /// A schedule with one task that needs the lock to mean something.

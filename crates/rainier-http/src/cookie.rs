@@ -81,46 +81,54 @@ impl Cookie {
     }
 
     /// The cookie's name.
+    #[must_use]
     pub fn name(&self) -> &str {
         &self.name
     }
 
     /// The cookie's value.
+    #[must_use]
     pub fn value(&self) -> &str {
         &self.value
     }
 
     /// Restrict the cookie to a path prefix.
+    #[must_use]
     pub fn path(mut self, path: impl Into<String>) -> Self {
         self.path = Some(path.into());
         self
     }
 
     /// Scope the cookie to a domain (and its subdomains).
+    #[must_use]
     pub fn domain(mut self, domain: impl Into<String>) -> Self {
         self.domain = Some(domain.into());
         self
     }
 
     /// Expire the cookie after `seconds`. `0` deletes it immediately.
+    #[must_use]
     pub fn max_age(mut self, seconds: i64) -> Self {
         self.max_age = Some(seconds);
         self
     }
 
     /// Expire the cookie at an absolute time.
+    #[must_use]
     pub fn expires(mut self, at: DateTime<Utc>) -> Self {
         self.expires = Some(at);
         self
     }
 
     /// Only send the cookie over HTTPS.
+    #[must_use]
     pub fn secure(mut self, secure: bool) -> Self {
         self.secure = secure;
         self
     }
 
     /// Hide the cookie from JavaScript. On by default.
+    #[must_use]
     pub fn http_only(mut self, http_only: bool) -> Self {
         self.http_only = http_only;
         self
@@ -131,6 +139,7 @@ impl Cookie {
     /// [`SameSite::None`] also forces `Secure`, because every current browser
     /// rejects `SameSite=None` without it — silently, which would be a
     /// miserable thing to debug.
+    #[must_use]
     pub fn same_site(mut self, same_site: SameSite) -> Self {
         if same_site == SameSite::None {
             self.secure = true;
@@ -140,6 +149,7 @@ impl Cookie {
     }
 
     /// Render the `Set-Cookie` header value.
+    #[must_use]
     pub fn to_set_cookie(&self) -> String {
         let mut out = String::with_capacity(self.name.len() + self.value.len() + 48);
         let _ = write!(
@@ -180,6 +190,7 @@ impl Cookie {
 /// Attributes never appear on the request side — a browser sends only
 /// `name=value` pairs — so this is deliberately simpler than parsing
 /// `Set-Cookie`.
+#[must_use]
 pub fn parse_cookie_header(header: &str) -> HashMap<String, String> {
     let mut cookies = HashMap::new();
     for pair in header.split(';') {

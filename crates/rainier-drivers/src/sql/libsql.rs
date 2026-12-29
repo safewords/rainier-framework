@@ -61,23 +61,17 @@ impl LibSqlResult {
             .and_then(|r| r.get("result"))
             .ok_or_else(|| Error::msg("libSQL execute result missing"))?;
 
-        let cols = result
-            .get("cols")
-            .and_then(Json::as_array)
-            .map(|a| {
-                a.iter()
-                    .map(|c| c.get("name").and_then(Json::as_str).unwrap_or("").to_string())
-                    .collect()
-            })
-            .unwrap_or_default();
-        let rows = result
-            .get("rows")
-            .and_then(Json::as_array)
-            .map(|a| a.iter().map(|r| r.as_array().cloned().unwrap_or_default()).collect())
-            .unwrap_or_default();
+        let cols = result.get("cols").and_then(Json::as_array).map_or_default(|a| {
+            a.iter()
+                .map(|c| c.get("name").and_then(Json::as_str).unwrap_or("").to_string())
+                .collect()
+        });
+        let rows = result.get("rows").and_then(Json::as_array).map_or_default(|a| {
+            a.iter().map(|r| r.as_array().cloned().unwrap_or_default()).collect()
+        });
         let affected_row_count =
             result.get("affected_row_count").and_then(Json::as_u64).unwrap_or(0);
-        let last_insert_rowid = result.get("last_insert_rowid").map(parse_i64_loose).unwrap_or(0);
+        let last_insert_rowid = result.get("last_insert_rowid").map_or(0, parse_i64_loose);
 
         Ok(Self { cols, rows, affected_row_count, last_insert_rowid })
     }
@@ -85,6 +79,7 @@ impl LibSqlResult {
 
 /// Build the `/v2/pipeline` request body for one statement (followed by a
 /// `close`), so transport impls don't reinvent the envelope.
+#[must_use]
 pub fn pipeline_body(sql: &str, args: &[Json]) -> Json {
     json!({
         "requests": [
@@ -291,23 +286,23 @@ fn to_hrana_args(values: Vec<Value>) -> Result<Vec<Json>> {
 fn value_to_hrana(v: Value) -> Result<Json> {
     use rainier_orm::sea_query::Value as V;
     Ok(match v {
-        V::Bool(o) => o.map(|b| int_arg(b as i64)).unwrap_or_else(null_arg),
-        V::TinyInt(o) => o.map(|n| int_arg(n as i64)).unwrap_or_else(null_arg),
-        V::SmallInt(o) => o.map(|n| int_arg(n as i64)).unwrap_or_else(null_arg),
-        V::Int(o) => o.map(|n| int_arg(n as i64)).unwrap_or_else(null_arg),
-        V::BigInt(o) => o.map(int_arg).unwrap_or_else(null_arg),
-        V::TinyUnsigned(o) => o.map(|n| int_arg(n as i64)).unwrap_or_else(null_arg),
-        V::SmallUnsigned(o) => o.map(|n| int_arg(n as i64)).unwrap_or_else(null_arg),
-        V::Unsigned(o) => o.map(|n| int_arg(n as i64)).unwrap_or_else(null_arg),
-        V::BigUnsigned(o) => o.map(|n| int_str_arg(n.to_string())).unwrap_or_else(null_arg),
-        V::Float(o) => o.map(|f| float_arg(f as f64)).unwrap_or_else(null_arg),
-        V::Double(o) => o.map(float_arg).unwrap_or_else(null_arg),
-        V::String(o) => o.map(|s| text_arg(&s)).unwrap_or_else(null_arg),
-        V::Char(o) => o.map(|c| text_arg(&c.to_string())).unwrap_or_else(null_arg),
-        V::Bytes(o) => o.map(|b| blob_arg(&b)).unwrap_or_else(null_arg),
-        V::ChronoDateTimeUtc(o) => o.map(|dt| text_arg(&dt.to_rfc3339())).unwrap_or_else(null_arg),
+        V::Bool(o) => o.map_or_else(null_arg, |b| int_arg(i64::from(b))),
+        V::TinyInt(o) => o.map_or_else(null_arg, |n| int_arg(i64::from(n))),
+        V::SmallInt(o) => o.map_or_else(null_arg, |n| int_arg(i64::from(n))),
+        V::Int(o) => o.map_or_else(null_arg, |n| int_arg(i64::from(n))),
+        V::BigInt(o) => o.map_or_else(null_arg, int_arg),
+        V::TinyUnsigned(o) => o.map_or_else(null_arg, |n| int_arg(i64::from(n))),
+        V::SmallUnsigned(o) => o.map_or_else(null_arg, |n| int_arg(i64::from(n))),
+        V::Unsigned(o) => o.map_or_else(null_arg, |n| int_arg(i64::from(n))),
+        V::BigUnsigned(o) => o.map_or_else(null_arg, |n| int_str_arg(n.to_string())),
+        V::Float(o) => o.map_or_else(null_arg, |f| float_arg(f64::from(f))),
+        V::Double(o) => o.map_or_else(null_arg, float_arg),
+        V::String(o) => o.map_or_else(null_arg, |s| text_arg(&s)),
+        V::Char(o) => o.map_or_else(null_arg, |c| text_arg(&c.to_string())),
+        V::Bytes(o) => o.map_or_else(null_arg, |b| blob_arg(&b)),
+        V::ChronoDateTimeUtc(o) => o.map_or_else(null_arg, |dt| text_arg(&dt.to_rfc3339())),
         V::ChronoDate(o) => {
-            o.map(|d| text_arg(&d.format("%Y-%m-%d").to_string())).unwrap_or_else(null_arg)
+            o.map_or_else(null_arg, |d| text_arg(&d.format("%Y-%m-%d").to_string()))
         }
         other => {
             return Err(Error::msg(format!("libSQL bind: unsupported sea-query value {other:?}")))

@@ -36,6 +36,7 @@
 //! changes the request's own batch.
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::net::IpAddr;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -76,6 +77,7 @@ fn signature(secret: &[u8], trace_id: &str) -> String {
 
 /// A signing key derived from an application key: what every replica of one
 /// application shares, without the token revealing the key itself.
+#[must_use]
 pub fn derive_secret(app_key: &[u8]) -> Vec<u8> {
     let mut mac = HmacSha256::new_from_slice(app_key).expect("HMAC takes a key of any length");
     mac.update(b"rainier-lookout-rum-key");
@@ -84,6 +86,7 @@ pub fn derive_secret(app_key: &[u8]) -> Vec<u8> {
 
 /// A signing key of this process's own, for when there is nothing shared to
 /// derive one from.
+#[must_use]
 pub fn random_secret() -> Vec<u8> {
     use rand::Rng as _;
     let mut bytes = [0u8; 32];
@@ -92,11 +95,13 @@ pub fn random_secret() -> Vec<u8> {
 }
 
 /// The token a response carries: `<trace id>.<signature>`.
+#[must_use]
 pub fn token(secret: &[u8], trace_id: &str) -> String {
     format!("{trace_id}.{}", signature(secret, trace_id))
 }
 
 /// The trace id a token names, if this application signed it.
+#[must_use]
 pub fn verify(secret: &[u8], token: &str) -> Option<String> {
     let (trace_id, presented) = token.rsplit_once('.')?;
     if trace_id.is_empty()
@@ -140,6 +145,7 @@ const RESERVED_CONTEXT: &[&str] = &[
 /// Whether `name` may name a piece of session context: lower-case letters,
 /// digits, `_` and `-`, a letter first, at most 32, and not one of Lookout's
 /// own tag prefixes.
+#[must_use]
 pub fn valid_context_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 32
@@ -152,6 +158,7 @@ pub fn valid_context_name(name: &str) -> bool {
 
 /// Whether `value` may be a piece of session context's value: printable
 /// ASCII without quotes, backslashes, `,` or `=`, at most 64.
+#[must_use]
 pub fn valid_context_value(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 64
@@ -168,6 +175,7 @@ fn context_signature(secret: &[u8], body: &str) -> String {
 /// A session's context, signed: `name=value,name=value.<signature>`. A
 /// report carrying it is believed only with the signature, as with the user.
 /// `None` when there is nothing to say or it would not fit in the header.
+#[must_use]
 pub fn context_token(secret: &[u8], context: &[(String, String)]) -> Option<String> {
     let body: Vec<String> = context
         .iter()
@@ -183,6 +191,7 @@ pub fn context_token(secret: &[u8], context: &[(String, String)]) -> Option<Stri
 }
 
 /// The context a [`context_token`] names, if this application signed it.
+#[must_use]
 pub fn verify_context(secret: &[u8], token: &str) -> Option<Vec<(String, String)>> {
     let (body, presented) = token.rsplit_once('.')?;
     let expected = context_signature(secret, body);
@@ -199,6 +208,7 @@ pub fn verify_context(secret: &[u8], token: &str) -> Option<Vec<(String, String)
 }
 
 /// Whether `text` can go in a `Server-Timing` quoted string as it is.
+#[must_use]
 pub fn safe_header_text(text: &str) -> bool {
     !text.is_empty()
         && text.len() <= 128
@@ -207,6 +217,7 @@ pub fn safe_header_text(text: &str) -> bool {
 
 /// A user id, signed: `<id>.<signature>`. A report naming a user is believed
 /// only with this, so a browser cannot attribute its reports to someone else.
+#[must_use]
 pub fn user_token(secret: &[u8], user_id: &str) -> String {
     let mut mac = HmacSha256::new_from_slice(secret).expect("HMAC takes a key of any length");
     mac.update(b"lookout-user\n");
@@ -217,6 +228,7 @@ pub fn user_token(secret: &[u8], user_id: &str) -> String {
 }
 
 /// The user id a [`user_token`] names, if this application signed it.
+#[must_use]
 pub fn verify_user(secret: &[u8], token: &str) -> Option<String> {
     let (user_id, presented) = token.rsplit_once('.')?;
     if !safe_header_text(user_id) {
@@ -271,6 +283,7 @@ pub struct ServerSide {
 /// — `Server-Timing`'s standard duration — and a second metric names the
 /// route, so every report can say how much of the wait was the server's and
 /// which route it was, even for a request whose own batch was not kept.
+#[must_use]
 pub fn response_headers(
     rum: &Rum,
     trace_id: &str,
@@ -290,7 +303,7 @@ pub fn response_headers(
             && r.len() <= 128
             && r.bytes().all(|b| b.is_ascii_graphic() && b != b'"' && b != b'\\')
     }) {
-        timing.push_str(&format!(", {ROUTE_METRIC};desc=\"{route}\""));
+        let _ = write!(timing, ", {ROUTE_METRIC};desc=\"{route}\"");
     }
     let mut headers = vec![("server-timing", timing)];
     if !rum.origins.is_empty() {
@@ -309,7 +322,7 @@ impl Limiter {
     /// Whether `ip` may report `n` more requests this minute; counts them if so.
     pub(crate) fn allow(&self, ip: Option<IpAddr>, n: u32) -> bool {
         let Some(ip) = ip else { return true };
-        let mut seen = self.seen.lock().unwrap_or_else(|e| e.into_inner());
+        let mut seen = self.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let now = Instant::now();
         if seen.len() > 50_000 {
             // A flood of addresses: forget the old windows rather than grow.
@@ -375,6 +388,7 @@ pub const TAG_PAGE: &str = "rum:page";
 
 /// The tag tying a page view's batches — its activity and its API calls —
 /// together: `pageview:<id>`.
+#[must_use]
 pub fn view_tag(view: &str) -> String {
     format!("pageview:{view}")
 }
@@ -464,15 +478,10 @@ pub(crate) fn batches(
             // The browser's number. Bounded, because it is subtracted from
             // the clock below and one past the calendar's range panics.
             let total_ms = number(call, "duration").unwrap_or(0.0).min(MAX_CALL_MS);
-            let url = call
-                .get("url")
-                .and_then(Value::as_str)
-                .map(|u| {
-                    u.split(['?', '#']).next().unwrap_or(u).chars().take(512).collect::<String>()
-                })
-                .unwrap_or_default();
-            let path =
-                url.splitn(4, '/').nth(3).map(|p| format!("/{p}")).unwrap_or_else(|| url.clone());
+            let url = call.get("url").and_then(Value::as_str).map_or_default(|u| {
+                u.split(['?', '#']).next().unwrap_or(u).chars().take(512).collect::<String>()
+            });
+            let path = url.splitn(4, '/').nth(3).map_or_else(|| url.clone(), |p| format!("/{p}"));
             let own = config.dashboard.path.trim_end_matches('/');
             if !own.is_empty() && (path == own || path.starts_with(&format!("{own}/"))) {
                 return None;
@@ -492,8 +501,7 @@ pub(crate) fn batches(
 
             let id = crate::recorder::new_id();
             let started_at = now - chrono::Duration::microseconds(duration_us as i64);
-            let summary =
-                format!("api {path}{}", status.map(|s| format!(" {s}")).unwrap_or_default());
+            let summary = format!("api {path}{}", status.map_or_default(|s| format!(" {s}")));
             let entry = Entry {
                 id: crate::recorder::new_entry_id(),
                 batch_id: id.clone(),
@@ -760,8 +768,10 @@ pub(crate) fn replay_batch(
         .get("url")
         .and_then(Value::as_str)
         .and_then(|u| u.split(['?', '#']).next())
-        .map(|u| u.splitn(4, '/').nth(3).map(|p| format!("/{p}")).unwrap_or_else(|| u.to_string()))
-        .unwrap_or_else(|| "/".to_string());
+        .map_or_else(
+            || "/".to_string(),
+            |u| u.splitn(4, '/').nth(3).map_or_else(|| u.to_string(), |p| format!("/{p}")),
+        );
     // The server holds the line too: a page excluded here is not stored even
     // from a script that recorded it anyway.
     if rum.replay.except.iter().any(|glob| crate::config::glob(glob, &path)) {

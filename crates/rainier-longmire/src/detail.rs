@@ -9,6 +9,7 @@
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 
 use chrono::{DateTime, FixedOffset};
 use serde_json::{json, Map, Value};
@@ -70,6 +71,7 @@ pub enum Resource {
 impl Resource {
     /// The resource at `tail` (`batches/abc`, `entries/query`), when it is one
     /// and its segments are usable.
+    #[must_use]
     pub fn parse(tail: &str) -> Option<Self> {
         let parts: Vec<&str> = tail.trim_matches('/').split('/').collect();
         let one = |s: &str| usable(s).then(|| s.to_string());
@@ -93,6 +95,7 @@ impl Resource {
 
     /// Its path under `{lookout}/api/`, each segment percent-encoded; `None`
     /// when a segment is empty or longer than 200 bytes.
+    #[must_use]
     pub fn tail(&self) -> Option<String> {
         let seg = |s: &str| usable(s).then(|| encode(s));
         Some(match self {
@@ -113,6 +116,7 @@ impl Resource {
     }
 
     /// The query parameters forwarded for it.
+    #[must_use]
     pub fn params(&self) -> &'static [&'static str] {
         match self {
             Self::Batches => BATCH_FILTERS,
@@ -131,6 +135,7 @@ impl Resource {
 
     /// `raw` with only this resource's parameters, as
     /// [`Endpoint::filter`](crate::Endpoint::filter) does.
+    #[must_use]
     pub fn filter(&self, raw: &str) -> String {
         filter_params(self.params(), raw)
     }
@@ -148,7 +153,7 @@ fn encode(segment: &str) -> String {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
             out.push(byte as char);
         } else {
-            out.push_str(&format!("%{byte:02X}"));
+            let _ = write!(out, "%{byte:02X}");
         }
     }
     out
@@ -527,9 +532,10 @@ impl Longmire {
                     continue;
                 };
                 let n = |at: &str| point.get(at).and_then(Value::as_u64).unwrap_or(0);
-                let key = DateTime::parse_from_rfc3339(start)
-                    .map(|t| t.with_timezone(&chrono::Utc).to_rfc3339())
-                    .unwrap_or_else(|_| start.to_string());
+                let key = DateTime::parse_from_rfc3339(start).map_or_else(
+                    |_| start.to_string(),
+                    |t| t.with_timezone(&chrono::Utc).to_rfc3339(),
+                );
                 let bucket = buckets.entry(key).or_default();
                 bucket.count += n("count");
                 bucket.sum_us = bucket.sum_us.saturating_add(n("sum_us"));

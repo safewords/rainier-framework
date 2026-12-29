@@ -83,6 +83,7 @@ pub struct CreateTable<E> {
 }
 
 impl<E> CreateTable<E> {
+    #[must_use]
     pub fn new(name: &'static str) -> Self {
         Self { name, _entity: PhantomData }
     }
@@ -114,18 +115,21 @@ impl<X: Executor> Default for Migrator<X> {
 }
 
 impl<X: Executor> Migrator<X> {
+    #[must_use]
     pub fn new() -> Self {
         Self { steps: Vec::new() }
     }
 
     /// Append a step (any `Migration` impl).
     #[allow(clippy::should_implement_trait)] // builder method, not `std::ops::Add`
+    #[must_use]
     pub fn add(mut self, m: impl Migration<X> + 'static) -> Self {
         self.steps.push(Box::new(m));
         self
     }
 
     /// Append a "create `E`'s table" step.
+    #[must_use]
     pub fn create_table<E: Entity + 'static>(self, name: &'static str) -> Self {
         self.add(CreateTable::<E>::new(name))
     }
@@ -134,6 +138,7 @@ impl<X: Executor> Migrator<X> {
     /// migration-runner port reports as `defined()`, and the source of
     /// the migration "head" used to dedupe boot-time runs.
     /// The port that reports it is defined by the consumer, not here.
+    #[must_use]
     pub fn names(&self) -> Vec<&'static str> {
         self.steps.iter().map(|s| s.name()).collect()
     }

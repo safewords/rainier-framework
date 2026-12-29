@@ -51,6 +51,7 @@ const DEFAULT_DEAD_CONNECTION_RETRIES: u32 = 10;
 impl SeaOrmExecutor {
     /// Adopt an existing connection, deriving the dialect from the backend it
     /// was opened with.
+    #[must_use]
     pub fn new(db: DatabaseConnection) -> Self {
         let dialect = match db.get_database_backend() {
             DbBackend::MySql => Dialect::MySql,
@@ -200,6 +201,7 @@ impl SeaOrmExecutor {
 
     /// Borrow the underlying connection (for migrations, transactions, or
     /// escape-hatch queries the generic layer doesn't cover).
+    #[must_use]
     pub fn connection(&self) -> &DatabaseConnection {
         &self.db
     }
@@ -256,14 +258,14 @@ impl SeaOrmTransaction {
     fn current(&self) -> Result<Arc<DatabaseTransaction>> {
         self.txn
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
             .ok_or_else(|| Error::msg("this transaction has already been committed or rolled back"))
     }
 
     fn take(&self) -> Result<DatabaseTransaction> {
         let txn =
-            self.txn.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take().ok_or_else(
+            self.txn.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take().ok_or_else(
                 || Error::msg("this transaction has already been committed or rolled back"),
             )?;
         Arc::try_unwrap(txn).map_err(|_| {
@@ -440,11 +442,11 @@ fn is_dead_connection(error: &sea_orm::DbErr) -> bool {
     use sea_orm::{DbErr, RuntimeErr};
     use std::io::ErrorKind;
 
-    let sqlx = match error {
-        DbErr::Query(RuntimeErr::SqlxError(e))
-        | DbErr::Exec(RuntimeErr::SqlxError(e))
-        | DbErr::Conn(RuntimeErr::SqlxError(e)) => e,
-        _ => return false,
+    let (DbErr::Query(RuntimeErr::SqlxError(sqlx))
+    | DbErr::Exec(RuntimeErr::SqlxError(sqlx))
+    | DbErr::Conn(RuntimeErr::SqlxError(sqlx))) = error
+    else {
+        return false;
     };
     match &**sqlx {
         sea_orm::sqlx::Error::Io(io) => matches!(

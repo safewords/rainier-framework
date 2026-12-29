@@ -134,6 +134,7 @@ where
 ///
 /// Worth asserting in a test that cares which endpoint a query reached, and
 /// worth checking at a boundary that is meant to have entered one.
+#[must_use]
 pub fn in_sticky_scope() -> bool {
     SCOPE.try_with(|_| ()).is_ok()
 }
@@ -185,7 +186,7 @@ impl Scope {
     /// pins are still true, and refusing to route a query because of it would
     /// turn an unrelated panic into a failed request.
     fn marks(&self) -> MutexGuard<'_, Vec<Mark>> {
-        self.marks.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.marks.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 
@@ -205,13 +206,12 @@ pub(crate) fn write_endpoint(connection: usize, choose: impl FnOnce() -> usize) 
             let mut marks = scope.marks();
             let at = mark(&mut marks, connection);
 
-            let chosen = match marks[at].write {
-                Some(chosen) => chosen,
-                None => {
-                    let chosen = choose();
-                    marks[at].write = Some(chosen);
-                    chosen
-                }
+            let chosen = if let Some(chosen) = marks[at].write {
+                chosen
+            } else {
+                let chosen = choose();
+                marks[at].write = Some(chosen);
+                chosen
             };
 
             // The whole point: from here on, a read in this scope is a read of

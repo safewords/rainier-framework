@@ -61,6 +61,7 @@
 
 use std::backtrace::Backtrace;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::fmt::Write as _;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock, Weak};
 use std::time::{Duration, Instant};
@@ -181,16 +182,19 @@ impl Lookout {
     }
 
     /// The configuration it was built with.
+    #[must_use]
     pub fn config(&self) -> &LookoutConfig {
         &self.inner.config
     }
 
     /// Where batches go.
+    #[must_use]
     pub fn store(&self) -> &Arc<dyn Store> {
         &self.inner.store
     }
 
     /// Whether it records anything at all.
+    #[must_use]
     pub fn is_enabled(&self) -> bool {
         self.inner.config.enabled
     }
@@ -230,6 +234,7 @@ impl Lookout {
 
     /// The global middleware that attaches the route, status and user to a
     /// request's batch. Put it anywhere in the global stack.
+    #[must_use]
     pub fn middleware(&self) -> LookoutMiddleware {
         LookoutMiddleware::new(self.clone())
     }
@@ -253,6 +258,7 @@ impl Lookout {
     /// nothing. Disabled, nothing is spawned. Dropping the handle stops the
     /// writer after a last flush; [`WriterHandle::shutdown`] does the same
     /// and waits for it.
+    #[must_use]
     pub fn start_writer(&self) -> WriterHandle {
         if !self.inner.config.enabled || self.inner.writer_started.swap(true, Ordering::SeqCst) {
             return WriterHandle { stop: None, task: None };
@@ -266,7 +272,7 @@ impl Lookout {
             loop {
                 tokio::select! {
                     _ = tick.tick() => {}
-                    _ = inner.wake.notified() => {}
+                    () = inner.wake.notified() => {}
                     _ = &mut stop_rx => {
                         inner.sweep();
                         inner.release_parked(Duration::ZERO);
@@ -298,6 +304,7 @@ impl Lookout {
     }
 
     /// How many closed batches were dropped because the channel was full.
+    #[must_use]
     pub fn dropped(&self) -> u64 {
         self.inner.dropped.load(Ordering::Relaxed)
     }
@@ -314,6 +321,7 @@ impl Lookout {
     }
 
     /// Whether [`pause`](Self::pause) is in force.
+    #[must_use]
     pub fn is_paused(&self) -> bool {
         self.inner.paused.load(Ordering::SeqCst)
     }
@@ -359,6 +367,7 @@ impl Lookout {
     /// lookout.describe_user(None, LookoutUser::new("42").name("Ada").email("ada@example.com"));
     /// # }
     /// ```
+    #[allow(clippy::must_use_candidate, reason = "called for its effect; the answer is optional")]
     pub fn describe_user(&self, batch: Option<&str>, user: crate::user::LookoutUser) -> bool {
         if !self.inner.config.capture.user && !self.inner.config.capture.user_id {
             return false;
@@ -428,6 +437,7 @@ impl Lookout {
     /// application has decided which to believe: put it **after** the
     /// application's `TrustProxies`, innermost of the global middleware. The
     /// framework does. See [`LookoutClientMiddleware`](crate::middleware::LookoutClientMiddleware).
+    #[must_use]
     pub fn client_middleware(&self) -> crate::middleware::LookoutClientMiddleware {
         crate::middleware::LookoutClientMiddleware::new(self.clone())
     }
@@ -451,14 +461,15 @@ impl Lookout {
             // browser's reports say what the session is and name the right
             // person. The session itself is the browser's.
             if let Some(context) = crate::rum::context_token(&rum.secret, &context) {
-                first.1.push_str(&format!(", {};desc=\"{context}\"", crate::rum::CONTEXT_METRIC));
+                let _ = write!(first.1, ", {};desc=\"{context}\"", crate::rum::CONTEXT_METRIC);
             }
             if let Some(user) = user.filter(|u| crate::rum::safe_header_text(u)) {
-                first.1.push_str(&format!(
+                let _ = write!(
+                    first.1,
                     ", {};desc=\"{}\"",
                     crate::rum::USER_METRIC,
                     crate::rum::user_token(&rum.secret, &user)
-                ));
+                );
             }
         }
         for (name, value) in headers {
@@ -503,6 +514,7 @@ impl Lookout {
     /// Answered from the unit of work the calling code runs in, without
     /// waiting on the subscriber: a batch's id is its unit's
     /// [`id_string`](Unit::id_string).
+    #[must_use]
     pub fn current_batch_id(&self) -> Option<String> {
         if !self.inner.active() {
             return None;
@@ -526,6 +538,7 @@ pub struct WriterHandle {
 impl WriterHandle {
     /// Whether this handle owns a running writer (the first
     /// [`Lookout::start_writer`] of an enabled Lookout).
+    #[must_use]
     pub fn is_running(&self) -> bool {
         self.task.as_ref().is_some_and(|t| !t.is_finished())
     }
@@ -590,7 +603,7 @@ pub(crate) struct BatchCell {
 
 impl BatchCell {
     pub(crate) fn lock(&self) -> std::sync::MutexGuard<'_, Option<Pending>> {
-        self.state.lock().unwrap_or_else(|e| e.into_inner())
+        self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     pub(crate) fn is_rejected(&self) -> bool {
@@ -624,7 +637,7 @@ impl BatchCell {
         use std::hash::{Hash as _, Hasher as _};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         family.hash(&mut hasher);
-        let mut taken = self.traces.lock().unwrap_or_else(|e| e.into_inner());
+        let mut taken = self.traces.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         taken.len() < MAX_CODE_TRACES_PER_BATCH && taken.insert(hasher.finish())
     }
 }
@@ -799,7 +812,7 @@ impl Inner {
                 return self.current_batch();
             }
         }
-        let open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+        let open = self.open.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if id.len() == 16 {
             if let Some(cell) = u64::from_str_radix(id, 16).ok().and_then(|u| open.get(&u)) {
                 return Some(Arc::clone(cell)).filter(|cell| !cell.ignored);
@@ -825,7 +838,7 @@ impl Inner {
         if !self.config.enabled {
             return None;
         }
-        let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+        let mut open = self.open.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(cell) = open.get(&unit.id()) {
             return Some(Arc::clone(cell));
         }
@@ -894,7 +907,7 @@ impl Inner {
     /// is gone every event of it has been handled, so nothing is lost.
     pub(crate) fn sweep(&self) {
         let gone: Vec<Arc<BatchCell>> = {
-            let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+            let mut open = self.open.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             let ids: Vec<u64> = open
                 .iter()
                 .filter(|(_, cell)| cell.unit_ref.strong_count() == 0)
@@ -1147,7 +1160,8 @@ impl Inner {
             if let Some((method, path)) = request {
                 // Held across all three looks, so the batch cannot close and
                 // park between "not parked" and "kept for it".
-                let mut parked = self.parked.lock().unwrap_or_else(|e| e.into_inner());
+                let mut parked =
+                    self.parked.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 // Parked: the request's batch closed, waiting for this.
                 let claimed = parked
                     .batches
@@ -1164,7 +1178,7 @@ impl Inner {
                 let open: Vec<Arc<BatchCell>> = self
                     .open
                     .lock()
-                    .unwrap_or_else(|e| e.into_inner())
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .values()
                     .filter(|c| c.kind == BatchKind::Request && !c.ignored)
                     .cloned()
@@ -1209,16 +1223,16 @@ impl Inner {
     /// the unit went without a word ([`sweep`](Self::sweep)).
     pub(crate) fn close_batch(&self, cell: &Arc<BatchCell>, done: Option<&UnitCompleted>) {
         let Some(mut pending) = cell.lock().take() else { return };
-        self.open.lock().unwrap_or_else(|e| e.into_inner()).remove(&cell.unit);
+        self.open.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&cell.unit);
         if cell.ignored {
             return;
         }
         if let Some(done) = done {
             if pending.trace_id.is_none() {
-                pending.trace_id = done.trace_id.clone();
+                pending.trace_id.clone_from(&done.trace_id);
             }
             if pending.name.is_none() && pending.kind != BatchKind::Request {
-                pending.name = done.name.clone();
+                pending.name.clone_from(&done.name);
             }
         }
         match pending.root.take() {
@@ -1263,7 +1277,7 @@ impl Inner {
             && !reported
             && pending.status.is_some_and(|s| s >= awaited)
         {
-            let mut parked = self.parked.lock().unwrap_or_else(|e| e.into_inner());
+            let mut parked = self.parked.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             // Its failure was heard first and is waiting for it.
             let early = parked
                 .failures
@@ -1291,7 +1305,7 @@ impl Inner {
     /// Release parked batches older than `older_than`.
     fn release_parked(&self, older_than: Duration) {
         let due: Vec<Pending> = {
-            let mut parked = self.parked.lock().unwrap_or_else(|e| e.into_inner());
+            let mut parked = self.parked.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             let now = Instant::now();
             let (due, keep): (Vec<_>, Vec<_>) =
                 parked.batches.drain(..).partition(|(at, _)| now.duration_since(*at) >= older_than);
@@ -1323,7 +1337,7 @@ impl Inner {
             pending.duration_us =
                 Some(u64::try_from(pending.started.elapsed().as_micros()).unwrap_or(u64::MAX));
         }
-        self.send(Closed { pending })
+        self.send(Closed { pending });
     }
 
     /// `try_send`; full means dropped and counted.
@@ -1373,7 +1387,7 @@ impl Inner {
             let rest = waiting.split_off(waiting.len().min(size));
             let chunk = std::mem::replace(&mut waiting, rest);
             // On the writer's task, after the requests and jobs have ended.
-            let (kept, counted, held) = sort_closed(&self.config, &self.host, chunk);
+            let (kept, counted, held) = sort_closed(&self.config, self.host.as_ref(), chunk);
             if !held.is_empty() {
                 let ttl = Duration::from_secs(self.config.rum.hold_seconds);
                 let result = tracing::Instrument::instrument(
@@ -1386,7 +1400,8 @@ impl Inner {
                 }
             }
             {
-                let mut counts = self.counts.lock().unwrap_or_else(|e| e.into_inner());
+                let mut counts =
+                    self.counts.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 counts.extend(counted);
                 if counts.len() > COUNTS_COMBINE_AT {
                     let all = std::mem::take(&mut *counts);
@@ -1402,7 +1417,8 @@ impl Inner {
             self.write(&span, kept, counted).await;
         }
         let due = {
-            let last = self.counts_written.lock().unwrap_or_else(|e| e.into_inner());
+            let last =
+                self.counts_written.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             last.elapsed() >= COUNTS_EVERY
         };
         if !kept_any && (force || due) {
@@ -1419,7 +1435,7 @@ impl Inner {
         if rows.is_empty() || !self.active() {
             return;
         }
-        let mut counts = self.counts.lock().unwrap_or_else(|e| e.into_inner());
+        let mut counts = self.counts.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         counts.extend(rows);
         if counts.len() > COUNTS_COMBINE_AT {
             let all = std::mem::take(&mut *counts);
@@ -1429,8 +1445,11 @@ impl Inner {
 
     /// The counts added up since the last write, combined, and the clock reset.
     fn take_counts(&self) -> Vec<crate::entry::Aggregate> {
-        *self.counts_written.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
-        let all = std::mem::take(&mut *self.counts.lock().unwrap_or_else(|e| e.into_inner()));
+        *self.counts_written.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
+            Instant::now();
+        let all = std::mem::take(
+            &mut *self.counts.lock().unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
         crate::aggregate::combine(all)
     }
 
@@ -1454,7 +1473,8 @@ impl Inner {
     /// the bus: reporting it would be recorded, written, fail, and report.
     fn log_store_error(&self, span: &tracing::Span, error: &rainier_support::Error) {
         let every = Duration::from_millis(self.config.ingest.flush_interval_ms.max(1));
-        let mut last = self.last_store_error.lock().unwrap_or_else(|e| e.into_inner());
+        let mut last =
+            self.last_store_error.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if last.is_some_and(|at| at.elapsed() < every) {
             return;
         }
@@ -1481,7 +1501,7 @@ struct Kept {
 /// traces, and the roll-up of the entries of the ones not kept.
 fn sort_closed(
     config: &LookoutConfig,
-    host: &Option<String>,
+    host: Option<&String>,
     closed: Vec<Closed>,
 ) -> (Vec<Kept>, Vec<crate::entry::Aggregate>, Vec<Batch>) {
     let mut kept = Vec::new();
@@ -1489,7 +1509,7 @@ fn sort_closed(
     let mut counted: Vec<Entry> = Vec::new();
     for Closed { mut pending } in closed {
         let mut traces = std::mem::take(&mut pending.traces);
-        match finalize(config, pending, host.clone()) {
+        match finalize(config, pending, host.cloned()) {
             Finalized::Kept(batch) => {
                 let batch = *batch;
                 if !traces.is_empty() {
@@ -1862,7 +1882,7 @@ pub(crate) fn finalize(
     let id = pending.id.clone();
     let trace_id = pending.trace_id.clone().unwrap_or_else(|| pending.id.clone());
     for entry in &mut pending.entries {
-        entry.batch_id = id.clone();
+        entry.batch_id.clone_from(&id);
         for tag in &entry.tags {
             if matches!(tag.as_str(), "slow" | "failed" | "n_plus_one") {
                 tags.insert(tag.clone());
@@ -2040,8 +2060,7 @@ fn batch_summary(pending: &Pending) -> String {
             .entries
             .iter()
             .find(|e| e.entry_type == EntryType::Exception)
-            .map(|e| e.summary.clone())
-            .unwrap_or_else(|| "other".to_string()),
+            .map_or_else(|| "other".to_string(), |e| e.summary.clone()),
     }
 }
 
@@ -3066,7 +3085,7 @@ mod tests {
     fn job(rig: &Rig, outcome: &'static str, trace: Option<&str>) {
         let _bus = rainier_events::set_default(Arc::clone(&rig.events));
         let job = Unit::open_or_join(UnitKind::Job, Some("SendInvoice".into()), None);
-        let _entered = job.as_ref().map(|job| job.enter());
+        let _entered = job.as_ref().map(rainier_events::Unit::enter);
         query("UPDATE invoices SET sent = 1");
         // The trace is learned after the unit opened, from the job's
         // stored `traceparent`.

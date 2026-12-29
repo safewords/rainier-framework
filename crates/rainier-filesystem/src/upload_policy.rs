@@ -108,6 +108,7 @@ pub struct SigningContext {
 ///
 /// `now` is taken rather than read so the signature is reproducible in a test;
 /// production passes `Utc::now()`.
+#[must_use]
 pub fn sign(
     ctx: &SigningContext,
     conditions: &UploadConditions,

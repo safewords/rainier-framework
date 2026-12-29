@@ -53,6 +53,7 @@
 //! [`LookoutConfig::log_level`]: crate::config::LookoutConfig::log_level
 
 use std::backtrace::Backtrace;
+use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -269,8 +270,7 @@ impl Inner {
         let level = fields
             .get("level")
             .map(render)
-            .map(|l| l.to_ascii_lowercase())
-            .unwrap_or_else(|| "info".to_string());
+            .map_or_else(|| "info".to_string(), |l| l.to_ascii_lowercase());
         let Some(parsed) = crate::recorder::parse_level(&level) else { return };
         if parsed > threshold {
             return;
@@ -298,9 +298,7 @@ impl Inner {
             batch_id: String::new(),
             entry_type: EntryType::Log,
             span_id: None,
-            parent_span_id: Some(
-                cx.parent().map(span_id).unwrap_or_else(|| cell.root_span.clone()),
-            ),
+            parent_span_id: Some(cx.parent().map_or_else(|| cell.root_span.clone(), span_id)),
             family_hash: Some(format!("{level} {}", normalize_digits(&message))),
             summary: truncate(&message, 200),
             occurred_at: DateTime::<Utc>::from(cx.at()),
@@ -313,7 +311,8 @@ impl Inner {
 
     /// A unit is over and every event of it has been handled.
     pub(crate) fn on_unit_completed(&self, done: &UnitCompleted) {
-        let cell = self.open.lock().unwrap_or_else(|e| e.into_inner()).remove(&done.id);
+        let cell =
+            self.open.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&done.id);
         if let Some(cell) = cell {
             self.close_batch(&cell, Some(done));
         }
@@ -385,8 +384,7 @@ fn build_entry(config: &LookoutConfig, draft: Draft, parent: Option<String>) -> 
         }
         (EntryType::Cache, kind) => {
             let op = t("cache.operation")
-                .map(str::to_string)
-                .unwrap_or_else(|| kind.trim_start_matches("cache.").to_string());
+                .map_or_else(|| kind.trim_start_matches("cache.").to_string(), str::to_string);
             let family = match t("cache.store") {
                 Some(store) => format!("{op} ({store})"),
                 None => op.clone(),
@@ -452,11 +450,11 @@ fn build_entry(config: &LookoutConfig, draft: Draft, parent: Option<String>) -> 
             let transport = t("mail.transport").unwrap_or("mail");
             let mut summary = format!("mail via {transport}");
             if let Some(n) = num("mail.recipients") {
-                summary.push_str(&format!(" to {n} recipient(s)"));
+                let _ = write!(summary, " to {n} recipient(s)");
             }
             if config.capture.mail {
                 if let Some(subject) = t("mail.subject") {
-                    summary.push_str(&format!(": {}", truncate(subject, 200)));
+                    let _ = write!(summary, ": {}", truncate(subject, 200));
                 }
             }
             (Some(transport.to_string()), summary)

@@ -113,6 +113,7 @@ impl Keys {
     }
 
     /// The stream holding ready jobs.
+    #[must_use]
     pub fn stream(&self, queue: &str) -> String {
         format!("{}{queue}", self.prefix)
     }
@@ -121,16 +122,19 @@ impl Keys {
     ///
     /// Separate because a stream cannot express a delay: an entry is available
     /// the moment it is added.
+    #[must_use]
     pub fn delayed(&self, queue: &str) -> String {
         format!("{}{queue}:delayed", self.prefix)
     }
 
     /// The list of jobs that exhausted their attempts.
+    #[must_use]
     pub fn failed(&self, queue: &str) -> String {
         format!("{}{queue}:failed", self.prefix)
     }
 
     /// All three — what `clear` removes.
+    #[must_use]
     pub fn all(&self, queue: &str) -> Vec<String> {
         vec![self.stream(queue), self.delayed(queue), self.failed(queue)]
     }
@@ -152,6 +156,7 @@ impl RedisQueue {
 
     /// Use a client you already have — the point of sharing one connector
     /// between the cache, the broadcaster and this.
+    #[must_use]
     pub fn new(client: RedisClient) -> Self {
         Self {
             client,
@@ -162,6 +167,7 @@ impl RedisQueue {
     }
 
     /// Prefix every key. For two applications sharing one Redis.
+    #[must_use]
     pub fn with_prefix(mut self, prefix: impl Into<String>) -> Self {
         self.keys = Keys::new(prefix);
         self
@@ -172,6 +178,7 @@ impl RedisQueue {
     /// The same trade as every visibility timeout: too short and a slow job is
     /// run twice, too long and a job from a dead worker waits. It must exceed
     /// the longest a job legitimately takes.
+    #[must_use]
     pub fn with_reservation(mut self, reservation: Duration) -> Self {
         self.reservation = reservation;
         self
@@ -181,6 +188,7 @@ impl RedisQueue {
     ///
     /// Defaults to the hostname and process id, which is enough to tell two
     /// workers apart in a log.
+    #[must_use]
     pub fn as_consumer(mut self, name: impl Into<String>) -> Self {
         self.consumer = name.into();
         self
@@ -213,6 +221,7 @@ impl RedisQueue {
     }
 
     /// The keys this queue writes to.
+    #[must_use]
     pub fn keys(&self) -> &Keys {
         &self.keys
     }
@@ -259,7 +268,7 @@ impl Queue for RedisQueue {
         "redis"
     }
 
-    fn push<'a>(&'a self, job: QueuedJob) -> BoxFuture<'a, Result<String>> {
+    fn push(&self, job: QueuedJob) -> BoxFuture<'_, Result<String>> {
         Box::pin(async move {
             let body = Self::encode(&job)?;
             let now = Utc::now();

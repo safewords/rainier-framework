@@ -22,6 +22,7 @@ impl SocketId {
     }
 
     /// The id as a number, for logs and for keying a map.
+    #[must_use]
     pub fn get(self) -> u64 {
         self.0
     }
@@ -50,8 +51,7 @@ pub fn instance_id() -> &'static str {
     INSTANCE.get_or_init(|| {
         let micros = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map(|since| since.as_micros())
-            .unwrap_or_default();
+            .map_or_default(|since| since.as_micros());
 
         format!("{micros:x}")
     })
@@ -130,6 +130,7 @@ impl Socket {
     }
 
     /// This connection's id.
+    #[must_use]
     pub fn id(&self) -> SocketId {
         self.id
     }
@@ -149,17 +150,20 @@ impl Socket {
     /// Sending the bare [`id`](Self::id) instead works on one replica and
     /// fails quietly on two: every replica has a socket `7`, so "everyone
     /// except 7" would silence an unrelated browser on each of the others.
+    #[must_use]
     pub fn identity(&self) -> String {
         format!("{}.{}", instance_id(), self.id.get())
     }
 
     /// The path it connected to.
+    #[must_use]
     pub fn path(&self) -> &str {
         &self.path
     }
 
     /// A route parameter captured from the path — `rooms/{room}` gives
     /// `room`.
+    #[must_use]
     pub fn param(&self, name: &str) -> Option<&str> {
         self.params.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
     }
@@ -182,6 +186,7 @@ impl Socket {
     }
 
     /// Every captured parameter.
+    #[must_use]
     pub fn params(&self) -> &[(String, String)] {
         &self.params
     }
@@ -221,6 +226,7 @@ impl Socket {
 
     /// Whether this handle has been asked to close, or the connection has
     /// gone.
+    #[must_use]
     pub fn is_closed(&self) -> bool {
         self.closed.load(Ordering::SeqCst) || self.outbound.is_closed()
     }
@@ -256,6 +262,7 @@ pub const CLIENT_CLOSED: u16 = 499;
 ///
 /// assert!(!is_disconnect(&Error::internal("a real fault")));
 /// ```
+#[must_use]
 pub fn is_disconnect(error: &Error) -> bool {
     error.status() == CLIENT_CLOSED
 }

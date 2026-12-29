@@ -27,6 +27,7 @@ pub struct Response {
 
 impl Response {
     /// An empty response with `status`.
+    #[must_use]
     pub fn new(status: StatusCode) -> Self {
         Self { status, headers: HeaderMap::new(), body: Body::Empty, extensions: Extensions::new() }
     }
@@ -37,6 +38,7 @@ impl Response {
     }
 
     /// `204 No Content`.
+    #[must_use]
     pub fn no_content() -> Self {
         Self::new(StatusCode::NO_CONTENT)
     }
@@ -137,12 +139,14 @@ impl Response {
     // --- builders ----------------------------------------------------------
 
     /// Replace the status.
+    #[must_use]
     pub fn with_status(mut self, status: StatusCode) -> Self {
         self.status = status;
         self
     }
 
     /// Replace the body.
+    #[must_use]
     pub fn with_body(mut self, body: impl Into<Body>) -> Self {
         self.body = body.into();
         self
@@ -153,6 +157,7 @@ impl Response {
     /// An invalid name or value is dropped rather than panicking: header
     /// content often comes from configuration or user data, and taking down a
     /// request for it would be worse than omitting it.
+    #[must_use]
     pub fn with_header(mut self, name: &str, value: &str) -> Self {
         if let (Ok(name), Ok(value)) = (HeaderName::try_from(name), HeaderValue::from_str(value)) {
             self.headers.insert(name, value);
@@ -161,6 +166,7 @@ impl Response {
     }
 
     /// Append a header, keeping any existing ones of that name.
+    #[must_use]
     pub fn with_added_header(mut self, name: &str, value: &str) -> Self {
         if let (Ok(name), Ok(value)) = (HeaderName::try_from(name), HeaderValue::from_str(value)) {
             self.headers.append(name, value);
@@ -169,16 +175,19 @@ impl Response {
     }
 
     /// Set `Content-Type`.
+    #[must_use]
     pub fn with_content_type(self, content_type: &str) -> Self {
         self.with_header("content-type", content_type)
     }
 
     /// Attach a `Set-Cookie` header. Several cookies may be attached.
+    #[must_use]
     pub fn with_cookie(self, cookie: &Cookie) -> Self {
         self.with_added_header("set-cookie", &cookie.to_set_cookie())
     }
 
     /// Instruct the client to drop a cookie.
+    #[must_use]
     pub fn without_cookie(self, name: &str) -> Self {
         self.with_cookie(&Cookie::removal(name))
     }
@@ -399,7 +408,7 @@ pub struct RenderedError {
     /// short label.
     ///
     /// Qualified rather than bare: the type is not in scope in this file — the
-    /// field below is a `String` — so `[`ErrorKind`]` resolved to nothing, and
+    /// field below is a `String` — so `[``ErrorKind``]` resolved to nothing, and
     /// this crate denies `rustdoc::broken_intra_doc_links`. That had the whole
     /// `rustdoc` job failing, which is also why nothing else in it was being
     /// checked.

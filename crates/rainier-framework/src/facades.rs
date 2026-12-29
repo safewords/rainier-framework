@@ -38,6 +38,7 @@ impl Views {
     }
 
     /// The engine.
+    #[must_use]
     pub fn engine(&self) -> &Arc<dyn ViewEngine> {
         &self.0
     }
@@ -173,6 +174,7 @@ impl Storage {
     /// configuration bug rather than a runtime condition. Reach for
     /// [`Facade::try_instance`](rainier_container::Facade::try_instance) where
     /// degrading is the right behaviour.
+    #[must_use]
     pub fn disk(name: &str) -> Option<rainier_filesystem::Storage> {
         <Self as rainier_container::Facade>::instance().disk(name)
     }
@@ -215,7 +217,7 @@ mod tests {
     static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     fn install(build: impl FnOnce(&Application)) -> std::sync::MutexGuard<'static, ()> {
-        let guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let guard = SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let app = Application::new(".");
         build(&app);
         set_facade_application(Arc::new(app));

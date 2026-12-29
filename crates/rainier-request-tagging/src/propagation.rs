@@ -67,6 +67,7 @@ thread_local! {
 /// `None` outside any trace — a console command, a test, a process with
 /// telemetry off — and an outbound call then sends no header, which is what it
 /// sent before any of this existed.
+#[must_use]
 pub fn current() -> Option<String> {
     if let Some(header) = from_span(&tracing::Span::current()) {
         return Some(header);
@@ -81,6 +82,7 @@ pub fn current() -> Option<String> {
 /// What an outbound call puts on the wire: the client span it opened, so the
 /// server it reaches hangs off that span rather than off the request that
 /// caused it.
+#[must_use]
 pub fn for_span(span: &tracing::Span) -> Option<String> {
     if let Some(header) = from_span(span) {
         return Some(header);
@@ -103,6 +105,7 @@ pub fn for_span(span: &tracing::Span) -> Option<String> {
 /// request to the same service would otherwise name the same parent.
 ///
 /// `None` outside any trace, and the call then sends no header.
+#[must_use]
 pub fn outbound(span: &tracing::Span) -> Option<String> {
     if let Some(header) = from_span(span) {
         return Some(header);
@@ -139,6 +142,7 @@ pub fn scope<F: Future>(traceparent: Option<String>, future: F) -> Scoped<F> {
 ///
 /// What a [`scope`] should hold for a request or a job: anything it calls
 /// names this service as its parent rather than the caller's caller.
+#[must_use]
 pub fn child_of(incoming: &TraceContext) -> String {
     incoming.child().to_header()
 }
@@ -168,7 +172,7 @@ impl<F: Future> Future for Scoped<F> {
 
 impl<F> std::fmt::Debug for Scoped<F> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Scoped").field("traceparent", &self.traceparent).finish()
+        f.debug_struct("Scoped").field("traceparent", &self.traceparent).finish_non_exhaustive()
     }
 }
 

@@ -68,6 +68,7 @@ impl StartSession {
     ///
     /// For a store whose sessions must expire to the second after the last
     /// request; the default suits everything else.
+    #[must_use]
     pub fn touch_every_request(mut self) -> Self {
         self.touches = TouchLedger::with_interval(std::time::Duration::ZERO);
         self
@@ -75,6 +76,7 @@ impl StartSession {
 
     /// Take the settings and the store from a manager — the usual way, since
     /// the manager is what the container holds.
+    #[must_use]
     pub fn from_manager(manager: &SessionManager) -> Self {
         Self::with_config(Arc::clone(manager.store()), manager.config().clone())
     }
@@ -356,7 +358,7 @@ impl std::fmt::Debug for StartSession {
         f.debug_struct("StartSession")
             .field("store", &self.store.name())
             .field("cookie", &self.config.cookie)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -1009,7 +1011,7 @@ mod tests {
             .iter()
             .filter_map(|v| v.to_str().ok())
             .filter(|v| v.starts_with(&config.cookie))
-            .map(|v| v.to_string())
+            .map(std::string::ToString::to_string)
             .collect();
 
         assert!(set_cookie.is_empty(), "the session cookie must not move: {set_cookie:?}");

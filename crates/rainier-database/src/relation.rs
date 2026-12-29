@@ -60,11 +60,13 @@ pub struct RelationKey(String);
 
 impl RelationKey {
     /// The key for a column value.
+    #[must_use]
     pub fn new(value: &Value) -> Self {
         Self(normalise(value))
     }
 
     /// The key for a value read back out of a row.
+    #[must_use]
     pub fn from_cell(cell: &crate::row::Cell) -> Self {
         match cell.to_value() {
             Some(value) => Self::new(&value),
@@ -73,6 +75,7 @@ impl RelationKey {
     }
 
     /// The key as text.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -91,7 +94,7 @@ impl std::fmt::Display for RelationKey {
 fn normalise(value: &Value) -> String {
     macro_rules! int {
         ($v:expr) => {
-            $v.map(|n| (n as i128).to_string()).unwrap_or_else(null)
+            $v.map(|n| i128::from(n).to_string()).unwrap_or_else(null)
         };
     }
 
@@ -104,10 +107,10 @@ fn normalise(value: &Value) -> String {
         Value::SmallUnsigned(v) => int!(*v),
         Value::Unsigned(v) => int!(*v),
         Value::BigUnsigned(v) => int!(*v),
-        Value::Bool(v) => v.map(|b| b.to_string()).unwrap_or_else(null),
-        Value::String(v) => v.as_ref().map(|s| s.to_string()).unwrap_or_else(null),
-        Value::Char(v) => v.map(|c| c.to_string()).unwrap_or_else(null),
-        Value::Bytes(v) => v.as_ref().map(|b| hex(b)).unwrap_or_else(null),
+        Value::Bool(v) => v.map_or_else(null, |b| b.to_string()),
+        Value::String(v) => v.clone().unwrap_or_else(null),
+        Value::Char(v) => v.map_or_else(null, |c| c.to_string()),
+        Value::Bytes(v) => v.as_ref().map_or_else(null, |b| hex(b)),
         // Floats, dates and anything a driver adds later. Debug is stable
         // enough for a lookup key, and a float key is a mistake anyway.
         other => format!("{other:?}"),
@@ -170,6 +173,7 @@ impl<C> Related<C> {
     }
 
     /// The column the map is keyed by.
+    #[must_use]
     pub fn near_key(&self) -> &str {
         &self.near_key
     }
@@ -178,6 +182,7 @@ impl<C> Related<C> {
     ///
     /// For handing a controller something to serialise: a `Vec<(Post, Vec<Comment>)>`
     /// rather than two collections and a lookup.
+    #[must_use]
     pub fn zip<N: Model>(mut self, near: Vec<N>) -> Vec<(N, Vec<C>)> {
         near.into_iter()
             .map(|model| {
@@ -225,6 +230,7 @@ impl RelatedCounts {
     }
 
     /// The total across every parent.
+    #[must_use]
     pub fn total(&self) -> u64 {
         self.counts.values().sum()
     }
@@ -318,6 +324,7 @@ pub struct HasMany<P, C> {
 
 impl<P: Model, C: Model> HasMany<P, C> {
     /// With the conventional keys: `posts.user_id` matched against `users.id`.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             foreign_key: conventional_foreign_key::<P>(),
@@ -328,12 +335,14 @@ impl<P: Model, C: Model> HasMany<P, C> {
     }
 
     /// The column on the child pointing back at the parent.
+    #[must_use]
     pub fn foreign_key(mut self, column: impl Into<String>) -> Self {
         self.foreign_key = column.into();
         self
     }
 
     /// The column on the parent the child points at. Defaults to its key.
+    #[must_use]
     pub fn local_key(mut self, column: impl Into<String>) -> Self {
         self.local_key = column.into();
         self
@@ -344,6 +353,7 @@ impl<P: Model, C: Model> HasMany<P, C> {
     /// A `limit` here limits the **whole** query, not each parent's share: one
     /// query cannot take the newest three per parent without a window function,
     /// and pretending otherwise would silently drop rows.
+    #[must_use]
     pub fn matching(mut self, criteria: Criteria) -> Self {
         self.criteria = criteria;
         self
@@ -409,23 +419,27 @@ pub struct HasOne<P, C>(HasMany<P, C>);
 
 impl<P: Model, C: Model> HasOne<P, C> {
     /// With the conventional keys.
+    #[must_use]
     pub fn new() -> Self {
         Self(HasMany::new())
     }
 
     /// The column on the child pointing back at the parent.
+    #[must_use]
     pub fn foreign_key(mut self, column: impl Into<String>) -> Self {
         self.0 = self.0.foreign_key(column);
         self
     }
 
     /// The column on the parent the child points at.
+    #[must_use]
     pub fn local_key(mut self, column: impl Into<String>) -> Self {
         self.0 = self.0.local_key(column);
         self
     }
 
     /// Narrow or order the children.
+    #[must_use]
     pub fn matching(mut self, criteria: Criteria) -> Self {
         self.0 = self.0.matching(criteria);
         self
@@ -481,6 +495,7 @@ pub struct BelongsTo<C, P> {
 
 impl<C: Model, P: Model> BelongsTo<C, P> {
     /// With the conventional keys: `posts.user_id` matched against `users.id`.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             foreign_key: conventional_foreign_key::<P>(),
@@ -491,18 +506,21 @@ impl<C: Model, P: Model> BelongsTo<C, P> {
     }
 
     /// The column on this model that points at the owner.
+    #[must_use]
     pub fn foreign_key(mut self, column: impl Into<String>) -> Self {
         self.foreign_key = column.into();
         self
     }
 
     /// The column on the owner being pointed at. Defaults to its key.
+    #[must_use]
     pub fn owner_key(mut self, column: impl Into<String>) -> Self {
         self.owner_key = column.into();
         self
     }
 
     /// Narrow the owners — rare, but a soft-delete scope belongs here.
+    #[must_use]
     pub fn matching(mut self, criteria: Criteria) -> Self {
         self.criteria = criteria;
         self
@@ -601,6 +619,7 @@ impl<P: Model, C: Model> BelongsToMany<P, C> {
 
     /// The pivot's conventional name: the two tables' singulars, in
     /// alphabetical order — `post_tag`.
+    #[must_use]
     pub fn conventional_pivot() -> String {
         let mut sides =
             [str::snake(P::model_name()), str::snake(C::model_name())].map(|s| str::singular(&s));
@@ -609,36 +628,42 @@ impl<P: Model, C: Model> BelongsToMany<P, C> {
     }
 
     /// The pivot column pointing at the parent.
+    #[must_use]
     pub fn parent_pivot_key(mut self, column: impl Into<String>) -> Self {
         self.parent_pivot_key = column.into();
         self
     }
 
     /// The pivot column pointing at the related model.
+    #[must_use]
     pub fn related_pivot_key(mut self, column: impl Into<String>) -> Self {
         self.related_pivot_key = column.into();
         self
     }
 
     /// The parent column the pivot points at. Defaults to its key.
+    #[must_use]
     pub fn parent_key(mut self, column: impl Into<String>) -> Self {
         self.parent_key = column.into();
         self
     }
 
     /// The related column the pivot points at. Defaults to its key.
+    #[must_use]
     pub fn related_key(mut self, column: impl Into<String>) -> Self {
         self.related_key = column.into();
         self
     }
 
     /// Narrow or order the related rows.
+    #[must_use]
     pub fn matching(mut self, criteria: Criteria) -> Self {
         self.criteria = criteria;
         self
     }
 
     /// The pivot table's name.
+    #[must_use]
     pub fn pivot(&self) -> &str {
         &self.pivot
     }

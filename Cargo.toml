@@ -217,6 +217,50 @@ quote = "1"
 syn = { version = "3", features = ["full"] }
 
 [workspace.lints.clippy]
+# Pedantic everywhere, and the list below is every lint of it that does not
+# apply here, each with why. To add one, say why too. A lint that is wrong in
+# one place is allowed in that place, with a `reason`.
+pedantic = { level = "warn", priority = -1 }
+
+# Numeric casts. Each was read when pedantic was turned on (the ones that could
+# go wrong were fixed); what is left is bounded by construction, a duration in
+# milliseconds, a bit pattern, or a float figure for a dashboard.
+cast_possible_truncation = "allow"
+cast_possible_wrap = "allow"
+cast_precision_loss = "allow"
+cast_sign_loss = "allow"
+
+# A `# Errors` or `# Panics` heading on every function. Nearly every fallible
+# function returns the one framework error, and nearly every panic is a
+# poisoned lock, so the headings would repeat one sentence several hundred
+# times. An error or a panic a caller must handle belongs in the doc's prose.
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+
+# Its suggestions tighten public signatures: on a trait's default method,
+# `&str` becomes `&'static str`, and every implementation that borrows from
+# `self` stops compiling.
+unnecessary_literal_bound = "allow"
+# `assert_eq!(x, [])`, its suggestion, often has no type to infer.
+assert_is_empty = "allow"
+# The public API takes values on purpose (`impl ConfigKey<T>`, `Arc<dyn …>`),
+# as do functions passed to `map_err`.
+needless_pass_by_value = "allow"
+# The trait is async; an implementation that happens not to await still is.
+unused_async_trait_impl = "allow"
+
+# Matters of taste, where the code is the clearer for it: arms kept apart
+# because each carries its own comment, a helper next to its one use, a method
+# that reads as one, hex digests of a few bytes, settings that are booleans.
+default_trait_access = "allow"
+format_collect = "allow"
+items_after_statements = "allow"
+match_same_arms = "allow"
+similar_names = "allow"
+struct_excessive_bools = "allow"
+too_many_lines = "allow"
+unused_self = "allow"
+
 # `unwrap_err()` requires the `Ok` type to be `Debug`, which a `Vec<Arc<dyn
 # Trait>>` cannot be. `result.err().expect("â€¦")` is the way to assert on the
 # error of such a call, and it is used deliberately throughout the tests.

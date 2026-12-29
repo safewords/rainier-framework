@@ -69,11 +69,13 @@ impl PhpCache {
     }
 
     /// The full key `key` lives at.
+    #[must_use]
     pub fn key(&self, key: &str) -> String {
         format!("{}{key}", self.prefix)
     }
 
     /// The store underneath.
+    #[must_use]
     pub fn store(&self) -> &Arc<dyn Cache> {
         &self.store
     }
@@ -100,15 +102,17 @@ impl PhpCache {
 
     /// The entries tagged with every one of `names`, under the Redis id
     /// scheme. See [`tags_with`](Self::tags_with) for the other.
+    #[must_use]
     pub fn tags(&self, names: &[&str]) -> TaggedPhpCache {
         self.tags_with(names, TagIds::Fixed)
     }
 
     /// The entries tagged with `names`, under an explicit id scheme.
+    #[must_use]
     pub fn tags_with(&self, names: &[&str], ids: TagIds) -> TaggedPhpCache {
         TaggedPhpCache {
             cache: self.clone(),
-            names: names.iter().map(|name| name.to_string()).collect(),
+            names: names.iter().map(std::string::ToString::to_string).collect(),
             ids,
         }
     }
@@ -188,6 +192,7 @@ impl TaggedPhpCache {
 }
 
 /// `sha1(namespace) + ":" + key`.
+#[must_use]
 pub fn tagged_key(namespace: &str, key: &str) -> String {
     let digest = Sha1::digest(namespace.as_bytes());
     let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
@@ -195,6 +200,7 @@ pub fn tagged_key(namespace: &str, key: &str) -> String {
 }
 
 /// What the PHP side would store for `value`.
+#[must_use]
 pub fn encode(value: &Value) -> Vec<u8> {
     match value {
         // Numbers raw, so `INCRBY` and `INCRBYFLOAT` work on them.

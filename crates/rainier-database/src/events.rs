@@ -135,6 +135,7 @@ impl QueryExecuted {
     /// Copies the statement and nothing else; a code trace is taken here, on
     /// the thread that ran it, only when it was slower than a subscriber
     /// asked about.
+    #[must_use]
     pub fn new(
         dialect: Dialect,
         sql: &str,
@@ -162,22 +163,26 @@ impl QueryExecuted {
     }
 
     /// `db.query.text`: the sanitised statement.
+    #[must_use]
     pub fn sql(&self) -> &str {
         &self.described().sql
     }
 
     /// `db.operation.name`: the statement's first keyword, upper-cased.
+    #[must_use]
     pub fn operation(&self) -> Option<&str> {
         self.described().operation.as_deref()
     }
 
     /// `db.collection.name`: the table the statement names, when it can be
     /// read.
+    #[must_use]
     pub fn collection(&self) -> Option<&str> {
         self.described().collection.as_deref()
     }
 
     /// The span's `otel.name`: `SELECT users`, `SELECT`, or the system.
+    #[must_use]
     pub fn otel_name(&self) -> String {
         match (self.operation(), self.collection()) {
             (Some(operation), Some(collection)) => format!("{operation} {collection}"),
@@ -545,7 +550,7 @@ mod tests {
             model_type,
             table: table.to_string(),
             action,
-            keys: keys.map(|keys| keys.iter().map(|k| k.to_string()).collect()),
+            keys: keys.map(|keys| keys.iter().map(std::string::ToString::to_string).collect()),
         }
     }
 

@@ -31,6 +31,7 @@ impl Address {
     /// getting the escaping subtly wrong would be a header-injection hole, and
     /// an email that arrives without a display name is a much smaller problem
     /// than one that arrives with an extra `Bcc:`.
+    #[must_use]
     pub fn to_header(&self) -> String {
         match &self.name {
             Some(name) if is_safe_display_name(name) => format!("{name} <{}>", self.address()),
@@ -46,6 +47,7 @@ impl Address {
     }
 
     /// Whether this looks like a deliverable address.
+    #[must_use]
     pub fn is_valid(&self) -> bool {
         let Some((local, domain)) = self.email.split_once('@') else {
             return false;
@@ -111,41 +113,48 @@ impl Envelope {
     }
 
     /// Set the sender.
+    #[must_use]
     pub fn from(mut self, address: impl Into<Address>) -> Self {
         self.from = Some(address.into());
         self
     }
 
     /// Add a recipient.
+    #[must_use]
     pub fn to(mut self, address: impl Into<Address>) -> Self {
         self.to.push(address.into());
         self
     }
 
     /// Add a carbon copy.
+    #[must_use]
     pub fn cc(mut self, address: impl Into<Address>) -> Self {
         self.cc.push(address.into());
         self
     }
 
     /// Add a blind carbon copy.
+    #[must_use]
     pub fn bcc(mut self, address: impl Into<Address>) -> Self {
         self.bcc.push(address.into());
         self
     }
 
     /// Add a reply-to address.
+    #[must_use]
     pub fn reply_to(mut self, address: impl Into<Address>) -> Self {
         self.reply_to.push(address.into());
         self
     }
 
     /// Every address that will actually receive the message.
+    #[must_use]
     pub fn recipients(&self) -> Vec<&Address> {
         self.to.iter().chain(&self.cc).chain(&self.bcc).collect()
     }
 
     /// Whether anyone will receive it.
+    #[must_use]
     pub fn has_recipients(&self) -> bool {
         !self.recipients().is_empty()
     }
@@ -179,6 +188,7 @@ impl Content {
     }
 
     /// Add a plain-text alternative view.
+    #[must_use]
     pub fn with_text_view(mut self, name: impl Into<String>) -> Self {
         if let Content::View { text, .. } = &mut self {
             *text = Some(name.into());
@@ -226,19 +236,20 @@ impl Attachment {
 
         let file_name = path
             .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "attachment".to_string());
+            .map_or_else(|| "attachment".to_string(), |name| name.to_string_lossy().into_owned());
 
         let content_type = guess_content_type(&file_name);
         Ok(Self { file_name, content_type, bytes })
     }
 
     /// The attachment's size in bytes.
+    #[must_use]
     pub fn size(&self) -> usize {
         self.bytes.len()
     }
 
     /// Its content, base64-encoded for a MIME part.
+    #[must_use]
     pub fn to_base64(&self) -> String {
         use base64::Engine as _;
         base64::engine::general_purpose::STANDARD.encode(&self.bytes)
@@ -246,8 +257,7 @@ impl Attachment {
 }
 
 fn guess_content_type(file_name: &str) -> String {
-    let extension =
-        file_name.rsplit_once('.').map(|(_, ext)| ext.to_ascii_lowercase()).unwrap_or_default();
+    let extension = file_name.rsplit_once('.').map_or_default(|(_, ext)| ext.to_ascii_lowercase());
 
     match extension.as_str() {
         "pdf" => "application/pdf",
@@ -284,12 +294,14 @@ pub struct Message {
 
 impl Message {
     /// A message with `envelope` and no body yet.
+    #[must_use]
     pub fn new(envelope: Envelope) -> Self {
         Self { envelope, html: None, text: None, attachments: Vec::new(), headers: Vec::new() }
     }
 
     /// Add an extra header. Values containing CR or LF are rejected, since
     /// that is how header injection works.
+    #[must_use]
     pub fn with_header(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
         let (name, value) = (name.into(), value.into());
         if !name.contains(['\r', '\n']) && !value.contains(['\r', '\n']) {
@@ -299,12 +311,14 @@ impl Message {
     }
 
     /// Whether the message has any body at all.
+    #[must_use]
     pub fn has_body(&self) -> bool {
         self.html.is_some() || self.text.is_some()
     }
 
     /// The body a text-only client would see: the plain-text part if there is
     /// one, otherwise the HTML stripped of its tags.
+    #[must_use]
     pub fn text_body(&self) -> String {
         match (&self.text, &self.html) {
             (Some(text), _) => text.clone(),

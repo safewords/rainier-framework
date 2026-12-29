@@ -15,6 +15,7 @@ pub const TOKEN_KEY: &str = "_token";
 /// A session id is a bearer credential, so it comes from the OS CSPRNG rather
 /// than a counter or a timestamp — anything guessable here is an account
 /// takeover.
+#[must_use]
 pub fn generate_session_id() -> String {
     use rand::Rng as _;
 
@@ -66,6 +67,7 @@ pub struct Session {
 
 impl Session {
     /// A fresh, empty session with a new id.
+    #[must_use]
     pub fn new() -> Self {
         Self::restore(generate_session_id(), SessionData::default())
     }
@@ -88,15 +90,17 @@ impl Session {
         // A panic in a handler must not make every later request fail on a
         // poisoned lock; the bag's invariants do not depend on the panicking
         // section having finished.
-        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// The session id, as it appears in the cookie.
+    #[must_use]
     pub fn id(&self) -> String {
         self.lock().id.clone()
     }
 
     /// Whether anything has changed and the session needs writing back.
+    #[must_use]
     pub fn is_dirty(&self) -> bool {
         self.lock().dirty
     }
@@ -105,6 +109,7 @@ impl Session {
     /// written, or flash data ages out or carries into the next request.
     /// A session that only had its values read does not, and the middleware
     /// then only [`touch`](crate::SessionStore::touch)es it.
+    #[must_use]
     pub fn needs_write(&self) -> bool {
         let state = self.lock();
         state.dirty || !state.flash_old.is_empty() || !state.flash_new.is_empty()
@@ -113,12 +118,14 @@ impl Session {
     // --- reading -----------------------------------------------------------
 
     /// A value, deserialised.
+    #[must_use]
     pub fn get<T: DeserializeOwned>(&self, key: &str) -> Option<T> {
         serde_json::from_value(self.lock().values.get(key)?.clone()).ok()
     }
 
     /// A value as a string: a number or a boolean as it would be written, and
     /// nothing for a stored null.
+    #[must_use]
     pub fn string(&self, key: &str) -> Option<String> {
         match self.lock().values.get(key)? {
             Value::Null => None,
@@ -128,26 +135,31 @@ impl Session {
     }
 
     /// The raw value.
+    #[must_use]
     pub fn value(&self, key: &str) -> Option<Value> {
         self.lock().values.get(key).cloned()
     }
 
     /// Whether the key is present and not null.
+    #[must_use]
     pub fn has(&self, key: &str) -> bool {
         matches!(self.lock().values.get(key), Some(value) if !value.is_null())
     }
 
     /// Every value.
+    #[must_use]
     pub fn all(&self) -> Map<String, Value> {
         self.lock().values.clone()
     }
 
     /// How many values are held.
+    #[must_use]
     pub fn len(&self) -> usize {
         self.lock().values.len()
     }
 
     /// Whether the session holds nothing.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
@@ -164,6 +176,7 @@ impl Session {
     }
 
     /// Read a value and remove it in one step.
+    #[allow(clippy::must_use_candidate, reason = "called for its effect too")]
     pub fn pull<T: DeserializeOwned>(&self, key: &str) -> Option<T> {
         let mut state = self.lock();
         let value = state.values.remove(key)?;
@@ -238,6 +251,7 @@ impl Session {
     // --- identity ----------------------------------------------------------
 
     /// The CSRF token, minted on first use.
+    #[allow(clippy::must_use_candidate, reason = "called for its effect too")]
     pub fn token(&self) -> String {
         if let Some(Value::String(token)) = self.lock().values.get(TOKEN_KEY) {
             return token.clone();
@@ -272,6 +286,7 @@ impl Session {
     // --- persistence -------------------------------------------------------
 
     /// Ids this session has left behind, for the store to delete.
+    #[must_use]
     pub fn superseded_ids(&self) -> Vec<String> {
         self.lock().superseded.clone()
     }
@@ -281,6 +296,7 @@ impl Session {
     /// Called once by the middleware, after the handler has run: values
     /// flashed by a *previous* request are dropped unless they were kept, and
     /// values flashed by *this* one become the next request's.
+    #[must_use]
     pub fn age_and_take(&self) -> SessionData {
         let mut state = self.lock();
 
@@ -292,7 +308,7 @@ impl Session {
         }
 
         let flash = std::mem::take(&mut state.flash_new);
-        state.flash_old = flash.clone();
+        state.flash_old.clone_from(&flash);
 
         SessionData { values: state.values.clone(), flash }
     }
@@ -353,8 +369,8 @@ mod tests {
         let session = Session::restore("id", SessionData::default());
         assert!(!session.is_dirty());
 
-        session.get::<u64>("absent");
-        session.has("absent");
+        let _ = session.get::<u64>("absent");
+        let _ = session.has("absent");
         assert!(!session.is_dirty(), "reads must not force a write");
 
         session.put("x", 1).unwrap();

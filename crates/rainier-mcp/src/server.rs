@@ -40,6 +40,7 @@ pub enum Access {
 
 impl Access {
     /// The client's name, when it is a named one.
+    #[must_use]
     pub fn client(&self) -> Option<&str> {
         match self {
             Access::Full => None,
@@ -48,6 +49,7 @@ impl Access {
     }
 
     /// Whether this caller may use `tool`.
+    #[must_use]
     pub fn may_call(&self, tool: &Tool) -> bool {
         match self {
             Access::Full => true,
@@ -67,6 +69,7 @@ pub struct Call {
 
 impl Call {
     /// A call with `arguments`, carried by `request`, with full access.
+    #[must_use]
     pub fn new(arguments: Map<String, Value>, request: Option<Arc<Request>>) -> Self {
         Self { arguments, request, access: Access::Full }
     }
@@ -79,22 +82,26 @@ impl Call {
     }
 
     /// What the caller was let in with.
+    #[must_use]
     pub fn access(&self) -> &Access {
         &self.access
     }
 
     /// The named client making the call, if it is one — what a tool that
     /// writes records as the actor.
+    #[must_use]
     pub fn client(&self) -> Option<&str> {
         self.access.client()
     }
 
     /// Every argument, as the client sent them.
+    #[must_use]
     pub fn arguments(&self) -> &Map<String, Value> {
         &self.arguments
     }
 
     /// One argument.
+    #[must_use]
     pub fn get(&self, name: &str) -> Option<&Value> {
         self.arguments.get(name).filter(|value| !value.is_null())
     }
@@ -106,6 +113,7 @@ impl Call {
 
     /// The HTTP request that carried the call — its headers, for a tool that
     /// decides by who is asking. `None` when the call did not come over HTTP.
+    #[must_use]
     pub fn request(&self) -> Option<&Request> {
         self.request.as_deref()
     }
@@ -172,16 +180,19 @@ impl ToolResult {
     }
 
     /// Whether this is a failure.
+    #[must_use]
     pub fn is_error(&self) -> bool {
         self.is_error
     }
 
     /// The pieces of the answer.
+    #[must_use]
     pub fn content(&self) -> &[Content] {
         &self.content
     }
 
     /// The answer's text, every piece joined — mostly for tests.
+    #[must_use]
     pub fn text_content(&self) -> String {
         self.content
             .iter()
@@ -328,17 +339,20 @@ impl Tool {
     }
 
     /// Its name.
+    #[must_use]
     pub fn name(&self) -> &str {
         &self.name
     }
 
     /// Its description.
+    #[must_use]
     pub fn description(&self) -> &str {
         &self.description
     }
 
     /// Whether it is marked [`read_only`](Self::read_only) — the only tools a
     /// read-only client is shown or may call.
+    #[must_use]
     pub fn is_read_only(&self) -> bool {
         self.annotations.read_only == Some(true)
     }
@@ -441,6 +455,7 @@ impl Resource {
     }
 
     /// Its URI.
+    #[must_use]
     pub fn uri(&self) -> &str {
         &self.uri
     }
@@ -541,6 +556,7 @@ impl Prompt {
     }
 
     /// Its name.
+    #[must_use]
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -579,20 +595,17 @@ fn fill(template: &str, arguments: &Map<String, Value>) -> String {
     while let Some(start) = rest.find("{{") {
         out.push_str(&rest[..start]);
         let after = &rest[start + 2..];
-        match after.find("}}") {
-            Some(end) => {
-                let name = after[..end].trim();
-                match arguments.get(name) {
-                    Some(Value::String(s)) => out.push_str(s),
-                    Some(Value::Null) | None => {}
-                    Some(other) => out.push_str(&other.to_string()),
-                }
-                rest = &after[end + 2..];
+        if let Some(end) = after.find("}}") {
+            let name = after[..end].trim();
+            match arguments.get(name) {
+                Some(Value::String(s)) => out.push_str(s),
+                Some(Value::Null) | None => {}
+                Some(other) => out.push_str(&other.to_string()),
             }
-            None => {
-                out.push_str(&rest[start..]);
-                rest = "";
-            }
+            rest = &after[end + 2..];
+        } else {
+            out.push_str(&rest[start..]);
+            rest = "";
         }
     }
     out.push_str(rest);
@@ -670,26 +683,31 @@ impl McpServer {
     }
 
     /// Its name.
+    #[must_use]
     pub fn name(&self) -> &str {
         &self.name
     }
 
     /// The tools it offers, in the order they were added.
+    #[must_use]
     pub fn tools(&self) -> &[Tool] {
         &self.tools
     }
 
     /// The prompts it offers.
+    #[must_use]
     pub fn prompts(&self) -> &[Prompt] {
         &self.prompts
     }
 
     /// The resources it offers.
+    #[must_use]
     pub fn resources(&self) -> &[Resource] {
         &self.resources
     }
 
     /// One tool, by name.
+    #[must_use]
     pub fn find_tool(&self, name: &str) -> Option<&Tool> {
         self.tools.iter().find(|t| t.name == name)
     }

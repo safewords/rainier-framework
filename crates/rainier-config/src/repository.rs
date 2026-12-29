@@ -54,6 +54,7 @@ impl Default for Config {
 
 impl Config {
     /// An empty configuration tree.
+    #[must_use]
     pub fn new() -> Self {
         Self { root: RwLock::new(Value::Object(Map::new())) }
     }
@@ -62,6 +63,7 @@ impl Config {
     ///
     /// Anything that is not an object becomes the empty tree — a scalar has no
     /// dotted paths to read, so accepting it would only defer the confusion.
+    #[must_use]
     pub fn from_value(value: Value) -> Self {
         let root = if value.is_object() { value } else { Value::Object(Map::new()) };
         Self { root: RwLock::new(root) }

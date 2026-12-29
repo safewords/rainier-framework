@@ -91,6 +91,7 @@ impl AwsConnector {
     ///
     /// The escape hatch: anything the SDK can be configured to do that this
     /// wrapper does not expose is reachable this way, without forking it.
+    #[must_use]
     pub fn from_sdk_config(config: aws_config::SdkConfig) -> Self {
         Self { config: Arc::new(config), endpoint: None, force_path_style: false }
     }
@@ -99,6 +100,7 @@ impl AwsConnector {
     ///
     /// R2: `https://<account>.r2.cloudflarestorage.com` with region `auto`.
     /// MinIO: wherever it runs, with [`path_style`](Self::path_style).
+    #[must_use]
     pub fn endpoint(mut self, endpoint: impl Into<String>) -> Self {
         self.endpoint = Some(endpoint.into().trim_end_matches('/').to_string());
         self
@@ -108,27 +110,32 @@ impl AwsConnector {
     ///
     /// Needed by MinIO and by anything reached over a bare IP, where a bucket
     /// as a subdomain has nowhere to resolve to.
+    #[must_use]
     pub fn path_style(mut self, path_style: bool) -> Self {
         self.force_path_style = path_style;
         self
     }
 
     /// The SDK configuration.
+    #[must_use]
     pub fn sdk_config(&self) -> &aws_config::SdkConfig {
         &self.config
     }
 
     /// The region, if one was resolved.
+    #[must_use]
     pub fn region(&self) -> Option<&str> {
-        self.config.region().map(|region| region.as_ref())
+        self.config.region().map(std::convert::AsRef::as_ref)
     }
 
     /// The endpoint override, if any.
+    #[must_use]
     pub fn endpoint_url(&self) -> Option<&str> {
         self.endpoint.as_deref()
     }
 
     /// Whether S3 addressing is path-style.
+    #[must_use]
     pub fn is_path_style(&self) -> bool {
         self.force_path_style || self.endpoint.is_some()
     }
@@ -139,6 +146,7 @@ impl AwsConnector {
     /// overridden: a fixed endpoint host has nowhere to put a bucket subdomain,
     /// and forgetting the flag is the usual reason R2 and MinIO "do not work".
     #[cfg(feature = "aws-s3")]
+    #[must_use]
     pub fn s3(&self) -> aws_sdk_s3::Client {
         let mut builder = aws_sdk_s3::config::Builder::from(self.config.as_ref());
 
@@ -154,6 +162,7 @@ impl AwsConnector {
 
     /// An SQS client.
     #[cfg(feature = "aws-sqs")]
+    #[must_use]
     pub fn sqs(&self) -> aws_sdk_sqs::Client {
         let mut builder = aws_sdk_sqs::config::Builder::from(self.config.as_ref());
         if let Some(endpoint) = &self.endpoint {
@@ -164,6 +173,7 @@ impl AwsConnector {
 
     /// A DynamoDB client.
     #[cfg(feature = "aws-dynamodb")]
+    #[must_use]
     pub fn dynamodb(&self) -> aws_sdk_dynamodb::Client {
         let mut builder = aws_sdk_dynamodb::config::Builder::from(self.config.as_ref());
         if let Some(endpoint) = &self.endpoint {
@@ -181,7 +191,7 @@ impl std::fmt::Debug for AwsConnector {
             .field("region", &self.region())
             .field("endpoint", &self.endpoint)
             .field("path_style", &self.is_path_style())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

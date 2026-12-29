@@ -35,12 +35,14 @@ use crate::entry::{Entry, EntryType};
 use crate::recorder::{new_entry_id, Lookout};
 
 /// The family key of `model`'s `action`: `Post updated`.
+#[must_use]
 pub fn family_key(model: &str, action: &str) -> String {
     format!("{model} {action}")
 }
 
 /// Split a family key back into its model and action: the inverse of
 /// [`family_key`], `None` for a key that is not one.
+#[must_use]
 pub fn split_family_key(key: &str) -> Option<(&str, &str)> {
     let (model, action) = key.rsplit_once(' ')?;
     let known = ModelAction::ALL.iter().any(|a| a.as_str() == action);
@@ -48,6 +50,7 @@ pub fn split_family_key(key: &str) -> Option<(&str, &str)> {
 }
 
 /// The entry for a model change.
+#[must_use]
 pub fn entry(change: &ModelChanged) -> Entry {
     let action = change.action.as_str();
     let model = change.model.as_str();
@@ -96,6 +99,7 @@ pub struct ModelSummary {
 /// Group [`Model`](EntryType::Model) aggregate rows by model, most written
 /// first (then by name). Rows of other types, and keys that are not a model
 /// change's, are ignored.
+#[must_use]
 pub fn summarize(rows: &[crate::entry::Aggregate]) -> Vec<ModelSummary> {
     let mut models: std::collections::BTreeMap<&str, ModelSummary> = Default::default();
     for row in rows.iter().filter(|r| r.entry_type == EntryType::Model) {
@@ -164,6 +168,7 @@ pub enum JobEvent {
 }
 
 /// Parse `rainier_queue::worker::JobFailed` and `…::JobReleased`.
+#[must_use]
 pub fn job_event(name: &str) -> Option<JobEvent> {
     if !name.starts_with("rainier_queue::") {
         return None;

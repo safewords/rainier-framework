@@ -85,11 +85,13 @@ pub trait FormRequest: DeserializeOwned + Send + Sync + 'static {
     ///     &["recovery_code", "pin"]
     /// }
     /// ```
+    #[must_use]
     fn sensitive() -> &'static [&'static str] {
         &[]
     }
 
     /// Messages overriding the defaults, keyed `"field.rule"`.
+    #[must_use]
     fn messages() -> Vec<(&'static str, &'static str)> {
         Vec::new()
     }
@@ -142,6 +144,7 @@ pub trait FormRequest: DeserializeOwned + Send + Sync + 'static {
     }
 
     /// The configured [`Validator`] for this contract.
+    #[must_use]
     fn validator() -> Validator {
         Validator::from_rules(Self::rules()).custom_messages(Self::messages())
     }

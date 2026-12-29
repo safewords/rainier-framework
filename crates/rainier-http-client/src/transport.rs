@@ -32,17 +32,16 @@ impl OutboundRequest {
     }
 
     /// The body as text.
+    #[must_use]
     pub fn body_string(&self) -> String {
-        self.body
-            .as_ref()
-            .map(|body| String::from_utf8_lossy(body).into_owned())
-            .unwrap_or_default()
+        self.body.as_ref().map_or_default(|body| String::from_utf8_lossy(body).into_owned())
     }
 
     /// The body, parsed as JSON.
     ///
     /// `None` when there is no body or it is not JSON — a test asserting on a
     /// field wants to say so rather than unwrap two levels.
+    #[must_use]
     pub fn json(&self) -> Option<serde_json::Value> {
         serde_json::from_slice(self.body.as_ref()?).ok()
     }
@@ -56,7 +55,7 @@ pub trait Transport: Send + Sync + 'static {
     /// DNS failure, a timeout. A `500` from the other end is a successful
     /// send of a request that got an unhappy answer, and comes back as `Ok`;
     /// see [`HttpResponse::error_for_status`](crate::HttpResponse::error_for_status).
-    fn send<'a>(&'a self, request: OutboundRequest) -> BoxFuture<'a, Result<RawResponse>>;
+    fn send(&self, request: OutboundRequest) -> BoxFuture<'_, Result<RawResponse>>;
 
     /// A label, for diagnostics.
     fn name(&self) -> &str;
@@ -75,7 +74,7 @@ pub struct RawResponse {
 
 #[cfg(feature = "reqwest-transport")]
 mod real {
-    use super::*;
+    use super::{BoxFuture, OutboundRequest, RawResponse, Result, Transport};
     use rainier_support::Error;
 
     /// Make aws-lc-rs the process-level rustls provider, if nothing has chosen one.
@@ -105,6 +104,7 @@ mod real {
         ///
         /// If the TLS backend cannot be initialised, which is a build problem
         /// rather than a runtime one.
+        #[must_use]
         pub fn new() -> Self {
             install_tls_provider();
             Self { client: reqwest::Client::new() }
@@ -115,12 +115,14 @@ mod real {
         ///
         /// Build that client after [`install_tls_provider`], or it has no
         /// crypto provider to build with.
+        #[must_use]
         pub fn with_client(client: reqwest::Client) -> Self {
             install_tls_provider();
             Self { client }
         }
 
         /// The client underneath, for whatever this crate does not wrap.
+        #[must_use]
         pub fn client(&self) -> &reqwest::Client {
             &self.client
         }
@@ -133,7 +135,7 @@ mod real {
     }
 
     impl Transport for ReqwestTransport {
-        fn send<'a>(&'a self, request: OutboundRequest) -> BoxFuture<'a, Result<RawResponse>> {
+        fn send(&self, request: OutboundRequest) -> BoxFuture<'_, Result<RawResponse>> {
             crate::telemetry::instrument(request, move |request| self.wire(request))
         }
 
@@ -143,7 +145,7 @@ mod real {
     }
 
     impl ReqwestTransport {
-        fn wire<'a>(&'a self, request: OutboundRequest) -> BoxFuture<'a, Result<RawResponse>> {
+        fn wire(&self, request: OutboundRequest) -> BoxFuture<'_, Result<RawResponse>> {
             Box::pin(async move {
                 let method =
                     reqwest::Method::from_bytes(request.method.as_bytes()).map_err(|_| {

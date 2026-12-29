@@ -45,6 +45,7 @@ impl Model for NotificationRow {}
 
 impl NotificationRow {
     /// Whether it is still unread.
+    #[must_use]
     pub fn is_unread(&self) -> bool {
         self.read_at.is_none()
     }
@@ -70,6 +71,7 @@ pub struct DatabaseChannel {
 
 impl DatabaseChannel {
     /// A channel writing to `db`.
+    #[must_use]
     pub fn new(db: Database) -> Self {
         Self { rows: Arc::new(EntityRepository::<NotificationRow>::new(db)) }
     }
@@ -83,6 +85,7 @@ impl DatabaseChannel {
     ///     .create_table::<User>("0001_create_users")
     ///     .merge(DatabaseChannel::migrations())
     /// ```
+    #[must_use]
     pub fn migrations() -> Migrator {
         Migrator::new().create_table::<NotificationRow>("rainier_notify_0001_notifications")
     }
@@ -327,7 +330,7 @@ mod tests {
             .iter()
             .find_map(|value| match value {
                 rainier_orm::sea_query::Value::String(Some(text)) if text.contains("message") => {
-                    Some(text.to_string())
+                    Some(text.clone())
                 }
                 _ => None,
             })

@@ -48,6 +48,7 @@
 #![warn(missing_docs)]
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::sync::Mutex;
 
 use aes_gcm::aead::{Aead as _, Payload};
@@ -135,6 +136,7 @@ impl LinkKey {
     }
 
     /// The key's id.
+    #[must_use]
     pub fn id(&self) -> &str {
         &self.id
     }
@@ -175,6 +177,7 @@ pub struct Signed {
 /// Sign a request: `method` and `path_and_query` exactly as they will be
 /// sent (`/_lookout/api/traces?kept=1`), at `now` (seconds since the epoch).
 /// A request with a body is signed with [`sign_request`].
+#[must_use]
 pub fn sign(key: &LinkKey, method: &str, path_and_query: &str, now: u64) -> Signed {
     sign_request(key, method, path_and_query, &[], now)
 }
@@ -182,6 +185,7 @@ pub fn sign(key: &LinkKey, method: &str, path_and_query: &str, now: u64) -> Sign
 /// Sign a request and its `body`: as [`sign`], and when the body is not
 /// empty, its SHA-256 too (the header's `body=`), so it cannot be changed on
 /// the way. An empty body signs exactly as [`sign`] does.
+#[must_use]
 pub fn sign_request(
     key: &LinkKey,
     method: &str,
@@ -194,9 +198,9 @@ pub fn sign_request(
     let mac = key.mac(method, path_and_query, now, &nonce, digest.as_deref());
     let mut header = format!("{VERSION} key={} ts={now} nonce={nonce}", key.id);
     if let Some(digest) = &digest {
-        header.push_str(&format!(" body={digest}"));
+        let _ = write!(header, " body={digest}");
     }
-    header.push_str(&format!(" sig={}", B64.encode(mac)));
+    let _ = write!(header, " sig={}", B64.encode(mac));
     Signed { header, nonce }
 }
 
@@ -324,7 +328,7 @@ impl ReplayGuard {
     pub const CAPACITY: usize = 100_000;
 
     fn first_use(&self, key_id: &str, nonce: &str, now: u64) -> bool {
-        let mut seen = self.seen.lock().unwrap_or_else(|e| e.into_inner());
+        let mut seen = self.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if seen.len() >= Self::CAPACITY / 2 {
             seen.retain(|_, at| now.abs_diff(*at) <= 2 * MAX_SKEW);
         }
@@ -455,7 +459,7 @@ mod tests {
         let secret = B64.encode([7u8; 32]);
         let k = LinkKey::parse(&format!("2026-11:{secret}")).unwrap();
         assert_eq!(k.id(), "2026-11");
-        assert!(!format!("{k:?}").contains("7"), "{k:?}");
+        assert!(!format!("{k:?}").contains('7'), "{k:?}");
         let std_b64 = base64::engine::general_purpose::STANDARD.encode([7u8; 32]);
         assert_eq!(LinkKey::parse(&format!("2026-11:{std_b64}")).unwrap(), k, "either alphabet");
         assert_eq!(LinkKey::parse_list(&format!("a:{secret}, b:{secret}")).unwrap().len(), 2);

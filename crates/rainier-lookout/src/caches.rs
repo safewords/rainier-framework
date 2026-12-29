@@ -85,6 +85,7 @@ struct Sampled {
 }
 
 /// A cache's name as one word of a facet key.
+#[must_use]
 pub fn word(name: &str) -> String {
     let word: String = name
         .chars()
@@ -99,11 +100,13 @@ pub fn word(name: &str) -> String {
 }
 
 /// A `cache_facet` key.
+#[must_use]
 pub fn facet_key(cache: &str, operation: &str, outcome: &str, keyspace: &str) -> String {
     format!("{} {} {outcome} {keyspace}", word(cache), word(operation))
 }
 
 /// A `cache_facet` key, read back: (cache, operation, outcome, group).
+#[must_use]
 pub fn parse_facet_key(key: &str) -> Option<(&str, &str, &str, &str)> {
     let mut parts = key.splitn(4, ' ');
     Some((parts.next()?, parts.next()?, parts.next()?, parts.next()?))
@@ -150,6 +153,7 @@ pub fn parse_info_key(key: &str) -> Option<(&str, Info)> {
 
 impl CacheMeter {
     /// A meter with nothing counted.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -158,9 +162,10 @@ impl CacheMeter {
     pub fn hear(&self, activity: &dyn Activity, at: DateTime<Utc>) {
         let fields = activity.collect_fields();
         let text = |name: &str| fields.get(name).and_then(FieldValue::as_str);
-        let operation = text("cache.operation")
-            .map(str::to_string)
-            .unwrap_or_else(|| activity.kind().trim_start_matches("cache.").to_string());
+        let operation = text("cache.operation").map_or_else(
+            || activity.kind().trim_start_matches("cache.").to_string(),
+            str::to_string,
+        );
         // Named stores say their name; a store from before names, its driver.
         let cache = text("cache.name").or_else(|| text("cache.store")).unwrap_or("(unnamed)");
         let outcome = if activity.failed() {
@@ -183,7 +188,7 @@ impl CacheMeter {
         let Some(keyspace) = keyspace.filter(|k| !k.is_empty()) else {
             return NO_KEYSPACE.to_string();
         };
-        let mut groups = self.groups.lock().unwrap_or_else(|e| e.into_inner());
+        let mut groups = self.groups.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let seen = groups.entry(cache.to_string()).or_default();
         if seen.contains(keyspace) {
             return word(keyspace);
@@ -220,7 +225,7 @@ impl CacheMeter {
         count: u64,
         value: Option<(u64, bool)>,
     ) {
-        let mut rows = self.rows.lock().unwrap_or_else(|e| e.into_inner());
+        let mut rows = self.rows.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         for &period_s in PERIODS {
             let bucket_start = aggregate::bucket_start(at, period_s);
             let row = rows.entry((bucket_start, period_s, entry_type, key.clone())).or_insert_with(
@@ -253,7 +258,8 @@ impl CacheMeter {
         let snapshots = rainier_cache::inventory::snapshot();
         let mut deltas = Vec::new();
         {
-            let mut sampled = self.sampled.lock().unwrap_or_else(|e| e.into_inner());
+            let mut sampled =
+                self.sampled.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             sampled.at = Some(Instant::now());
             for snapshot in &snapshots {
                 for (counter, &value) in &snapshot.counters {
@@ -310,13 +316,15 @@ impl CacheMeter {
     /// inventory first when [`SAMPLE_EVERY`] has passed, or when `force`.
     pub fn take(&self, now: DateTime<Utc>, force: bool) -> Vec<Aggregate> {
         let due = {
-            let sampled = self.sampled.lock().unwrap_or_else(|e| e.into_inner());
+            let sampled = self.sampled.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             sampled.at.is_none_or(|at| at.elapsed() >= SAMPLE_EVERY)
         };
         if due || force {
             self.sample(now);
         }
-        let rows = std::mem::take(&mut *self.rows.lock().unwrap_or_else(|e| e.into_inner()));
+        let rows = std::mem::take(
+            &mut *self.rows.lock().unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
         rows.into_values().collect()
     }
 }
@@ -354,12 +362,14 @@ impl CacheTotals {
     }
 
     /// Hits over reads, `None` without reads.
+    #[must_use]
     pub fn hit_rate(&self) -> Option<f64> {
         let reads = self.hits + self.misses;
         (reads > 0).then_some(self.hits as f64 / reads as f64)
     }
 
     /// As JSON.
+    #[must_use]
     pub fn json(&self, minutes: f64) -> Value {
         json!({
             "count": self.count,
@@ -395,6 +405,7 @@ struct OneCache {
 /// entries each cache holds right now; `only` narrows to one cache;
 /// `with_series` adds a point per bucket.
 #[allow(clippy::too_many_arguments, reason = "the query's parts, each read once")]
+#[must_use]
 pub fn summarize(
     facets: &[Aggregate],
     gauges: &[Aggregate],
@@ -499,7 +510,7 @@ pub fn summarize(
                     "max": one.entries.map(|(_, _, max)| max),
                     "capacity": one.capacity.or(now.and_then(|s| s.capacity)),
                 },
-                "counters": now.map(|s| json!(s.counters)).unwrap_or(Value::Null),
+                "counters": now.map_or(Value::Null, |s| json!(s.counters)),
                 "in_this_process": now.is_some(),
             });
             if with_series {

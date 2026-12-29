@@ -34,46 +34,55 @@ pub(crate) fn id_of(value: Option<&Value>) -> Option<&str> {
 
 impl Stripe {
     /// `/v1/customers`.
+    #[must_use]
     pub fn customers(&self) -> customers::Customers<'_> {
         customers::Customers { stripe: self }
     }
 
     /// `/v1/checkout/sessions`.
+    #[must_use]
     pub fn checkout(&self) -> checkout::Checkout<'_> {
         checkout::Checkout { stripe: self }
     }
 
     /// `/v1/billing_portal/sessions`.
+    #[must_use]
     pub fn billing_portal(&self) -> checkout::BillingPortal<'_> {
         checkout::BillingPortal { stripe: self }
     }
 
     /// `/v1/subscriptions`.
+    #[must_use]
     pub fn subscriptions(&self) -> subscriptions::Subscriptions<'_> {
         subscriptions::Subscriptions { stripe: self }
     }
 
     /// `/v1/payment_intents`.
+    #[must_use]
     pub fn payment_intents(&self) -> payments::PaymentIntents<'_> {
         payments::PaymentIntents { stripe: self }
     }
 
     /// `/v1/setup_intents`.
+    #[must_use]
     pub fn setup_intents(&self) -> payments::SetupIntents<'_> {
         payments::SetupIntents { stripe: self }
     }
 
     /// `/v1/refunds`.
+    #[must_use]
     pub fn refunds(&self) -> payments::Refunds<'_> {
         payments::Refunds { stripe: self }
     }
 
     /// `/v1/invoices`.
+    #[must_use]
     pub fn invoices(&self) -> invoices::Invoices<'_> {
         invoices::Invoices { stripe: self }
     }
 
     /// `/v1/prices` and `/v1/products`.
+    #[must_use]
     pub fn catalog(&self) -> invoices::Catalog<'_> {
         invoices::Catalog { stripe: self }
     }

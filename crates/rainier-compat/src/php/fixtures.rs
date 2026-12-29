@@ -46,12 +46,11 @@ fn bytes(json: &Json, path: &str) -> Vec<u8> {
 /// The ring from the configured key string — `base64:…`, or raw.
 fn keys(json: &Json) -> KeyRing {
     let configured = text(json, "app_key");
-    let key = match configured.strip_prefix("base64:") {
-        Some(encoded) => Key::from_base64(encoded).expect("a 32-byte base64 key"),
-        None => {
-            let raw: [u8; 32] = configured.as_bytes().try_into().expect("a 32-byte raw key");
-            Key::from_bytes(raw)
-        }
+    let key = if let Some(encoded) = configured.strip_prefix("base64:") {
+        Key::from_base64(encoded).expect("a 32-byte base64 key")
+    } else {
+        let raw: [u8; 32] = configured.as_bytes().try_into().expect("a 32-byte raw key");
+        Key::from_bytes(raw)
     };
     KeyRing::new(key)
 }

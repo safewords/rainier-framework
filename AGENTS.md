@@ -45,7 +45,11 @@ provider's key (no `sk_live_…`): the push is refused by secret scanning.
 
 `.githooks/pre-commit` runs `cargo fmt --check` and
 `cargo clippy --workspace --all-targets --all-features -D warnings`; enable it
-with `git config core.hooksPath .githooks`. Run the tests of the crates you
+with `git config core.hooksPath .githooks`. The workspace is held to
+`clippy::pedantic`; the lints of it that do not apply are listed in `Cargo.toml`
+with the reason for each. Fix a finding, or allow it where it is with a
+`reason`, before adding to that list, and put `#[must_use]` only on a function
+nobody calls for its effect. Run the tests of the crates you
 touched (`cargo test -p <crate> --all-targets`, and `--doc`), and keep the
 Lookout dashboard's built assets (`crates/rainier-lookout/assets/dist`)
 rebuilt (`npm run build` in `crates/rainier-lookout/frontend`) whenever its

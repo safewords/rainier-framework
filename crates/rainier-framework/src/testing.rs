@@ -65,6 +65,10 @@
 //! unit test, records them as usual.
 //!
 //! [`FacadeScope`]: rainier_container::FacadeScope
+#![allow(
+    clippy::must_use_candidate,
+    reason = "an `assert_…` returns itself for chaining, and most chains end there"
+)]
 
 use std::any::Any;
 use std::sync::{Arc, Mutex};
@@ -171,6 +175,7 @@ impl TestApp {
     /// in order, as the catch-all [`ExceptionReported`] — the HTTP kernel's,
     /// and anything the test triggered through [`crate::report()`], the
     /// console, the scheduler or the worker.
+    #[must_use]
     pub fn reported(&self) -> Vec<ExceptionReported> {
         self.reported.lock().expect("report log poisoned").clone()
     }
@@ -178,6 +183,7 @@ impl TestApp {
     /// The reported failures of one type, in order —
     /// `app.reported_of::<HttpRequestFailed>()` — with their own fields to
     /// assert on.
+    #[must_use]
     pub fn reported_of<F: FailureEvent>(&self) -> Vec<F> {
         self.reported()
             .into_iter()
@@ -203,6 +209,7 @@ impl TestApp {
     }
 
     /// The application, for resolving a service to assert on.
+    #[must_use]
     pub fn app(&self) -> &Arc<Application> {
         &self.app
     }
@@ -263,6 +270,7 @@ impl TestApp {
     ///
     /// For the request the helpers above do not cover — a form encoding, an
     /// odd header, a deliberately malformed body.
+    #[must_use]
     pub fn request(&self, method: Method, uri: &str) -> rainier_http::RequestBuilder {
         let mut builder = Request::builder().method(method).uri(uri);
         for (name, value) in &self.defaults {
@@ -311,16 +319,19 @@ impl TestResponse {
     }
 
     /// The status.
+    #[must_use]
     pub fn status(&self) -> StatusCode {
         self.status
     }
 
     /// The body, as text.
+    #[must_use]
     pub fn text(&self) -> &str {
         &self.body
     }
 
     /// A header's value.
+    #[must_use]
     pub fn header(&self, name: &str) -> Option<&str> {
         self.headers
             .iter()
@@ -334,6 +345,7 @@ impl TestResponse {
     ///
     /// If it will not parse — printing what arrived, because that is nearly
     /// always an error response the test did not expect.
+    #[must_use]
     pub fn json(&self) -> Value {
         serde_json::from_str(&self.body).unwrap_or_else(|e| {
             panic!(
@@ -348,6 +360,7 @@ impl TestResponse {
     /// # Panics
     ///
     /// If it will not deserialise, printing the body.
+    #[must_use]
     pub fn json_as<T: DeserializeOwned>(&self) -> T {
         serde_json::from_str(&self.body).unwrap_or_else(|e| {
             panic!("the response body is not the expected shape: {e}\n  body: {}", self.body)

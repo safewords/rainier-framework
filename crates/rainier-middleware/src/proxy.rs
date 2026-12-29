@@ -21,6 +21,7 @@ impl Cidr {
     /// Parse `10.0.0.0/8`, `192.168.1.7`, `::1`, `fd00::/8`.
     ///
     /// A bare address is treated as a single-host network.
+    #[must_use]
     pub fn parse(value: &str) -> Option<Self> {
         let value = value.trim();
         let (address, prefix) = match value.split_once('/') {
@@ -46,6 +47,7 @@ impl Cidr {
     }
 
     /// Whether `candidate` falls inside this network.
+    #[must_use]
     pub fn contains(&self, candidate: IpAddr) -> bool {
         match (self.address, candidate) {
             (IpAddr::V4(network), IpAddr::V4(candidate)) => {
@@ -97,6 +99,7 @@ pub enum Trusted {
 
 impl Trusted {
     /// Whether a connection from `peer` may set the forwarded header at all.
+    #[must_use]
     pub fn accepts(&self, peer: IpAddr) -> bool {
         match self {
             Trusted::None => false,
@@ -112,6 +115,7 @@ impl Trusted {
     /// [`Trusted::All`] says "believe whoever connected" but names no
     /// addresses, so it cannot recognise a hop. Treating every entry as a
     /// known proxy would skip the whole chain and find no client at all.
+    #[must_use]
     pub fn is_known_hop(&self, address: IpAddr) -> bool {
         match self {
             Trusted::None | Trusted::All => false,
@@ -140,11 +144,13 @@ pub struct TrustProxies {
 
 impl TrustProxies {
     /// Trust nobody — the default, and a no-op.
+    #[must_use]
     pub fn new() -> Self {
         Self { trusted: Trusted::None, header: "x-forwarded-for".to_string() }
     }
 
     /// Trust whoever connected. See [`Trusted::All`] before reaching for this.
+    #[must_use]
     pub fn all() -> Self {
         Self { trusted: Trusted::All, ..Self::new() }
     }
@@ -177,12 +183,14 @@ impl TrustProxies {
     }
 
     /// Read the chain from a different header.
+    #[must_use]
     pub fn header(mut self, header: impl Into<String>) -> Self {
         self.header = header.into().to_ascii_lowercase();
         self
     }
 
     /// Whether anything is trusted.
+    #[must_use]
     pub fn trusts_anything(&self) -> bool {
         !matches!(self.trusted, Trusted::None)
     }
@@ -400,7 +408,7 @@ mod tests {
         let response = Pipeline::new()
             .through(TrustProxies::these(["10.0.0.0/8"]))
             .then(|request: Request| async move {
-                Response::text(request.ip().map(|ip| ip.to_string()).unwrap_or_default())
+                Response::text(request.ip().map_or_default(|ip| ip.to_string()))
             })
             .run(request)
             .await;

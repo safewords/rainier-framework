@@ -115,11 +115,13 @@ pub struct MemoryStore {
 
 impl MemoryStore {
     /// An empty store.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Register a client.
+    #[must_use]
     pub fn with_client(self, client: Client) -> Self {
         self.insert_client(client);
         self
@@ -131,6 +133,7 @@ impl MemoryStore {
     }
 
     /// Name the client personal access tokens go through.
+    #[must_use]
     pub fn with_personal_access_client(self, id: impl Into<String>) -> Self {
         *self.personal.lock().expect("store lock") = Some(id.into());
         self

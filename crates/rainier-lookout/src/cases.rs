@@ -53,6 +53,7 @@ pub enum CaseStatus {
 
 impl CaseStatus {
     /// `open`, `resolved` or `ignored`.
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Open => "open",
@@ -62,6 +63,7 @@ impl CaseStatus {
     }
 
     /// The status named `value`.
+    #[must_use]
     pub fn parse(value: &str) -> Option<Self> {
         match value {
             "open" => Some(Self::Open),
@@ -88,6 +90,7 @@ pub enum CaseSeverity {
 
 impl CaseSeverity {
     /// The step above, or this one at the top.
+    #[must_use]
     pub fn raised(self) -> Self {
         match self {
             Self::Low => Self::Medium,
@@ -97,6 +100,7 @@ impl CaseSeverity {
     }
 
     /// The severity named `value`.
+    #[must_use]
     pub fn parse(value: &str) -> Option<Self> {
         match value {
             "low" => Some(Self::Low),
@@ -170,6 +174,7 @@ pub struct Case {
 }
 
 /// The id for a fingerprint: 16 hex digits of FNV-1a.
+#[must_use]
 pub fn case_id(key: &str) -> String {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in key.as_bytes() {
@@ -300,6 +305,7 @@ fn push_history(case: &mut Case, event: CaseEvent) {
 }
 
 /// `existing` with `occurrence` added, or a new case for it.
+#[must_use]
 pub fn observe(existing: Option<Case>, occurrence: &Occurrence) -> Case {
     let Some(mut case) = existing else {
         return Case {
@@ -327,9 +333,9 @@ pub fn observe(existing: Option<Case>, occurrence: &Occurrence) -> Case {
     case.occurrences += 1;
     if occurrence.at >= case.last_seen {
         case.last_seen = occurrence.at;
-        case.title = occurrence.title.clone();
+        case.title.clone_from(&occurrence.title);
         if !occurrence.frames.is_empty() {
-            case.frames = occurrence.frames.clone();
+            case.frames.clone_from(&occurrence.frames);
         }
     }
     case.first_seen = case.first_seen.min(occurrence.at);
@@ -383,6 +389,7 @@ pub enum CaseAction {
 }
 
 /// `case` after `action`, with a history event carrying `note`.
+#[must_use]
 pub fn act(mut case: Case, action: &CaseAction, note: Option<String>, at: DateTime<Utc>) -> Case {
     let record = |case: &mut Case, name: &str, severity: Option<CaseSeverity>| {
         push_history(case, CaseEvent { at, action: name.into(), severity, note: note.clone() });
@@ -562,7 +569,7 @@ mod tests {
             summary: "s".into(),
             occurred_at: at(0),
             duration_us: None,
-            tags: tags.iter().map(|t| t.to_string()).collect(),
+            tags: tags.iter().map(std::string::ToString::to_string).collect(),
             content,
         };
         use serde_json::json;

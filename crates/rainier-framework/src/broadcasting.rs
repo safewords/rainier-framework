@@ -61,6 +61,7 @@ use rainier_support::{BoxFuture, Error, Result};
 /// `403` rather than `404` for a refusal: the caller already knows the channel
 /// name, having just sent it, so there is nothing left to conceal — and a
 /// Pusher client shows "denied" for a 403 and hangs on a 404.
+#[allow(clippy::unused_async, reason = "public, and every caller awaits it")]
 pub async fn authorize_session(
     request: Req,
     channels: rainier_broadcast::sessions::SessionChannels,
@@ -160,7 +161,6 @@ where
 fn required(request: &Request, name: &str) -> Result<String> {
     request
         .input(name)
-        .map(|value| value.to_string())
         .filter(|value| !value.is_empty())
         .ok_or_else(|| Error::bad_request(format!("`{name}` is required.")))
 }
@@ -189,6 +189,7 @@ pub struct BroadcastChannel {
 
 impl BroadcastChannel {
     /// A channel publishing through `broadcasting`.
+    #[must_use]
     pub fn new(broadcasting: Arc<Broadcasting>) -> Self {
         Self { broadcasting }
     }
@@ -196,6 +197,7 @@ impl BroadcastChannel {
     /// The channel a recipient's notifications are published on.
     ///
     /// The pattern to authorise is `notifications.{type}.{id}`.
+    #[must_use]
     pub fn channel_for(notifiable_type: &str, notifiable_id: &str) -> Channel {
         Channel::private(format!("notifications.{notifiable_type}.{notifiable_id}"))
     }
@@ -302,7 +304,7 @@ mod tests {
     #[tokio::test]
     async fn a_recipient_may_listen_to_their_own_and_nobody_elses() {
         let mut registry = ChannelRegistry::<User>::new();
-        authorize_notifications(&mut registry, "User", |user| user.notifiable_id());
+        authorize_notifications(&mut registry, "User", rainier_notify::Notifiable::notifiable_id);
 
         let mine = BroadcastChannel::channel_for("User", "7");
         assert_eq!(registry.authorize(&User(7), &mine).await.unwrap(), ChannelAccess::Allowed);
@@ -314,7 +316,7 @@ mod tests {
         // `Team.7` is not `User.7`, and an authoriser that only compared ids
         // would let a user read their team's notifications.
         let mut registry = ChannelRegistry::<User>::new();
-        authorize_notifications(&mut registry, "User", |user| user.notifiable_id());
+        authorize_notifications(&mut registry, "User", rainier_notify::Notifiable::notifiable_id);
 
         let theirs = BroadcastChannel::channel_for("Team", "7");
         assert_eq!(registry.authorize(&User(7), &theirs).await.unwrap(), ChannelAccess::Denied);

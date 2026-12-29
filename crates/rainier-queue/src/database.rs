@@ -135,8 +135,8 @@ impl JobRow {
             queue: job.queue.clone(),
             name: job.name.clone(),
             payload: serde_json::to_string(&job.payload)?,
-            attempts: job.attempts as i64,
-            max_attempts: job.max_attempts as i64,
+            attempts: i64::from(job.attempts),
+            max_attempts: i64::from(job.max_attempts),
             available_at: job.available_at,
             reserved_at: None,
             reserved_until: None,
@@ -190,6 +190,7 @@ impl DatabaseQueue {
     pub const DEFAULT_RESERVATION: Duration = Duration::from_secs(90);
 
     /// A database queue over `db`.
+    #[must_use]
     pub fn new(db: Database) -> Self {
         Self {
             jobs: Arc::new(EntityRepository::<JobRow>::new(db.clone())),
@@ -204,12 +205,14 @@ impl DatabaseQueue {
     ///
     /// Must exceed the worker's job timeout, or a job could be reclaimed and
     /// run twice while the first attempt is still going.
+    #[must_use]
     pub fn with_reservation(mut self, reservation: Duration) -> Self {
         self.reservation = reservation;
         self
     }
 
     /// The migrations this driver needs.
+    #[must_use]
     pub fn migrations() -> rainier_database::Migrator {
         rainier_database::Migrator::new()
             .create_table::<v1::JobRow>("rainier_queue_0001_jobs")
@@ -319,7 +322,7 @@ impl Queue for DatabaseQueue {
         "database"
     }
 
-    fn push<'a>(&'a self, job: QueuedJob) -> BoxFuture<'a, Result<String>> {
+    fn push(&self, job: QueuedJob) -> BoxFuture<'_, Result<String>> {
         Box::pin(async move {
             let row = JobRow::from_queued(&job)?;
             let id = row.id.clone();
@@ -427,7 +430,9 @@ impl Queue for DatabaseQueue {
 
 impl std::fmt::Debug for DatabaseQueue {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("DatabaseQueue").field("reservation", &self.reservation).finish()
+        f.debug_struct("DatabaseQueue")
+            .field("reservation", &self.reservation)
+            .finish_non_exhaustive()
     }
 }
 

@@ -239,9 +239,11 @@ async fn a_partition_another_worker_has_leased_is_left_alone() {
     // two processes would, and the second must find nothing to do rather than
     // running the first one's job a second time.
     let Some(first) = queue("leases").await else {
-        if std::env::var("KAFKA_REQUIRED").is_ok_and(|required| !required.is_empty()) {
-            panic!("KAFKA_REQUIRED is set and no broker answered at {}", brokers());
-        }
+        assert!(
+            !std::env::var("KAFKA_REQUIRED").is_ok_and(|required| !required.is_empty()),
+            "KAFKA_REQUIRED is set and no broker answered at {}",
+            brokers()
+        );
         eprintln!("skipping `leases`: no Kafka at KAFKA_BROKERS");
         return;
     };

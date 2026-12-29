@@ -9,6 +9,7 @@ use sha2::{Digest, Sha256};
 
 /// A fresh code verifier: 48 random bytes, base64url — 64 characters, inside
 /// RFC 7636's 43–128.
+#[must_use]
 pub fn verifier() -> String {
     use rand::Rng as _;
 
@@ -18,6 +19,7 @@ pub fn verifier() -> String {
 }
 
 /// The `S256` challenge for `verifier` — `BASE64URL(SHA256(verifier))`.
+#[must_use]
 pub fn challenge(verifier: &str) -> String {
     B64.encode(Sha256::digest(verifier.as_bytes()))
 }

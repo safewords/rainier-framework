@@ -85,11 +85,13 @@ impl<A: Actor> Default for Gate<A> {
 
 impl<A: Actor> Gate<A> {
     /// A gate with no abilities. Everything is denied until defined.
+    #[must_use]
     pub fn new() -> Self {
         Self { abilities: HashMap::new(), before: Vec::new() }
     }
 
     /// Define an ability taking the actor and an optional subject.
+    #[must_use]
     pub fn define<S, F>(mut self, ability: impl Into<String>, check: F) -> Self
     where
         S: 'static,
@@ -111,6 +113,7 @@ impl<A: Actor> Gate<A> {
     }
 
     /// Define an ability that ignores its subject.
+    #[must_use]
     pub fn define_simple<F>(self, ability: impl Into<String>, check: F) -> Self
     where
         F: Fn(&A) -> bool + Send + Sync + 'static,
@@ -123,6 +126,7 @@ impl<A: Actor> Gate<A> {
     /// Returning `Some(true)` grants regardless of the ability — the "an admin
     /// may do anything" rule, in one place instead of at the top of every
     /// check. `None` defers.
+    #[must_use]
     pub fn before<F>(mut self, check: F) -> Self
     where
         F: Fn(&A, &str) -> Option<bool> + Send + Sync + 'static,
@@ -172,6 +176,7 @@ impl<A: Actor> Gate<A> {
     }
 
     /// Whether `ability` has been defined.
+    #[must_use]
     pub fn has(&self, ability: &str) -> bool {
         self.abilities.contains_key(ability)
     }
@@ -179,7 +184,7 @@ impl<A: Actor> Gate<A> {
     /// Every defined ability, sorted.
     pub fn abilities(&self) -> Vec<&str> {
         let mut names: Vec<&str> = self.abilities.keys().map(String::as_str).collect();
-        names.sort();
+        names.sort_unstable();
         names
     }
 }

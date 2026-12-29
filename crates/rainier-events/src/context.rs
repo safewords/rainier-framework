@@ -58,6 +58,7 @@ pub enum UnitKind {
 
 impl UnitKind {
     /// The kind's lowercase name: `request`, `job`, `command`, `scheduled_task`.
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             UnitKind::Request => "request",
@@ -94,6 +95,7 @@ pub struct Unit {
 impl Unit {
     /// A new unit, not yet current anywhere: run work inside it with
     /// [`scope`](Self::scope).
+    #[must_use]
     pub fn new(kind: UnitKind, name: Option<String>, path: Option<String>) -> Arc<Self> {
         Arc::new(Self {
             id: next_id(),
@@ -281,7 +283,7 @@ impl std::fmt::Debug for Unit {
             .field("kind", &self.kind)
             .field("name", &self.name)
             .field("trace_id", &self.trace_id.get())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -317,12 +319,14 @@ pub struct Operation {
 
 impl Operation {
     /// A new operation id, not yet current.
+    #[must_use]
     pub fn new() -> Self {
         Self { id: next_id() }
     }
 
     /// The id to put on the operation's own event, so the events under it can
     /// be matched to it.
+    #[must_use]
     pub fn id(&self) -> u64 {
         self.id
     }
@@ -357,6 +361,7 @@ impl Context {
     ///
     /// One thread-local read and an `Arc` clone; publishers call it only once
     /// they know somebody listens.
+    #[must_use]
     pub fn current() -> Self {
         let (unit, parent) = STACK.with(|stack| match stack.borrow().last() {
             Some(frame) => (frame.unit.clone(), frame.op),
@@ -367,6 +372,7 @@ impl Context {
     }
 
     /// No unit, no parent: an event raised outside every unit of work.
+    #[must_use]
     pub fn none() -> Self {
         Self { unit: None, unit_id: None, parent: None, at: SystemTime::now() }
     }
@@ -380,6 +386,7 @@ impl Context {
 
     /// The id of the unit the event belongs to — for an event with a unit,
     /// its id; for [`UnitCompleted`], the completed unit's.
+    #[must_use]
     pub fn unit_id(&self) -> Option<u64> {
         self.unit_id
     }
@@ -415,26 +422,31 @@ impl Context {
     }
 
     /// The innermost unit the calling code runs in.
+    #[must_use]
     pub fn current_unit() -> Option<Arc<Unit>> {
         STACK.with(|stack| stack.borrow().last().and_then(|f| f.unit.clone()))
     }
 
     /// The unit the event was raised in, if any.
+    #[must_use]
     pub fn unit(&self) -> Option<&Arc<Unit>> {
         self.unit.as_ref()
     }
 
     /// The innermost [`Operation`] the event was raised inside, if any.
+    #[must_use]
     pub fn parent(&self) -> Option<u64> {
         self.parent
     }
 
     /// When the event was published.
+    #[must_use]
     pub fn at(&self) -> SystemTime {
         self.at
     }
 
     /// The trace id of the event's unit, if known.
+    #[must_use]
     pub fn trace_id(&self) -> Option<&str> {
         self.unit.as_ref().and_then(|u| u.trace_id())
     }
@@ -452,7 +464,10 @@ impl Context {
 
 impl std::fmt::Debug for Context {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Context").field("unit", &self.unit).field("parent", &self.parent).finish()
+        f.debug_struct("Context")
+            .field("unit", &self.unit)
+            .field("parent", &self.parent)
+            .finish_non_exhaustive()
     }
 }
 
@@ -549,8 +564,7 @@ fn next_id() -> u64 {
         // write to one Lookout store.
         let nanos = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
-            .map(|d| d.as_nanos() as u64)
-            .unwrap_or(0);
+            .map_or(0, |d| d.as_nanos() as u64);
         let mixed = (nanos ^ u64::from(std::process::id()).rotate_left(32))
             .wrapping_mul(0x9E37_79B9_7F4A_7C15);
         mixed & 0xffff_ff00_0000_0000

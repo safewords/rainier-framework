@@ -99,6 +99,7 @@ impl JobOutcome {
     }
 
     /// The label value — `processed`, `released`, `failed`, `timed_out`.
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             JobOutcome::Processed => "processed",
@@ -167,6 +168,7 @@ pub trait QueueObserver: Send + Sync + 'static {
 }
 
 /// How long `job` waited, reserved at `reserved_at` — see the module docs.
+#[must_use]
 pub fn wait_time(job: &QueuedJob, reserved_at: DateTime<Utc>) -> Option<Duration> {
     // Before the epoch's first day is not a time anybody enqueued anything;
     // it is a producer that never set the field.

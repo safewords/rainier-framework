@@ -41,6 +41,7 @@ pub enum Value {
 
 impl Value {
     /// The text, if this is text.
+    #[must_use]
     pub fn as_str(&self) -> Option<&str> {
         match self {
             Value::Str(s) => Some(s),
@@ -49,6 +50,7 @@ impl Value {
     }
 
     /// The value as a string, whatever it is.
+    #[must_use]
     pub fn render(&self) -> String {
         match self {
             Value::Str(s) => s.to_string(),
@@ -123,6 +125,7 @@ pub struct Fields(Vec<(&'static str, Value)>);
 
 impl Fields {
     /// No fields.
+    #[must_use]
     pub fn new() -> Self {
         Self(Vec::new())
     }
@@ -146,6 +149,7 @@ impl Fields {
     }
 
     /// The value of `name`.
+    #[must_use]
     pub fn get(&self, name: &str) -> Option<&Value> {
         self.0.iter().find(|(k, _)| *k == name).map(|(_, v)| v)
     }
@@ -161,6 +165,7 @@ impl Fields {
     }
 
     /// Every field, owned.
+    #[must_use]
     pub fn into_vec(self) -> Vec<(&'static str, Value)> {
         self.0
     }
@@ -259,8 +264,10 @@ pub fn publish_activity<E: Activity>(event: E) {
 /// Whether the current [`bus`](crate::bus::bus) has a subscriber for activity
 /// `E` — what a publisher that must gather data first asks.
 #[inline]
+#[must_use]
 pub fn has_activity_subscribers<E: Activity>() -> bool {
-    crate::bus::with_bus(|events| events.has_activity_subscribers::<E>()).unwrap_or(false)
+    crate::bus::with_bus(super::dispatcher::Dispatcher::has_activity_subscribers::<E>)
+        .unwrap_or(false)
 }
 
 // --- code traces ----------------------------------------------------------------
@@ -275,7 +282,7 @@ pub fn has_activity_subscribers<E: Activity>() -> bool {
 /// at most once per kind of statement per unit of work
 /// ([`Unit::claim_trace`](crate::Unit::claim_trace)).
 pub mod code_trace {
-    use super::*;
+    use super::{Arc, AtomicU64, Backtrace, Context, Duration, Ordering};
 
     /// Microseconds; `u64::MAX` means nobody asked.
     static THRESHOLD_US: AtomicU64 = AtomicU64::new(u64::MAX);

@@ -118,6 +118,7 @@ pub struct JobRan {
 impl JobRan {
     /// Whether the attempt failed: released, failed, timed out, or not
     /// settled.
+    #[must_use]
     pub fn is_failure(&self) -> bool {
         self.outcome != "processed"
     }

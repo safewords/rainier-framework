@@ -33,7 +33,7 @@ pub trait Cache: Send + Sync + 'static {
     /// exercises one shard and proves nothing about the rest, and a store that
     /// answers `ok` while most of it is unreachable is worse than no check at
     /// all. See [`RedisCache::health`](crate::RedisCache::health).
-    fn health<'a>(&'a self) -> BoxFuture<'a, Result<()>> {
+    fn health(&self) -> BoxFuture<'_, Result<()>> {
         Box::pin(async move { self.get("__readiness__").await.map(|_| ()) })
     }
 
@@ -622,7 +622,7 @@ mod tests {
         assert_eq!(value, 8);
 
         let operations: Vec<_> =
-            cache_failures(&capture, key).into_iter().map(|f| f.operation.to_string()).collect();
+            cache_failures(&capture, key).into_iter().map(|f| f.operation.clone()).collect();
         assert_eq!(operations, ["get", "put", "get", "put"]);
     }
 

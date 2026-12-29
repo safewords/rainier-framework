@@ -37,6 +37,7 @@ use subtle::ConstantTimeEq;
 const ALPHABET: &[u8; 62] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 
 /// `count` fresh codes.
+#[must_use]
 pub fn generate(count: usize) -> Vec<String> {
     (0..count).map(|_| format!("{}-{}", group(), group())).collect()
 }
@@ -56,6 +57,7 @@ fn group() -> String {
 }
 
 /// The form to store: lowercase hex SHA-256 of the trimmed code.
+#[must_use]
 pub fn hash(code: &str) -> String {
     Sha256::digest(code.trim().as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
 }

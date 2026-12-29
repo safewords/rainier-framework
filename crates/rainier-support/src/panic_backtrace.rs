@@ -88,6 +88,7 @@ pub fn install_panic_hook() {
 /// Returns `None` when no hook is installed, when `RUST_BACKTRACE` is unset,
 /// or when it has already been taken. Call it immediately after
 /// `catch_unwind` returns `Err`.
+#[must_use]
 pub fn take_panic_backtrace() -> Option<Arc<Backtrace>> {
     LAST_PANIC.with(|slot| slot.borrow_mut().take())
 }

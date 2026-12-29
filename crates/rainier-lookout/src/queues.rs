@@ -68,6 +68,7 @@ fn queue_name(raw: Option<&str>) -> String {
 
 /// What a job entry adds to its queue's facet: `(key, value)` pairs, the
 /// value in the key's unit (see the module docs). Empty for anything else.
+#[must_use]
 pub fn facets_of(entry: &Entry) -> Vec<(String, u64)> {
     if entry.entry_type != EntryType::Job {
         return Vec::new();
@@ -113,6 +114,7 @@ pub struct Sample {
 }
 
 /// The aggregate rows `sample`, taken at `at`, adds: one per key and period.
+#[must_use]
 pub fn sample_rows(sample: &Sample, at: DateTime<Utc>) -> Vec<Aggregate> {
     if sample.interval_us == 0 {
         return Vec::new();
@@ -293,6 +295,7 @@ pub struct QueueQuery {
 
 /// Every queue seen in `rows` over the window, one row each, and their totals.
 /// `minutes` is the window's length.
+#[must_use]
 pub fn summarize(
     rows: &[Aggregate],
     period_s: u32,

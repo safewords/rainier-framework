@@ -76,21 +76,25 @@ impl RedisCache {
 
     /// Use a client you already have — the point of sharing one connector
     /// between the cache and the queue.
+    #[must_use]
     pub fn new(client: RedisClient) -> Self {
         Self { label: client.describe().to_string(), client }
     }
 
     /// Use a connection you already have.
+    #[must_use]
     pub fn from_connection(connection: RedisConnection) -> Self {
         Self::new(RedisClient::new(connection))
     }
 
     /// The client, for a command this port does not expose.
+    #[must_use]
     pub fn client(&self) -> &RedisClient {
         &self.client
     }
 
     /// Whether this cache is on a cluster.
+    #[must_use]
     pub fn is_cluster(&self) -> bool {
         self.client.is_cluster()
     }
@@ -109,6 +113,7 @@ impl RedisCache {
     /// [`LockManager::is_shared`](crate::LockManager::is_shared), and for the
     /// same reason: what a deployment believes it configured is worth
     /// confirming against what it actually built.
+    #[must_use]
     pub fn reconnects(&self) -> bool {
         self.client.reconnects()
     }
@@ -239,7 +244,7 @@ fn serving(info: &str) -> Result<()> {
 
 impl Cache for RedisCache {
     /// The cluster-aware probe — see [`RedisCache::health_check`].
-    fn health<'a>(&'a self) -> BoxFuture<'a, Result<()>> {
+    fn health(&self) -> BoxFuture<'_, Result<()>> {
         Box::pin(self.health_check())
     }
 
@@ -315,7 +320,7 @@ impl Cache for RedisCache {
 
 impl std::fmt::Debug for RedisCache {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("RedisCache").field("backend", &self.label).finish()
+        f.debug_struct("RedisCache").field("backend", &self.label).finish_non_exhaustive()
     }
 }
 

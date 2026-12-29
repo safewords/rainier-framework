@@ -193,10 +193,10 @@ mod tests {
         fn name(&self) -> &str {
             "refusing"
         }
-        fn push<'a>(
-            &'a self,
+        fn push(
+            &self,
             _: rainier_queue::QueuedJob,
-        ) -> rainier_support::BoxFuture<'a, rainier_support::Result<String>> {
+        ) -> rainier_support::BoxFuture<'_, rainier_support::Result<String>> {
             Box::pin(async { Err(Error::service_unavailable("the broker is failing over")) })
         }
         fn reserve<'a>(

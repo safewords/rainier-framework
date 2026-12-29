@@ -89,12 +89,14 @@ impl Jwks {
     /// bounds how long a *removed* key keeps verifying; an *added* key is
     /// picked up on its first token regardless, within thirty seconds of the
     /// last time an unknown key was looked for.
+    #[must_use]
     pub fn with_ttl(mut self, ttl: Duration) -> Self {
         self.ttl = ttl;
         self
     }
 
     /// How long to wait for the JWKS endpoint before falling back to the cache.
+    #[must_use]
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self
@@ -135,7 +137,7 @@ impl Jwks {
     /// Whether an unknown key may send this to the issuer now, claiming the
     /// turn if so.
     fn may_refetch(&self) -> bool {
-        let mut last = self.refetched.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut last = self.refetched.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if last.is_some_and(|at| at.elapsed() < REFETCH_FLOOR) {
             return false;
         }
@@ -195,7 +197,10 @@ impl Jwks {
 
 impl std::fmt::Debug for Jwks {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Jwks").field("issuer", &self.issuer).field("url", &self.url).finish()
+        f.debug_struct("Jwks")
+            .field("issuer", &self.issuer)
+            .field("url", &self.url)
+            .finish_non_exhaustive()
     }
 }
 

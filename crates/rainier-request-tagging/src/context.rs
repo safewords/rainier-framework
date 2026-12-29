@@ -13,6 +13,7 @@
 //! ```
 
 use rainier_support::Error;
+use std::fmt::Write as _;
 
 /// The version this implementation writes. `00` is the only one defined.
 const VERSION: &str = "00";
@@ -91,6 +92,7 @@ impl TraceContext {
     /// `crypto.randomUUID()` gives a browser — and not all zeros. Anything
     /// else is `None`, and the request starts a trace of its own: an id that
     /// is not one is not worth joining.
+    #[must_use]
     pub fn from_request_id(value: &str, sampled: bool) -> Option<Self> {
         let id: String = value.trim().chars().filter(|c| *c != '-').collect();
         let dashes = value.trim().len() - id.len();
@@ -103,21 +105,25 @@ impl TraceContext {
     }
 
     /// A brand new trace.
+    #[must_use]
     pub fn start(sampled: bool) -> Self {
         Self { trace_id: random_hex(32), parent_id: random_hex(16), sampled }
     }
 
     /// The trace's id.
+    #[must_use]
     pub fn trace_id(&self) -> &str {
         &self.trace_id
     }
 
     /// The id of the span that caused this one.
+    #[must_use]
     pub fn parent_id(&self) -> &str {
         &self.parent_id
     }
 
     /// Whether a collector should record this trace.
+    #[must_use]
     pub fn is_sampled(&self) -> bool {
         self.sampled
     }
@@ -126,11 +132,13 @@ impl TraceContext {
     ///
     /// The parent is **this** service's span, not the one it received — that is
     /// what makes the trace a tree rather than a list.
+    #[must_use]
     pub fn to_header(&self) -> String {
         format!("{VERSION}-{}-{}-{:02x}", self.trace_id, self.parent_id, u8::from(self.sampled))
     }
 
     /// A child of this context, for an outbound call.
+    #[must_use]
     pub fn child(&self) -> Self {
         Self { trace_id: self.trace_id.clone(), parent_id: random_hex(16), sampled: self.sampled }
     }
@@ -153,8 +161,7 @@ fn random_hex(len: usize) -> String {
 
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos() as u64)
-        .unwrap_or(0);
+        .map_or(0, |d| d.as_nanos() as u64);
 
     let sequence = COUNTER.fetch_add(1, Ordering::Relaxed);
     let local = 0u8;
@@ -168,7 +175,7 @@ fn random_hex(len: usize) -> String {
         state ^= state << 13;
         state ^= state >> 7;
         state ^= state << 17;
-        out.push_str(&format!("{state:016x}"));
+        let _ = write!(out, "{state:016x}");
     }
     out.truncate(len);
     out

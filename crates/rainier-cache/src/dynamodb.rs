@@ -32,16 +32,19 @@ impl DynamoDbCache {
     }
 
     /// Use a client you already have.
+    #[must_use]
     pub fn with_client(client: DynamoDbClient) -> Self {
         Self { client }
     }
 
     /// The table name.
+    #[must_use]
     pub fn table(&self) -> &str {
         self.client.table()
     }
 
     /// The client, for an operation this port does not expose.
+    #[must_use]
     pub fn client(&self) -> &DynamoDbClient {
         &self.client
     }
@@ -140,8 +143,7 @@ impl std::fmt::Debug for DynamoDbCache {
 fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
+        .map_or(0, |d| d.as_secs() as i64)
 }
 
 #[cfg(test)]

@@ -373,6 +373,7 @@ where
     }
 
     /// Counts since start.
+    #[must_use]
     pub fn stats(&self) -> ModelCacheStats {
         let s = &self.inner.stats;
         ModelCacheStats {
@@ -636,7 +637,7 @@ pub(crate) mod tests {
                 match setting {
                     OnCacheFailure::Bypass => assert_eq!(read.unwrap().unwrap().username, "ana"),
                     OnCacheFailure::Halt => {
-                        assert_eq!(read.unwrap_err().message(), "the store is down")
+                        assert_eq!(read.unwrap_err().message(), "the store is down");
                     }
                 }
             }

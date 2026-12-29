@@ -77,6 +77,7 @@ impl JwtAlgorithm {
     }
 
     /// The `alg` value a JWK carries.
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Self::Rs256 => "RS256",
@@ -229,11 +230,13 @@ impl JwtKey {
     }
 
     /// The key id.
+    #[must_use]
     pub fn kid(&self) -> &str {
         &self.kid
     }
 
     /// The algorithm.
+    #[must_use]
     pub fn algorithm(&self) -> JwtAlgorithm {
         self.algorithm
     }
@@ -338,11 +341,13 @@ impl JwtKey {
     }
 
     /// Whether this key can sign, or only verify.
+    #[must_use]
     pub fn can_sign(&self) -> bool {
         self.encoding.is_some()
     }
 
     /// The public JWK, as a JWKS entry.
+    #[must_use]
     pub fn to_jwk(&self) -> Value {
         let mut jwk = self.jwk.clone();
         jwk["kid"] = json!(self.kid);
@@ -357,7 +362,7 @@ impl std::fmt::Debug for JwtKey {
         f.debug_struct("JwtKey")
             .field("kid", &self.kid)
             .field("algorithm", &self.algorithm)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -372,6 +377,7 @@ pub struct JwtKeyRing {
 
 impl JwtKeyRing {
     /// A ring signing with `key`.
+    #[must_use]
     pub fn new(key: JwtKey) -> Self {
         Self { keys: vec![Arc::new(key)] }
     }
@@ -387,16 +393,19 @@ impl JwtKeyRing {
     }
 
     /// The key new tokens are signed with.
+    #[must_use]
     pub fn current(&self) -> Option<&Arc<JwtKey>> {
         self.keys.first()
     }
 
     /// The key with this id, if the ring holds it.
+    #[must_use]
     pub fn find(&self, kid: &str) -> Option<&Arc<JwtKey>> {
         self.keys.iter().find(|key| key.kid == kid)
     }
 
     /// Every key id, current first.
+    #[must_use]
     pub fn ids(&self) -> Vec<&str> {
         self.keys.iter().map(|key| key.kid.as_str()).collect()
     }
@@ -442,6 +451,7 @@ impl JwtKeyRing {
     /// signing one. Publishing only the current key invalidates every
     /// unexpired token the previous one issued, which is the classic way to
     /// break a rotation.
+    #[must_use]
     pub fn jwks(&self) -> Value {
         json!({ "keys": self.keys.iter().map(|key| key.to_jwk()).collect::<Vec<_>>() })
     }
@@ -458,6 +468,7 @@ pub struct Jwt {
 
 impl Jwt {
     /// Sign and verify with `ring`.
+    #[must_use]
     pub fn new(ring: JwtKeyRing) -> Self {
         Self { ring, issuer: None, audience: Vec::new(), leeway: 60, require_nbf: false }
     }
@@ -504,11 +515,13 @@ impl Jwt {
     }
 
     /// The key ring.
+    #[must_use]
     pub fn ring(&self) -> &JwtKeyRing {
         &self.ring
     }
 
     /// The JWKS document — see [`JwtKeyRing::jwks`].
+    #[must_use]
     pub fn jwks(&self) -> Value {
         self.ring.jwks()
     }
@@ -581,14 +594,14 @@ impl Jwt {
             validation.set_issuer(&[issuer]);
             validation.required_spec_claims.insert("iss".to_string());
         }
-        if !self.audience.is_empty() {
-            validation.set_audience(&self.audience);
-            validation.required_spec_claims.insert("aud".to_string());
-        } else {
+        if self.audience.is_empty() {
             // Otherwise `jsonwebtoken` refuses a token carrying an `aud` this
             // service did not ask about, which is not what "no audience
             // configured" should mean.
             validation.validate_aud = false;
+        } else {
+            validation.set_audience(&self.audience);
+            validation.required_spec_claims.insert("aud".to_string());
         }
 
         jsonwebtoken::decode::<C>(token, &key.decoding, &validation)
@@ -601,6 +614,7 @@ impl Jwt {
     /// For deciding whether a JWKS needs refreshing before rejecting the
     /// token — which is the difference between a rotation that costs nothing
     /// and one that rejects traffic for a cache lifetime.
+    #[must_use]
     pub fn kid_of(token: &str) -> Option<String> {
         jsonwebtoken::decode_header(token).ok()?.kid
     }
@@ -612,7 +626,7 @@ impl std::fmt::Debug for Jwt {
             .field("keys", &self.ring.ids())
             .field("issuer", &self.issuer)
             .field("audience", &self.audience)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

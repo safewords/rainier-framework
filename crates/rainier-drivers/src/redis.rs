@@ -122,6 +122,7 @@ impl Default for RedisSettings {
 
 impl RedisSettings {
     /// Nothing set — the connector's behaviour with no settings at all.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -136,6 +137,7 @@ impl RedisSettings {
     ///
     /// Applies to reconnection attempts too, so a connection being
     /// re-established cannot stall longer than this per attempt.
+    #[must_use]
     pub fn connect_timeout(mut self, timeout: Duration) -> Self {
         self.connect_timeout = Some(timeout);
         self
@@ -155,6 +157,7 @@ impl RedisSettings {
     /// Size it against what the call can afford, not against what Redis
     /// normally takes: a request that waits five seconds for a cache read has
     /// already failed the person waiting for it.
+    #[must_use]
     pub fn response_timeout(mut self, timeout: Duration) -> Self {
         self.response_timeout = Some(timeout);
         self
@@ -181,6 +184,7 @@ impl RedisSettings {
     /// stuck one.
     ///
     /// Unset, nothing bounds a call but the client's own timeouts.
+    #[must_use]
     pub fn command_deadline(mut self, deadline: Duration) -> Self {
         self.command_deadline = Some(deadline);
         self
@@ -198,6 +202,7 @@ impl RedisSettings {
     ///
     /// The cost is spelled out in [`Reconnect`]: at least one command fails per
     /// loss, always. What this buys is that the *next* one does not.
+    #[must_use]
     pub fn reconnect(mut self, reconnect: Reconnect) -> Self {
         self.reconnect = Some(reconnect);
         self
@@ -209,27 +214,32 @@ impl RedisSettings {
     /// once its socket drops. Worth having for a caller that manages its own
     /// reconnection — a subscriber loop that reopens the connection itself
     /// gains nothing from a manager underneath it — and worth nothing else.
+    #[must_use]
     pub fn without_reconnect(mut self) -> Self {
         self.reconnect = None;
         self
     }
 
     /// The connect timeout, if one was declared.
+    #[must_use]
     pub fn connect_timeout_period(&self) -> Option<Duration> {
         self.connect_timeout
     }
 
     /// The response timeout, if one was declared.
+    #[must_use]
     pub fn response_timeout_period(&self) -> Option<Duration> {
         self.response_timeout
     }
 
     /// The command deadline, if one was declared.
+    #[must_use]
     pub fn command_deadline_period(&self) -> Option<Duration> {
         self.command_deadline
     }
 
     /// The reconnection policy, if one was declared.
+    #[must_use]
     pub fn reconnection(&self) -> Option<Reconnect> {
         self.reconnect
     }
@@ -240,6 +250,7 @@ impl RedisSettings {
     /// which declares no settings runs the same code it ran before settings
     /// existed rather than a configured path that happens to be configured with
     /// nothing.
+    #[must_use]
     pub fn is_unset(&self) -> bool {
         *self == Self::default()
     }
@@ -341,6 +352,7 @@ const DEFAULT_RECONNECT_ATTEMPTS: u32 = 6;
 
 impl Reconnect {
     /// The client's own retry policy.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -351,6 +363,7 @@ impl Reconnect {
     /// failing, so this is not "give up and lose Redis" — a later attempt can
     /// still succeed — but the wait between attempts grows exponentially, and a
     /// large number is mostly a long tail of waiting.
+    #[must_use]
     pub fn attempts(mut self, attempts: u32) -> Self {
         self.attempts = attempts;
         self
@@ -362,17 +375,20 @@ impl Reconnect {
     /// down the later attempts are minutes apart — and when it comes back, the
     /// application does not: it is asleep until whatever wait it last started.
     /// A ceiling bounds how stale that can get.
+    #[must_use]
     pub fn max_backoff(mut self, ceiling: Duration) -> Self {
         self.max_backoff = Some(ceiling);
         self
     }
 
     /// How many retries this policy allows.
+    #[must_use]
     pub fn attempt_limit(&self) -> u32 {
         self.attempts
     }
 
     /// The ceiling on the wait between attempts, if one was declared.
+    #[must_use]
     pub fn backoff_ceiling(&self) -> Option<Duration> {
         self.max_backoff
     }
@@ -530,6 +546,7 @@ impl RedisConnection {
     }
 
     /// Whether this connection is talking to a cluster.
+    #[must_use]
     pub fn is_cluster(&self) -> bool {
         match self {
             RedisConnection::Single(_) | RedisConnection::Reconnecting(_) => false,
@@ -543,6 +560,7 @@ impl RedisConnection {
     /// A cluster connection does, of its own accord. A single-server one does
     /// only where [`RedisSettings::reconnect`] asked for it, and this is the
     /// way to check at boot that it was asked for.
+    #[must_use]
     pub fn reconnects(&self) -> bool {
         match self {
             RedisConnection::Single(_) => false,
@@ -714,7 +732,8 @@ impl RedisConnector {
         if let Some(reconnect) = settings.reconnection() {
             builder = builder.retries(reconnect.attempt_limit());
             if let Some(ceiling) = reconnect.backoff_ceiling() {
-                builder = builder.max_retry_wait(ceiling.as_millis().min(u64::MAX as u128) as u64);
+                builder =
+                    builder.max_retry_wait(ceiling.as_millis().min(u128::from(u64::MAX)) as u64);
             }
         }
 
@@ -777,21 +796,25 @@ impl RedisConnector {
     ///
     /// The connector's own URL for a single server, and the first seed for a
     /// cluster.
+    #[must_use]
     pub fn pubsub_url(&self) -> &str {
         &self.pubsub_url
     }
 
     /// A label for diagnostics.
+    #[must_use]
     pub fn description(&self) -> &str {
         &self.description
     }
 
     /// The settings every connection from this connector is opened with.
+    #[must_use]
     pub fn settings(&self) -> &RedisSettings {
         &self.settings
     }
 
     /// Whether this connector talks to a cluster.
+    #[must_use]
     pub fn is_cluster(&self) -> bool {
         match self.backend {
             Backend::Single(_) => false,
@@ -855,7 +878,7 @@ impl std::fmt::Debug for RedisConnector {
         f.debug_struct("RedisConnector")
             .field("backend", &self.description)
             .field("settings", &self.settings)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -905,8 +928,9 @@ impl Category for redis::RedisError {
             // three hours of a production outage without once saying that a
             // shard had lost its master, which is the only fact any of those
             // lines was carrying.
-            redis::ErrorKind::Server(redis::ServerErrorKind::Moved)
-            | redis::ErrorKind::Server(redis::ServerErrorKind::Ask) => self.redirect_message(),
+            redis::ErrorKind::Server(
+                redis::ServerErrorKind::Moved | redis::ServerErrorKind::Ask,
+            ) => self.redirect_message(),
             redis::ErrorKind::Server(redis::ServerErrorKind::ClusterDown) => {
                 "the cluster is down: some slots have no node serving them".to_string()
             }
@@ -1506,11 +1530,13 @@ impl RedisClient {
     /// Used as it is: nothing here can re-open a connection it was not given
     /// the connector for. Prefer [`connect`](Self::connect) for anything
     /// long-lived.
+    #[must_use]
     pub fn new(connection: RedisConnection) -> Self {
         Self { source: Source::Fixed(connection) }
     }
 
     /// Whether this client is talking to a cluster.
+    #[must_use]
     pub fn is_cluster(&self) -> bool {
         match &self.source {
             Source::Fixed(connection) => connection.is_cluster(),
@@ -1526,6 +1552,7 @@ impl RedisClient {
     /// cache, the queue and the broadcaster with it until the process is
     /// restarted. Always `true` for a client from [`connect`](Self::connect),
     /// which replaces a connection that failed.
+    #[must_use]
     pub fn reconnects(&self) -> bool {
         match &self.source {
             Source::Fixed(connection) => connection.reconnects(),
@@ -1534,6 +1561,7 @@ impl RedisClient {
     }
 
     /// A label for diagnostics.
+    #[must_use]
     pub fn describe(&self) -> &'static str {
         if self.is_cluster() {
             "redis-cluster"
@@ -1562,6 +1590,7 @@ impl RedisClient {
     /// client opened. A command sent on it is not bounded by the command
     /// deadline and does not replace it when it fails, so prefer this client's
     /// own methods where one exists.
+    #[must_use]
     pub fn connection(&self) -> RedisConnection {
         match &self.source {
             Source::Fixed(connection) => connection.clone(),
@@ -1619,13 +1648,13 @@ impl RedisClient {
     /// that stalled past its TTL no longer owns the key — somebody else does —
     /// and an unconditional `DEL` would hand that third party's lock away.
     pub async fn del_if(&self, key: &str, expected: &[u8]) -> Result<bool> {
-        const SCRIPT: &str = r#"
+        const SCRIPT: &str = r"
             if redis.call('GET', KEYS[1]) == ARGV[1] then
                 return redis.call('DEL', KEYS[1])
             else
                 return 0
             end
-        "#;
+        ";
 
         let mut command = redis::cmd("EVAL");
         command.arg(SCRIPT).arg(1).arg(key).arg(expected);
@@ -1640,13 +1669,13 @@ impl RedisClient {
     /// reasoning as [`del_if`](Self::del_if): renewing a lock you no longer own
     /// is worse than losing it, because it takes it from whoever does.
     pub async fn pexpire_if(&self, key: &str, expected: &[u8], ttl: Duration) -> Result<bool> {
-        const SCRIPT: &str = r#"
+        const SCRIPT: &str = r"
             if redis.call('GET', KEYS[1]) == ARGV[1] then
                 return redis.call('PEXPIRE', KEYS[1], ARGV[2])
             else
                 return 0
             end
-        "#;
+        ";
 
         let mut command = redis::cmd("EVAL");
         command.arg(SCRIPT).arg(1).arg(key).arg(expected).arg((ttl.as_millis() as u64).max(1));
@@ -1880,6 +1909,7 @@ pub struct PublishedMessage {
 
 impl PublishedMessage {
     /// The body as UTF-8, when it is.
+    #[must_use]
     pub fn text(&self) -> Option<&str> {
         std::str::from_utf8(&self.payload).ok()
     }

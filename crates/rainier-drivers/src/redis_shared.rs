@@ -65,12 +65,14 @@ struct State {
 
 impl SharedRedis {
     /// A shared connection to what `connector` names, opened on first use.
+    #[must_use]
     pub fn new(connector: RedisConnector) -> Self {
         Self::with_backoff(connector, DEFAULT_BACKOFF)
     }
 
     /// As [`new`](Self::new), waiting `backoff` after a failed open before
     /// trying again.
+    #[must_use]
     pub fn with_backoff(connector: RedisConnector, backoff: Duration) -> Self {
         let deadline = connector.settings().command_deadline_period();
         Self {
@@ -84,22 +86,26 @@ impl SharedRedis {
     }
 
     /// Whether this names a cluster.
+    #[must_use]
     pub fn is_cluster(&self) -> bool {
         self.inner.connector.is_cluster()
     }
 
     /// The connector this opens connections through.
+    #[must_use]
     pub fn connector(&self) -> &RedisConnector {
         &self.inner.connector
     }
 
     /// Whether a connection is open now. `false` before first use and after a
     /// failure dropped it.
+    #[must_use]
     pub fn is_connected(&self) -> bool {
         self.state().connection.is_some()
     }
 
     /// The connection open now, without opening one.
+    #[must_use]
     pub fn current(&self) -> Option<RedisConnection> {
         self.state().connection.clone()
     }
@@ -125,7 +131,7 @@ impl SharedRedis {
                         ErrorKind::ServiceUnavailable,
                         format!(
                             "Redis: the last connection attempt failed; retrying in {}s",
-                            (self.inner.backoff - waited).as_secs().max(1)
+                            self.inner.backoff.checked_sub(waited).unwrap().as_secs().max(1)
                         ),
                     ));
                 }
@@ -233,12 +239,11 @@ impl SharedRedis {
         let Some(deadline) = self.inner.deadline else {
             return call.await;
         };
-        match tokio::time::timeout(deadline, call).await {
-            Ok(outcome) => outcome,
-            Err(_) => {
-                self.forget_failed();
-                Err(out_of_time("the command", deadline))
-            }
+        if let Ok(outcome) = tokio::time::timeout(deadline, call).await {
+            outcome
+        } else {
+            self.forget_failed();
+            Err(out_of_time("the command", deadline))
         }
     }
 
@@ -254,7 +259,7 @@ impl SharedRedis {
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
         // A panic while holding this lock leaves a connection or a timestamp,
         // either of which is still a sound state to carry on from.
-        self.inner.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.inner.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 

@@ -140,6 +140,7 @@ fn assign_shard_pk<E: Entity, X: Executor>(exec: &X, pairs: &[(&str, Value)]) ->
 /// Start a fluent [`Query`](crate::Query) over `E` — `where_eq` / `where_like`
 /// / `where_in` / joins / `first_or_create` / etc. Sugar for
 /// `Query::<E>::new()`.
+#[must_use]
 pub fn query<E: Entity>() -> crate::Query<E> {
     crate::Query::new()
 }
@@ -161,7 +162,7 @@ where
         let assigned = assign_shard_pk::<E, X>(exec, &pairs);
         if let Some(id) = assigned {
             let pk = E::primary_key();
-            for (c, v) in pairs.iter_mut() {
+            for (c, v) in &mut pairs {
                 if *c == pk {
                     *v = id.into();
                 }
@@ -181,7 +182,7 @@ where
     exec.rows_changed(RowChange::of_rows(ChangeKind::Insert, [entity])).await;
     // The assigned id is the truth when we minted one (the DB has no
     // auto-increment to report for an app-assigned key).
-    Ok(assigned.map(|i| i as i64).unwrap_or(outcome.last_insert_id))
+    Ok(assigned.map_or(outcome.last_insert_id, |i| i as i64))
 }
 
 /// Insert `entity`, or on a conflict with `conflict_columns` update
@@ -725,6 +726,7 @@ where
     /// Resume from a known primary key — the next page starts strictly after
     /// `pk`. Lets a walk be checkpointed and continued across requests (e.g.
     /// one D1 HTTP call per invocation).
+    #[must_use]
     pub fn after(mut self, pk: impl Into<Value>) -> Self {
         self.after = Some(pk.into());
         self
@@ -734,6 +736,7 @@ where
     ///
     /// See [`crate::trash`]; bounded on [`SoftDeletes`] so it cannot be written
     /// against a table with no tombstone column.
+    #[must_use]
     pub fn with_trashed(mut self) -> Self
     where
         E: SoftDeletes,
@@ -748,6 +751,7 @@ where
     /// [`query`]: purging is the one soft-delete chore whose input is unbounded,
     /// so it is the one that has to be paged, and a cursor that could not be
     /// pointed at the tombstones would push every purge back to raw SQL.
+    #[must_use]
     pub fn only_trashed(mut self) -> Self
     where
         E: SoftDeletes,
@@ -808,6 +812,7 @@ where
     /// been read. Persist this to resume the walk later via [`after`].
     ///
     /// [`after`]: Cursor::after
+    #[must_use]
     pub fn checkpoint(&self) -> Option<&Value> {
         self.after.as_ref()
     }

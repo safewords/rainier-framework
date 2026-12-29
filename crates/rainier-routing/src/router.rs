@@ -82,11 +82,13 @@ pub struct GroupAttributes {
 
 impl GroupAttributes {
     /// No attributes.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Prepend a URI prefix to every route in the group.
+    #[must_use]
     pub fn prefix(mut self, prefix: impl Into<String>) -> Self {
         self.prefix = prefix.into();
         self
@@ -94,6 +96,7 @@ impl GroupAttributes {
 
     /// Prepend a name prefix (conventionally ending in `.`) to every *named*
     /// route in the group.
+    #[must_use]
     pub fn name(mut self, prefix: impl Into<String>) -> Self {
         self.name_prefix = prefix.into();
         self
@@ -109,6 +112,7 @@ impl GroupAttributes {
     ///     router.get("/posts", index);
     /// });
     /// ```
+    #[must_use]
     pub fn middleware(mut self, middleware: impl IntoMiddlewareStack) -> Self {
         self.middleware = self.middleware.with_stack(middleware.into_middleware_stack());
         self
@@ -122,6 +126,7 @@ impl GroupAttributes {
     ///     router.post("/stripe", stripe);
     /// });
     /// ```
+    #[must_use]
     pub fn when_abandoned(mut self, policy: AbandonPolicy) -> Self {
         self.abandon = policy.or(self.abandon);
         self
@@ -129,6 +134,7 @@ impl GroupAttributes {
 
     /// Apply a parameter constraint to every route in the group that does not
     /// set its own.
+    #[must_use]
     pub fn where_param(mut self, param: impl Into<String>, constraint: ParamConstraint) -> Self {
         self.constraints.insert(param.into(), constraint);
         self
@@ -144,6 +150,7 @@ pub struct Router {
 
 impl Router {
     /// An empty router.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -258,6 +265,7 @@ impl Router {
     ///
     /// For a caller wanting to install a default without overriding one an
     /// application chose — `bootstrap` installs `public/` this way.
+    #[must_use]
     pub fn has_fallback(&self) -> bool {
         self.fallback.is_some()
     }
@@ -304,6 +312,7 @@ impl Router {
     // --- inspection --------------------------------------------------------
 
     /// Every declared route, in declaration order.
+    #[must_use]
     pub fn routes(&self) -> &[Route] {
         &self.routes
     }
@@ -314,21 +323,28 @@ impl Router {
     }
 
     /// How many routes are declared.
+    #[must_use]
     pub fn len(&self) -> usize {
         self.routes.len()
     }
 
     /// Whether no routes are declared.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.routes.is_empty()
     }
 
     /// The URI pattern of a named route.
+    #[must_use]
     pub fn uri_for(&self, name: &str) -> Option<&str> {
-        self.routes.iter().find(|route| route.route_name() == Some(name)).map(|route| route.uri())
+        self.routes
+            .iter()
+            .find(|route| route.route_name() == Some(name))
+            .map(super::route::Route::uri)
     }
 
     /// Every named route, as `(name, uri)`.
+    #[must_use]
     pub fn named_routes(&self) -> Vec<(&str, &str)> {
         self.routes
             .iter()
@@ -349,11 +365,12 @@ impl Router {
     /// So `route:list`, a documentation generator and a test asserting on the
     /// table can all ask here. The middleware column is the **declared**
     /// labels, which is what those callers wanted to read anyway.
+    #[must_use]
     pub fn describe(&self) -> Vec<RouteSummary> {
         self.routes
             .iter()
             .map(|route| RouteSummary {
-                methods: route.methods().iter().map(|m| m.to_string()).collect(),
+                methods: route.methods().iter().map(std::string::ToString::to_string).collect(),
                 uri: route.uri().to_string(),
                 name: route.route_name().map(str::to_string),
                 middleware: route.middleware_stack().labels(),
@@ -405,7 +422,7 @@ fn build_pipeline(route: &Route, container: &Container) -> Result<ReadyPipeline>
     let resolved = route.middleware_stack().resolve(container).map_err(|e| {
         Error::internal(format!(
             "route `{} {}`: {e}",
-            route.methods().first().map(Method::as_str).unwrap_or("?"),
+            route.methods().first().map_or("?", Method::as_str),
             route.uri()
         ))
     })?;
@@ -638,11 +655,17 @@ impl CompiledRouter {
     }
 
     /// A `route:list`-style summary: `(methods, uri, name, middleware)`.
+    #[must_use]
     pub fn describe(&self) -> Vec<RouteSummary> {
         self.routes
             .iter()
             .map(|compiled| RouteSummary {
-                methods: compiled.route.methods().iter().map(|m| m.to_string()).collect(),
+                methods: compiled
+                    .route
+                    .methods()
+                    .iter()
+                    .map(std::string::ToString::to_string)
+                    .collect(),
                 uri: compiled.route.uri().to_string(),
                 name: compiled.route.route_name().map(str::to_string),
                 middleware: compiled.pipeline.stage_names(),
@@ -651,6 +674,7 @@ impl CompiledRouter {
     }
 
     /// The URI pattern of a named route.
+    #[must_use]
     pub fn uri_for(&self, name: &str) -> Option<&str> {
         self.routes
             .iter()
@@ -660,6 +684,7 @@ impl CompiledRouter {
 
     /// Every named route, as `(name, uri)` — what the URL generator is built
     /// from.
+    #[must_use]
     pub fn named_routes(&self) -> Vec<(String, String)> {
         self.routes
             .iter()
@@ -673,11 +698,13 @@ impl CompiledRouter {
     }
 
     /// How many routes are served.
+    #[must_use]
     pub fn len(&self) -> usize {
         self.routes.len()
     }
 
     /// Whether nothing is served.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.routes.is_empty()
     }
@@ -688,7 +715,7 @@ impl std::fmt::Debug for CompiledRouter {
         f.debug_struct("CompiledRouter")
             .field("routes", &self.len())
             .field("fallback", &self.fallback.is_some())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -712,6 +739,7 @@ pub async fn not_found() -> Response {
 
 /// Normalise a URI the way route declaration does. Re-exported for callers
 /// building paths by hand.
+#[must_use]
 pub fn normalise(uri: &str) -> String {
     normalise_uri(uri)
 }
@@ -1017,8 +1045,7 @@ mod tests {
         async fn reveal(request: Req) -> String {
             request
                 .extension::<MatchedRoute>()
-                .map(|route| format!("{}|{:?}", route.uri, route.name))
-                .unwrap_or_default()
+                .map_or_default(|route| format!("{}|{:?}", route.uri, route.name))
         }
 
         let mut router = Router::new();

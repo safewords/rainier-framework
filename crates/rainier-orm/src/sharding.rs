@@ -64,6 +64,7 @@ pub struct IdAllocator {
 }
 
 impl IdAllocator {
+    #[must_use]
     pub fn new() -> Self {
         Self { seq: Arc::new(AtomicU64::new(0)) }
     }
@@ -71,6 +72,7 @@ impl IdAllocator {
     /// A fresh monotonic, time-seeded sequence value — no shard bits. Compose it
     /// with a [`ShardCodec`] (see [`next`](Self::next)) to get a shard-encoded id,
     /// or use it directly as an unsharded id.
+    #[must_use]
     pub fn next_seq(&self) -> u64 {
         let now = ((Utc::now().timestamp_millis() - EPOCH_MS).max(0) as u64) << COUNTER_BITS;
         loop {
@@ -88,6 +90,7 @@ impl IdAllocator {
 
     /// A fresh shard-encoded id for `shard` under `codec`: `codec`'s high bits
     /// hold the shard, the low bits a monotonic sequence.
+    #[must_use]
     pub fn next(&self, codec: ShardCodec, shard: ShardId) -> u64 {
         codec.compose(shard, self.next_seq())
     }
@@ -239,6 +242,7 @@ pub struct ShardRecord {
 }
 
 impl ShardRecord {
+    #[must_use]
     pub fn fill_ratio(&self) -> f64 {
         if self.max_bytes <= 0 {
             return 1.0;
@@ -247,6 +251,7 @@ impl ShardRecord {
     }
 
     /// True when this shard is active and still under its admit threshold.
+    #[must_use]
     pub fn accepts_admission(&self) -> bool {
         self.status == ShardStatus::Active && self.fill_ratio() < self.admit_threshold
     }
@@ -318,6 +323,7 @@ impl<X: Executor> ShardRegistry<X> {
 /// The shard ids a [`ShardCatalog`] should wire up — every
 /// non-disabled shard. (The catalog opens an executor per id by deterministic
 /// name.)
+#[must_use]
 pub fn live_shard_ids(records: &[ShardRecord]) -> Vec<u32> {
     records.iter().filter(|r| r.status != ShardStatus::Disabled).map(|r| r.id).collect()
 }
@@ -391,6 +397,7 @@ impl<X: Executor> Placer<X> {
 
 /// Normalise a natural key for the directory (trim + lowercase) — suitable for
 /// case-insensitive keys like email addresses.
+#[must_use]
 pub fn normalize_key(key: &str) -> String {
     key.trim().to_lowercase()
 }
@@ -444,7 +451,7 @@ impl<X: Executor> DirectoryRepository for Directory<X> {
 // Size check
 // ---------------------------------------------------------------------------
 
-/// SQLite/D1: bytes = page_count × page_size.
+/// SQLite/D1: bytes = `page_count` × `page_size`.
 const SIZE_SQL: &str = "SELECT (SELECT page_count FROM pragma_page_count()) * \
                         (SELECT page_size FROM pragma_page_size()) AS bytes";
 
@@ -489,6 +496,7 @@ pub async fn refresh_shard_sizes<X: Executor>(
 /// surface (e.g. a Cloudflare D1 deployment) applies these as its sharding
 /// migration; an unsharded surface never creates them. The schema is derived
 /// from the entities themselves, so it can't drift from what the services query.
+#[must_use]
 pub fn control_tables_ddl(dialect: Dialect) -> Vec<String> {
     let mut out = crate::schema::schema_ddl::<ShardRecord>(dialect);
     out.extend(crate::schema::schema_ddl::<DirectoryEntry>(dialect));

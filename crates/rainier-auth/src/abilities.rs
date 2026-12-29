@@ -43,6 +43,7 @@ impl Abilities {
     ///
     /// Useful as a deliberate value: a token issued mid-enrolment, or one
     /// suspended without being deleted.
+    #[must_use]
     pub fn none() -> Self {
         Self(Vec::new())
     }
@@ -52,6 +53,7 @@ impl Abilities {
     /// The default for a provider that does not implement abilities, so
     /// adding this module to an application changes nothing until it starts
     /// issuing narrower tokens.
+    #[must_use]
     pub fn everything() -> Self {
         Self(vec![EVERYTHING.to_string()])
     }
@@ -78,6 +80,7 @@ impl Abilities {
     }
 
     /// Back to the comma-separated form.
+    #[must_use]
     pub fn to_csv(&self) -> String {
         self.0.join(",")
     }
@@ -99,11 +102,13 @@ impl Abilities {
     /// Matching is **exact otherwise** — no case folding, no trimming. An
     /// ability is an identifier the application chose, and being lenient about
     /// it means `Posts:Read` silently granting `posts:read`.
+    #[must_use]
     pub fn can(&self, ability: &str) -> bool {
         self.0.iter().any(|held| grants(held, ability))
     }
 
     /// The inverse of [`can`](Self::can).
+    #[must_use]
     pub fn cannot(&self, ability: &str) -> bool {
         !self.can(ability)
     }
@@ -122,16 +127,19 @@ impl Abilities {
     }
 
     /// Whether this token holds the everything wildcard.
+    #[must_use]
     pub fn is_unrestricted(&self) -> bool {
         self.0.iter().any(|held| held == EVERYTHING)
     }
 
     /// Whether this token may do nothing at all.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
 
     /// What it holds, verbatim.
+    #[must_use]
     pub fn as_slice(&self) -> &[String] {
         &self.0
     }

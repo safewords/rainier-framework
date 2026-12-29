@@ -40,6 +40,7 @@
 //! several popular apps silently ignore them, so do not change them for an
 //! existing enrolment.
 
+use std::fmt::Write as _;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use hmac::{Hmac, KeyInit, Mac};
@@ -62,6 +63,7 @@ pub enum Algorithm {
 
 impl Algorithm {
     /// The name an `otpauth://` URI uses.
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Self::Sha1 => "SHA1",
@@ -99,6 +101,7 @@ pub struct Secret(Vec<u8>);
 impl Secret {
     /// 160 random bits — RFC 4226's recommended length, and what google2fa's
     /// `generateSecretKey(32)` produces (32 base32 characters).
+    #[must_use]
     pub fn generate() -> Self {
         Self(crate::random_bytes(20))
     }
@@ -124,11 +127,13 @@ impl Secret {
 
     /// The base32 form — what to store, and what a user types if they cannot
     /// scan.
+    #[must_use]
     pub fn to_base32(&self) -> String {
         base32::encode(&self.0)
     }
 
     /// The raw bytes.
+    #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
         &self.0
     }
@@ -141,6 +146,7 @@ impl std::fmt::Debug for Secret {
 }
 
 /// An HOTP code (RFC 4226) — the counter-based primitive TOTP is built on.
+#[must_use]
 pub fn hotp(algorithm: Algorithm, key: &[u8], counter: u64, digits: u32) -> String {
     let mac = algorithm.mac(key, &counter.to_be_bytes());
 
@@ -174,6 +180,7 @@ impl Default for Totp {
 impl Totp {
     /// SHA1, six digits, thirty-second steps, one step of tolerance either
     /// side — what the apps assume.
+    #[must_use]
     pub fn new() -> Self {
         Self { algorithm: Algorithm::Sha1, digits: 6, period: 30, window: 1, issuer: None }
     }
@@ -226,26 +233,31 @@ impl Totp {
     }
 
     /// The configured issuer.
+    #[must_use]
     pub fn issuer_name(&self) -> Option<&str> {
         self.issuer.as_deref()
     }
 
     /// The step a Unix time falls in.
+    #[must_use]
     pub fn step_at(&self, unix: u64) -> u64 {
         unix / self.period
     }
 
     /// The code for a Unix time.
+    #[must_use]
     pub fn code_at(&self, secret: &Secret, unix: u64) -> String {
         hotp(self.algorithm, secret.as_bytes(), self.step_at(unix), self.digits)
     }
 
     /// The code right now.
+    #[must_use]
     pub fn current_code(&self, secret: &Secret) -> String {
         self.code_at(secret, now())
     }
 
     /// Check `code` now — see [`verify_at`](Self::verify_at).
+    #[must_use]
     pub fn verify(&self, secret: &Secret, code: &str, last_used_step: Option<u64>) -> Option<u64> {
         self.verify_at(secret, code, now(), last_used_step)
     }
@@ -260,6 +272,7 @@ impl Totp {
     /// Every step in the window is computed and compared in constant time,
     /// whatever matches first, so the answer's timing says nothing about
     /// which step (if any) a guess was close to.
+    #[must_use]
     pub fn verify_at(
         &self,
         secret: &Secret,
@@ -296,6 +309,7 @@ impl Totp {
     /// digits and period are written only when they differ from the
     /// defaults, since some apps refuse a URI naming a parameter they do not
     /// support even when its value is the default.
+    #[must_use]
     pub fn provisioning_uri(&self, secret: &Secret, account: &str) -> String {
         let label = match &self.issuer {
             Some(issuer) => format!("{}:{}", escape(issuer), escape(account)),
@@ -304,23 +318,23 @@ impl Totp {
 
         let mut uri = format!("otpauth://totp/{label}?secret={}", secret.to_base32());
         if let Some(issuer) = &self.issuer {
-            uri.push_str(&format!("&issuer={}", escape(issuer)));
+            let _ = write!(uri, "&issuer={}", escape(issuer));
         }
         if self.algorithm != Algorithm::Sha1 {
-            uri.push_str(&format!("&algorithm={}", self.algorithm.name()));
+            let _ = write!(uri, "&algorithm={}", self.algorithm.name());
         }
         if self.digits != 6 {
-            uri.push_str(&format!("&digits={}", self.digits));
+            let _ = write!(uri, "&digits={}", self.digits);
         }
         if self.period != 30 {
-            uri.push_str(&format!("&period={}", self.period));
+            let _ = write!(uri, "&period={}", self.period);
         }
         uri
     }
 }
 
 fn now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 /// Percent-encoding for a URI component: everything but the unreserved set,

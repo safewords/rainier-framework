@@ -55,6 +55,7 @@ impl Endpoint {
     ];
 
     /// Its path under `{lookout}/api/`.
+    #[must_use]
     pub fn path(self) -> &'static str {
         match self {
             Self::Health => "health",
@@ -69,11 +70,13 @@ impl Endpoint {
     }
 
     /// The endpoint at `path` (`rum/vitals`), if it is one.
+    #[must_use]
     pub fn parse(path: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|e| e.path() == path.trim_matches('/'))
     }
 
     /// The query parameters forwarded for it.
+    #[must_use]
     pub fn params(self) -> Vec<&'static str> {
         let mut params: Vec<&'static str> = WINDOW.to_vec();
         match self {
@@ -100,6 +103,7 @@ impl Endpoint {
     /// endpoint's parameters, each once (the first), none empty and none
     /// longer than 200 characters. Values pass through still encoded, so
     /// nothing in one can start another parameter.
+    #[must_use]
     pub fn filter(self, raw: &str) -> String {
         filter_params(&self.params(), raw)
     }
@@ -264,25 +268,22 @@ impl Longmire {
                     .ok()
                     .and_then(|b| data(b).get("caches"))
                     .and_then(Value::as_array);
-                match found {
-                    Some(list) => {
-                        for cache in list {
-                            let n = |k: &str| cache["totals"][k].as_u64().unwrap_or(0);
-                            count += n("count");
-                            hits += n("hits");
-                            misses += n("misses");
-                            errors += n("errors");
-                        }
-                        caches += list.len() as u64;
-                        row["caches"] = json!(list);
+                if let Some(list) = found {
+                    for cache in list {
+                        let n = |k: &str| cache["totals"][k].as_u64().unwrap_or(0);
+                        count += n("count");
+                        hits += n("hits");
+                        misses += n("misses");
+                        errors += n("errors");
                     }
-                    None => {
-                        if outcome.is_ok() {
-                            row["status"] = json!("unknown");
-                            row["reason"] = json!("Its Lookout does not report caches yet.");
-                        }
-                        row["caches"] = json!([]);
+                    caches += list.len() as u64;
+                    row["caches"] = json!(list);
+                } else {
+                    if outcome.is_ok() {
+                        row["status"] = json!("unknown");
+                        row["reason"] = json!("Its Lookout does not report caches yet.");
                     }
+                    row["caches"] = json!([]);
                 }
                 row
             })
@@ -434,12 +435,11 @@ impl Longmire {
                     continue;
                 };
                 let host = host.to_ascii_lowercase();
-                let target = match owner.get(&host) {
-                    Some(id) => id.clone(),
-                    None => {
-                        *externals.entry(host.clone()).or_default() += 1;
-                        host
-                    }
+                let target = if let Some(id) = owner.get(&host) {
+                    id.clone()
+                } else {
+                    *externals.entry(host.clone()).or_default() += 1;
+                    host
                 };
                 let count = row.get("count").and_then(Value::as_u64).unwrap_or(0);
                 let edge = edges.entry((source.id.clone(), target)).or_default();

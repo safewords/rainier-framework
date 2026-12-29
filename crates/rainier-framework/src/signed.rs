@@ -38,6 +38,7 @@ pub struct SignedUrls {
 
 impl SignedUrls {
     /// Sign links to the routes `urls` knows about.
+    #[must_use]
     pub fn new(urls: Arc<UrlGenerator>, signer: Arc<UrlSigner>) -> Self {
         Self { urls, signer }
     }
@@ -99,6 +100,7 @@ impl SignedUrls {
     }
 
     /// The signer underneath.
+    #[must_use]
     pub fn signer(&self) -> &Arc<UrlSigner> {
         &self.signer
     }
@@ -125,6 +127,7 @@ pub struct ValidateSignature {
 
 impl ValidateSignature {
     /// Check against `signer`.
+    #[must_use]
     pub fn new(signer: Arc<UrlSigner>) -> Self {
         Self { signer }
     }
@@ -133,6 +136,7 @@ impl ValidateSignature {
     ///
     /// The usual form, and the reason it is a stack: routes are declared
     /// before the container exists.
+    #[must_use]
     pub fn resolved() -> MiddlewareStack {
         MiddlewareStack::new().resolved(|signer: Arc<UrlSigner>| Self::new(signer))
     }

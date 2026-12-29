@@ -56,6 +56,7 @@ pub struct UrlGenerator {
 
 impl UrlGenerator {
     /// A generator with no routes.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -68,6 +69,7 @@ impl UrlGenerator {
 
     /// Set the absolute base (`https://example.com`) used by
     /// [`absolute`](Self::absolute) and [`to`](Self::to).
+    #[must_use]
     pub fn with_base(mut self, base: impl Into<String>) -> Self {
         self.base = Some(base.into().trim_end_matches('/').to_string());
         self
@@ -79,6 +81,7 @@ impl UrlGenerator {
     }
 
     /// Whether `name` is known.
+    #[must_use]
     pub fn has(&self, name: &str) -> bool {
         self.routes.contains_key(name)
     }
@@ -153,7 +156,7 @@ impl UrlGenerator {
             // Sorted so the same call always produces the same URL — which
             // matters for caching and for asserting on URLs in tests.
             let mut extras: Vec<(&str, &str)> = supplied.into_iter().collect();
-            extras.sort();
+            extras.sort_unstable();
             let query = extras
                 .iter()
                 .map(|(key, value)| {
@@ -183,6 +186,7 @@ impl UrlGenerator {
     /// A path without a leading `/` gets one, rather than being concatenated
     /// onto the base — `to("assets/app.css")` is the natural way to write an
     /// asset URL and must not silently lose its path.
+    #[must_use]
     pub fn to(&self, path: &str) -> String {
         match &self.base {
             Some(base) if path.starts_with('/') => format!("{base}{path}"),

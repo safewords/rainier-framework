@@ -318,6 +318,7 @@
 //! what a file cannot hold through `QueueResources`.
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 
 use rainier_orm::Dialect;
 use rainier_support::{setting_enum, without_credentials, Error, Result};
@@ -360,6 +361,7 @@ setting_enum! {
 
 impl DatabaseDriver {
     /// The dialect SQL for this engine renders in.
+    #[must_use]
     pub fn dialect(&self) -> Dialect {
         match self {
             Self::Sqlite => Dialect::Sqlite,
@@ -373,6 +375,7 @@ impl DatabaseDriver {
     /// `false` for [`Sqlite`](Self::Sqlite), which is the distinction that
     /// decides which settings a declaration may carry: a file has no host, no
     /// port and nobody to authenticate to.
+    #[must_use]
     pub fn is_server(&self) -> bool {
         !matches!(self, Self::Sqlite)
     }
@@ -381,6 +384,7 @@ impl DatabaseDriver {
     ///
     /// A convention of the engine rather than a guess about the deployment —
     /// unlike a host, which is refused when it is missing. `None` for SQLite.
+    #[must_use]
     pub fn default_port(&self) -> Option<u16> {
         match self {
             Self::Sqlite => None,
@@ -390,6 +394,7 @@ impl DatabaseDriver {
     }
 
     /// The URL scheme a DSN for this engine is written with.
+    #[must_use]
     pub fn scheme(&self) -> &'static str {
         match self {
             Self::Sqlite => "sqlite",
@@ -404,6 +409,7 @@ impl DatabaseDriver {
     /// typo that quietly became a local file would migrate cleanly, answer
     /// every query with no rows, and look like an empty database rather than a
     /// misconfigured one.
+    #[must_use]
     pub fn from_scheme(scheme: &str) -> Option<Self> {
         match scheme.trim().to_ascii_lowercase().as_str() {
             "sqlite" => Some(Self::Sqlite),
@@ -485,17 +491,20 @@ impl Databases {
     }
 
     /// Declare a connection under `name`.
+    #[must_use]
     pub fn with(mut self, name: impl Into<String>, database: impl Into<DatabaseConfig>) -> Self {
         self.connections.insert(name.into(), database.into());
         self
     }
 
     /// The name of the connection that will be the default.
+    #[must_use]
     pub fn default_name(&self) -> &str {
         &self.default
     }
 
     /// The declaration filed under `name`.
+    #[must_use]
     pub fn get(&self, name: &str) -> Option<&DatabaseConfig> {
         self.connections.get(name)
     }
@@ -506,6 +515,7 @@ impl Databases {
     }
 
     /// Whether anything is declared at all.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.connections.is_empty()
     }
@@ -643,6 +653,7 @@ pub struct PoolSettings {
 
 impl PoolSettings {
     /// Change nothing.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -652,6 +663,7 @@ impl PoolSettings {
     /// A share of the database's budget rather than a limit on this process —
     /// see this module's header for what going over it looks like, which is not
     /// slowness.
+    #[must_use]
     pub fn max_connections(mut self, connections: u32) -> Self {
         self.max_connections = Some(connections);
         self
@@ -659,6 +671,7 @@ impl PoolSettings {
 
     /// Connections kept open while idle. `0` lets the pool drain between
     /// bursts.
+    #[must_use]
     pub fn min_connections(mut self, connections: u32) -> Self {
         self.min_connections = Some(connections);
         self
@@ -669,6 +682,7 @@ impl PoolSettings {
     /// Chooses which failure saturation produces; `0` is refused, because
     /// failing the instant every connection is busy makes an error out of a
     /// normal condition.
+    #[must_use]
     pub fn acquire_timeout(mut self, seconds: u64) -> Self {
         self.acquire_timeout = Some(seconds);
         self
@@ -676,6 +690,7 @@ impl PoolSettings {
 
     /// Close a connection idle for longer than this, in seconds. `0` never
     /// reaps.
+    #[must_use]
     pub fn idle_timeout(mut self, seconds: u64) -> Self {
         self.idle_timeout = Some(seconds);
         self
@@ -686,6 +701,7 @@ impl PoolSettings {
     ///
     /// The guard against a socket that is open here and closed at the other
     /// end — see this module's header.
+    #[must_use]
     pub fn max_lifetime(mut self, seconds: u64) -> Self {
         self.max_lifetime = Some(seconds);
         self
@@ -693,6 +709,7 @@ impl PoolSettings {
 
     /// Ping a connection before handing it out. Costs a round trip and
     /// guarantees liveness.
+    #[must_use]
     pub fn test_before_acquire(mut self, test: bool) -> Self {
         self.test_before_acquire = Some(test);
         self
@@ -705,6 +722,7 @@ impl PoolSettings {
     /// are the idle ones, and a connection used a moment ago does not need a
     /// round trip to prove it is alive. A read that draws a closed connection
     /// anyway is retried once on another.
+    #[must_use]
     pub fn test_after_idle(mut self, seconds: u64) -> Self {
         self.test_after_idle = Some(seconds);
         self
@@ -717,11 +735,13 @@ impl PoolSettings {
     }
 
     /// The declared ceiling, when one was declared.
+    #[must_use]
     pub fn max(&self) -> Option<u32> {
         self.max_connections
     }
 
     /// The declared floor, when one was declared.
+    #[must_use]
     pub fn min(&self) -> Option<u32> {
         self.min_connections
     }
@@ -742,6 +762,7 @@ impl PoolSettings {
     }
 
     /// Whether a connection is pinged before it is handed out, when declared.
+    #[must_use]
     pub fn tests_before_acquire(&self) -> Option<bool> {
         self.test_before_acquire
     }
@@ -950,6 +971,7 @@ impl DatabaseConfig {
     /// closes, which is why it is opened with
     /// [`PoolConfig::in_memory`](rainier_orm::PoolConfig::in_memory) — see
     /// [`pool`](Self::pool).
+    #[must_use]
     pub fn sqlite_in_memory() -> Self {
         Self::Sqlite(SqliteDatabase::in_memory())
     }
@@ -964,6 +986,7 @@ impl DatabaseConfig {
     }
 
     /// Which driver this declares.
+    #[must_use]
     pub fn driver(&self) -> DatabaseDriver {
         match self {
             Self::Server(server) => server.driver(),
@@ -973,6 +996,7 @@ impl DatabaseConfig {
     }
 
     /// The dialect this connection's SQL renders in.
+    #[must_use]
     pub fn dialect(&self) -> Dialect {
         self.driver().dialect()
     }
@@ -982,6 +1006,7 @@ impl DatabaseConfig {
     /// The only rendering of a connection that is safe to log, and the one
     /// [`Debug`](std::fmt::Debug) uses. Enough to tell two connections apart,
     /// and not enough to authenticate with.
+    #[must_use]
     pub fn url_without_credentials(&self) -> String {
         match self {
             Self::Server(server) => server.url_without_credentials(),
@@ -1026,6 +1051,7 @@ impl DatabaseConfig {
     /// True as soon as either a `read` or a `write` role is named — a role that
     /// is absent takes the connection's own host, which still makes two
     /// endpoints if the other role names its own.
+    #[must_use]
     pub fn is_split(&self) -> bool {
         match self {
             Self::Server(server) => server.is_split(),
@@ -1035,6 +1061,7 @@ impl DatabaseConfig {
 
     /// Whether a write pins this connection's reads for the rest of the
     /// [scope](crate::sticky).
+    #[must_use]
     pub fn is_sticky(&self) -> bool {
         match self {
             Self::Server(server) => server.is_sticky(),
@@ -1087,6 +1114,7 @@ impl DatabaseConfig {
     /// — needs the same statements this does, and a connection configured half
     /// like this one is a connection that stores different rows for the same
     /// write.
+    #[must_use]
     pub fn session_statements(&self) -> Vec<String> {
         match self {
             Self::Server(server) => server.session_statements(),
@@ -1111,6 +1139,7 @@ impl DatabaseConfig {
     ///
     /// A connection that declares no `pool` gets exactly what it got before a
     /// pool was declarable.
+    #[must_use]
     pub fn pool(&self) -> rainier_orm::PoolConfig {
         self.pool_for(Which::Write)
     }
@@ -1122,6 +1151,7 @@ impl DatabaseConfig {
     /// connection budget is the scarce one and there is usually more than one
     /// replica — and because on a split connection each *host* of a role is its
     /// own pool, so a role's ceiling is multiplied by the number of hosts in it.
+    #[must_use]
     pub fn read_pool(&self) -> rainier_orm::PoolConfig {
         self.pool_for(Which::Read)
     }
@@ -1137,6 +1167,7 @@ impl DatabaseConfig {
     }
 
     /// The pool settings this connection declared, ignoring any role.
+    #[must_use]
     pub fn pool_settings(&self) -> Option<&PoolSettings> {
         match self {
             Self::Server(server) => server.pool_settings(),
@@ -1357,12 +1388,14 @@ impl DatabaseRole {
     ///
     /// For the arrangement where the replicas are reached as a read-only user:
     /// same servers, different credentials.
+    #[must_use]
     pub fn inherited() -> Self {
         Self::default()
     }
 
     /// The port these hosts listen on. Defaults to the connection's, then to
     /// the engine's standard one.
+    #[must_use]
     pub fn port(mut self, port: u16) -> Self {
         self.port = Some(port);
         self
@@ -1373,6 +1406,7 @@ impl DatabaseRole {
     /// Undeclared, the role authenticates as the connection does — which is
     /// usually right, and is wrong exactly when the replicas have their own
     /// read-only user.
+    #[must_use]
     pub fn credentials(mut self, username: impl Into<String>, password: impl Into<String>) -> Self {
         self.credentials = Some(DatabaseCredentials::Password {
             username: username.into(),
@@ -1382,6 +1416,7 @@ impl DatabaseRole {
     }
 
     /// Authenticate to these hosts as `username` with no password.
+    #[must_use]
     pub fn user(mut self, username: impl Into<String>) -> Self {
         self.credentials = Some(DatabaseCredentials::User { username: username.into() });
         self
@@ -1392,6 +1427,7 @@ impl DatabaseRole {
     /// Applied over the connection's own sizing field by field, so a role that
     /// only raises `max_connections` keeps everything else. **Per host**: a
     /// role with three hosts opens three pools of this size.
+    #[must_use]
     pub fn pool(mut self, pool: PoolSettings) -> Self {
         self.pool = Some(pool);
         self
@@ -1399,21 +1435,25 @@ impl DatabaseRole {
 
     /// The hosts this role names, which is empty when it takes the
     /// connection's.
+    #[must_use]
     pub fn hosts(&self) -> &[String] {
         &self.hosts
     }
 
     /// The port this role declared, when it declared one.
+    #[must_use]
     pub fn port_number(&self) -> Option<u16> {
         self.port
     }
 
     /// How this role authenticates, when it says.
+    #[must_use]
     pub fn credential_source(&self) -> Option<&DatabaseCredentials> {
         self.credentials.as_ref()
     }
 
     /// How this role sizes its pools, when it says.
+    #[must_use]
     pub fn pool_settings(&self) -> Option<&PoolSettings> {
         self.pool.as_ref()
     }
@@ -1488,12 +1528,14 @@ impl ServerDatabase {
     }
 
     /// The host to connect to.
+    #[must_use]
     pub fn host(mut self, host: impl Into<String>) -> Self {
         self.host = host.into();
         self
     }
 
     /// The port to connect to. Defaults to the engine's standard one.
+    #[must_use]
     pub fn port(mut self, port: u16) -> Self {
         self.port = Some(port);
         self
@@ -1505,12 +1547,14 @@ impl ServerDatabase {
     /// over a socket never dials anything, so declaring both leaves a host in
     /// the file that everybody reads and nothing uses. Setting one after the
     /// other is refused when the declaration is checked, not silently resolved.
+    #[must_use]
     pub fn unix_socket(mut self, path: impl Into<String>) -> Self {
         self.socket = Some(path.into());
         self
     }
 
     /// Authenticate as `username` with `password`.
+    #[must_use]
     pub fn credentials(mut self, username: impl Into<String>, password: impl Into<String>) -> Self {
         self.credentials =
             DatabaseCredentials::Password { username: username.into(), password: password.into() };
@@ -1518,6 +1562,7 @@ impl ServerDatabase {
     }
 
     /// Authenticate as `username` with no password — trust, peer or IAM auth.
+    #[must_use]
     pub fn user(mut self, username: impl Into<String>) -> Self {
         self.credentials = DatabaseCredentials::User { username: username.into() };
         self
@@ -1530,6 +1575,7 @@ impl ServerDatabase {
     /// failing the write**. Undeclared leaves it to the driver and the server,
     /// because an assumed character set is an assumption about rows this
     /// connection did not write.
+    #[must_use]
     pub fn charset(mut self, charset: impl Into<String>) -> Self {
         self.charset = Some(charset.into());
         self
@@ -1543,6 +1589,7 @@ impl ServerDatabase {
     /// answer to the same question. The reverse is fine: a character set with
     /// no collation takes that character set's own default, which is the
     /// engine's convention rather than a guess about the deployment.
+    #[must_use]
     pub fn collation(mut self, collation: impl Into<String>) -> Self {
         self.collation = Some(collation.into());
         self
@@ -1554,6 +1601,7 @@ impl ServerDatabase {
     /// stored value is not the one that was sent. Undeclared leaves the
     /// server's own `sql_mode` in charge — see this module's header for why
     /// that is an unknown rather than a default.
+    #[must_use]
     pub fn strict(mut self, strict: bool) -> Self {
         self.strict = Some(strict);
         self
@@ -1564,6 +1612,7 @@ impl ServerDatabase {
     /// What a managed database hands out with its endpoint. The path is read by
     /// the driver at connect time, so a wrong one is a boot failure rather than
     /// an unverified connection.
+    #[must_use]
     pub fn tls_ca(mut self, path: impl Into<String>) -> Self {
         self.ssl_ca = Some(path.into());
         self
@@ -1578,12 +1627,14 @@ impl ServerDatabase {
     /// A read arriving before its write has replicated is answered from before
     /// the write, silently — [`sticky`](Self::sticky) is the setting for that,
     /// and [`crate::sticky`] is what it costs and covers.
+    #[must_use]
     pub fn read(mut self, role: DatabaseRole) -> Self {
         self.read = Some(role);
         self
     }
 
     /// Send writes to this role rather than to the connection's own host.
+    #[must_use]
     pub fn write(mut self, role: DatabaseRole) -> Self {
         self.write = Some(role);
         self
@@ -1601,6 +1652,7 @@ impl ServerDatabase {
     /// automatic: a sticky connection that no scope is tracking serves its
     /// reads from the write endpoint, because the alternative is the stale row
     /// the setting exists to prevent.
+    #[must_use]
     pub fn sticky(mut self, sticky: bool) -> Self {
         self.sticky = Some(sticky);
         self
@@ -1617,12 +1669,14 @@ impl ServerDatabase {
     ///
     /// A key some other setting on this connection already settles — `charset`,
     /// `socket`, `dbname` — is refused as the second answer it would be.
+    #[must_use]
     pub fn option(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
         self.options.insert(key.into(), value.into());
         self
     }
 
     /// Several [`option`](Self::option)s at once.
+    #[must_use]
     pub fn options(
         mut self,
         options: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>,
@@ -1636,89 +1690,106 @@ impl ServerDatabase {
     /// Applied over what the connection would have used anyway, field by field
     /// — see [`PoolSettings`] and this module's header. A role may override it
     /// for its own half.
+    #[must_use]
     pub fn pool(mut self, pool: PoolSettings) -> Self {
         self.pool = Some(pool);
         self
     }
 
     /// Which engine this speaks.
+    #[must_use]
     pub fn driver(&self) -> DatabaseDriver {
         self.driver
     }
 
     /// The host this connects to. Empty when it connects over a socket.
+    #[must_use]
     pub fn host_name(&self) -> &str {
         &self.host
     }
 
     /// The port, when one was declared.
+    #[must_use]
     pub fn port_number(&self) -> Option<u16> {
         self.port
     }
 
     /// The local socket this connects over, when it does.
+    #[must_use]
     pub fn socket_path(&self) -> Option<&str> {
         self.socket.as_deref()
     }
 
     /// The name of the database this opens.
+    #[must_use]
     pub fn database_name(&self) -> &str {
         &self.database
     }
 
     /// How this connection authenticates.
+    #[must_use]
     pub fn credential_source(&self) -> &DatabaseCredentials {
         &self.credentials
     }
 
     /// The character set this negotiates, when one was declared.
+    #[must_use]
     pub fn charset_name(&self) -> Option<&str> {
         self.charset.as_deref()
     }
 
     /// The collation this compares with, when one was declared.
+    #[must_use]
     pub fn collation_name(&self) -> Option<&str> {
         self.collation.as_deref()
     }
 
     /// Whether this connection was declared strict, when it says either way.
+    #[must_use]
     pub fn strict_mode(&self) -> Option<bool> {
         self.strict
     }
 
     /// The CA this verifies the server against, when one was declared.
+    #[must_use]
     pub fn tls_ca_path(&self) -> Option<&str> {
         self.ssl_ca.as_deref()
     }
 
     /// Where this connection's reads go, when they go somewhere of their own.
+    #[must_use]
     pub fn read_role(&self) -> Option<&DatabaseRole> {
         self.read.as_ref()
     }
 
     /// Where this connection's writes go, when they go somewhere of their own.
+    #[must_use]
     pub fn write_role(&self) -> Option<&DatabaseRole> {
         self.write.as_ref()
     }
 
     /// Whether this connection reaches its reads and writes through different
     /// endpoints.
+    #[must_use]
     pub fn is_split(&self) -> bool {
         self.read.is_some() || self.write.is_some()
     }
 
     /// Whether a write pins this connection's reads for the rest of the
     /// [scope](crate::sticky).
+    #[must_use]
     pub fn is_sticky(&self) -> bool {
         self.sticky.unwrap_or(false)
     }
 
     /// The driver parameters this connection declared.
+    #[must_use]
     pub fn driver_options(&self) -> &BTreeMap<String, String> {
         &self.options
     }
 
     /// How this connection sizes its pools, ignoring any role.
+    #[must_use]
     pub fn pool_settings(&self) -> Option<&PoolSettings> {
         self.pool.as_ref()
     }
@@ -1758,6 +1829,7 @@ impl ServerDatabase {
     /// each endpoint's real DSN comes from
     /// [`DatabaseConfig::write_dsns`](DatabaseConfig::write_dsns) and
     /// [`read_dsns`](DatabaseConfig::read_dsns).
+    #[must_use]
     pub fn url_without_credentials(&self) -> String {
         let authority = if self.is_split() {
             self.endpoints(Which::Write)
@@ -1885,7 +1957,7 @@ impl ServerDatabase {
     /// [`SeaOrmExecutor::connect_with_session`](rainier_drivers::sql::SeaOrmExecutor::connect_with_session)
     /// for why it has to reach every connection and not just the first.
     fn session_statements(&self) -> Vec<String> {
-        self.strict.map(|strict| vec![strict_sql_mode(strict)]).unwrap_or_default()
+        self.strict.map_or_default(|strict| vec![strict_sql_mode(strict)])
     }
 
     /// Whether this declaration can be opened.
@@ -2259,7 +2331,7 @@ impl std::fmt::Debug for ServerDatabase {
             // will eventually be smuggled through, and a dump is a log line.
             out.field("options", &self.options.keys().collect::<Vec<_>>());
         }
-        out.finish()
+        out.finish_non_exhaustive()
     }
 }
 
@@ -2351,12 +2423,14 @@ impl DsnDatabase {
     /// The one setting a DSN cannot carry, so the one that may be declared
     /// beside it — see this type's own documentation, and
     /// [`ServerDatabase::strict`] for what the two answers mean.
+    #[must_use]
     pub fn strict(mut self, strict: bool) -> Self {
         self.strict = Some(strict);
         self
     }
 
     /// Whether this connection was declared strict, when it says either way.
+    #[must_use]
     pub fn strict_mode(&self) -> Option<bool> {
         self.strict
     }
@@ -2367,12 +2441,14 @@ impl DsnDatabase {
     /// declared beside it — which matters here more than anywhere, because one
     /// injected `DATABASE_URL` is the shape most deployments get and a pool
     /// nobody can size is a pool sized for somebody else's process count.
+    #[must_use]
     pub fn pool(mut self, pool: PoolSettings) -> Self {
         self.pool = Some(pool);
         self
     }
 
     /// How this connection sizes its pool, when it says.
+    #[must_use]
     pub fn pool_settings(&self) -> Option<&PoolSettings> {
         self.pool.as_ref()
     }
@@ -2388,7 +2464,7 @@ impl DsnDatabase {
 
     /// SQL run on every connection this declaration's pool opens.
     fn session_statements(&self) -> Vec<String> {
-        self.strict.map(|strict| vec![strict_sql_mode(strict)]).unwrap_or_default()
+        self.strict.map_or_default(|strict| vec![strict_sql_mode(strict)])
     }
 
     /// Whether this declaration can be opened.
@@ -2449,12 +2525,14 @@ impl DsnDatabase {
     }
 
     /// Which engine this speaks.
+    #[must_use]
     pub fn driver(&self) -> DatabaseDriver {
         self.driver
     }
 
     /// The connection string. Carries the password inline — see
     /// [`DatabaseConfig::dsn`].
+    #[must_use]
     pub fn dsn(&self) -> &str {
         &self.url
     }
@@ -2464,6 +2542,7 @@ impl DsnDatabase {
     /// The only rendering of the DSN there is, because a database URL routinely
     /// carries a password in its userinfo —
     /// `postgres://app:hunter2@db.example.com/app`.
+    #[must_use]
     pub fn url_without_credentials(&self) -> String {
         without_credentials(&self.url)
     }
@@ -2480,7 +2559,7 @@ impl std::fmt::Debug for DsnDatabase {
         f.debug_struct("DsnDatabase")
             .field("driver", &self.driver)
             .field("url", &self.url_without_credentials())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -2517,6 +2596,7 @@ impl SqliteDatabase {
     /// [`PoolConfig::in_memory`](rainier_orm::PoolConfig::in_memory) for it,
     /// because a pool that opens a second connection opens a second *database*
     /// — empty, and answering rather than failing.
+    #[must_use]
     pub fn in_memory() -> Self {
         Self { database: ":memory:".to_string(), pool: None }
     }
@@ -2527,12 +2607,14 @@ impl SqliteDatabase {
     /// connection, so the pool is one connection kept for the life of the
     /// process, and a declaration that would change that is refused rather than
     /// applied. On a file it is an ordinary pool like any other.
+    #[must_use]
     pub fn pool(mut self, pool: PoolSettings) -> Self {
         self.pool = Some(pool);
         self
     }
 
     /// How this connection sizes its pool, when it says.
+    #[must_use]
     pub fn pool_settings(&self) -> Option<&PoolSettings> {
         self.pool.as_ref()
     }
@@ -2562,11 +2644,13 @@ impl SqliteDatabase {
     }
 
     /// The path, or `:memory:`, this was declared with.
+    #[must_use]
     pub fn path(&self) -> &str {
         &self.database
     }
 
     /// Whether this database lives only as long as its connection.
+    #[must_use]
     pub fn is_in_memory(&self) -> bool {
         is_in_memory(&self.dsn())
     }
@@ -2576,6 +2660,7 @@ impl SqliteDatabase {
     /// Present so every declaration answers the same question the same way —
     /// SQLite authenticates nobody, so the safe rendering and the real one are
     /// the same string.
+    #[must_use]
     pub fn url_without_credentials(&self) -> String {
         without_credentials(&self.dsn())
     }
@@ -2613,9 +2698,11 @@ fn encode(raw: &str) -> String {
     for byte in raw.bytes() {
         match byte {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
-                out.push(byte as char)
+                out.push(byte as char);
             }
-            _ => out.push_str(&format!("%{byte:02X}")),
+            _ => {
+                let _ = write!(out, "%{byte:02X}");
+            }
         }
     }
     out
@@ -2791,7 +2878,7 @@ impl RawRole {
         };
 
         Ok(DatabaseRole {
-            hosts: self.host.map(RoleHosts::into_vec).unwrap_or_default(),
+            hosts: self.host.map_or_default(RoleHosts::into_vec),
             port: self.port,
             credentials,
             pool: self.pool,

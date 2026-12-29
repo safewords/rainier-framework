@@ -38,6 +38,7 @@ impl AppEnv {
     ///
     /// The gate for anything that trades safety for feedback: re-reading
     /// templates on every render, verbose error pages, seeded fixtures.
+    #[must_use]
     pub fn is_developing(&self) -> bool {
         matches!(self, Self::Local | Self::Testing)
     }
@@ -47,6 +48,7 @@ impl AppEnv {
     /// `false` for [`Staging`](Self::Staging) — which is what makes it useful:
     /// staging is production-shaped, and the one thing it must not do is mail
     /// the real customers in the copied database.
+    #[must_use]
     pub fn is_serving_users(&self) -> bool {
         matches!(self, Self::Production)
     }
@@ -56,6 +58,7 @@ impl AppEnv {
     /// Not the same as [`is_developing`](Self::is_developing) only by accident;
     /// it is spelled separately because `APP_DEBUG` can override it, and the
     /// two questions drift apart the moment someone debugs staging.
+    #[must_use]
     pub fn may_leak_details(&self) -> bool {
         self.is_developing()
     }

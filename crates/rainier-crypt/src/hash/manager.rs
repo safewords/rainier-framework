@@ -100,16 +100,19 @@ impl Default for BcryptHasher {
 #[cfg(feature = "bcrypt")]
 impl BcryptHasher {
     /// bcrypt at cost 12.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// bcrypt at an explicit cost.
+    #[must_use]
     pub fn with_cost(cost: u32) -> Self {
         Self { cost }
     }
 
     /// Cost 4 — the algorithm's minimum. Never use this outside tests.
+    #[must_use]
     pub fn insecure_for_tests() -> Self {
         Self { cost: 4 }
     }
@@ -230,6 +233,7 @@ impl HashManager {
     }
 
     /// Which driver [`hash`](Hasher::hash) writes with.
+    #[must_use]
     pub fn selected(&self) -> HashDriver {
         self.selected
     }
@@ -239,6 +243,7 @@ impl HashManager {
     /// For the rare call site that must write a named algorithm regardless of
     /// configuration. If that is every call site, change the selection
     /// instead.
+    #[must_use]
     pub fn driver(&self, name: HashDriver) -> Option<Arc<dyn Hasher>> {
         self.drivers
             .iter()
@@ -250,6 +255,7 @@ impl HashManager {
     ///
     /// `Hash::isHashed`, for the guard that stops a plaintext column being
     /// double-hashed — or a hashed one being hashed again.
+    #[must_use]
     pub fn is_hashed(&self, value: &str) -> bool {
         self.drivers.iter().any(|(_, hasher)| hasher.recognises(value))
             || self.legacy.matching(value).is_some()

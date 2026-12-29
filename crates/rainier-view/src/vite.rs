@@ -31,6 +31,7 @@
 //! which is the part every page needs on day one.
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 
@@ -83,6 +84,7 @@ impl Vite {
     }
 
     /// Use a different build directory (and URL prefix) than `build`.
+    #[must_use]
     pub fn with_build_dir(mut self, dir: impl Into<String>) -> Self {
         self.build = dir.into();
         self
@@ -92,6 +94,7 @@ impl Vite {
     ///
     /// For development against a built bundle. The hot file needs no such
     /// setting — it is consulted every render always.
+    #[must_use]
     pub fn without_cache(mut self) -> Self {
         self.caching = false;
         self
@@ -230,11 +233,11 @@ impl Vite {
     }
 
     fn push_module(out: &mut String, src: &str) {
-        out.push_str(&format!("<script type=\"module\" src=\"{}\"></script>", escape_html(src)));
+        let _ = write!(out, "<script type=\"module\" src=\"{}\"></script>", escape_html(src));
     }
 
     fn push_stylesheet(out: &mut String, href: &str) {
-        out.push_str(&format!("<link rel=\"stylesheet\" href=\"{}\">", escape_html(href)));
+        let _ = write!(out, "<link rel=\"stylesheet\" href=\"{}\">", escape_html(href));
     }
 }
 
@@ -244,7 +247,7 @@ impl std::fmt::Debug for Vite {
             .field("public", &self.public)
             .field("build", &self.build)
             .field("caching", &self.caching)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

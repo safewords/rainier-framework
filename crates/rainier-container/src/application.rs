@@ -64,6 +64,7 @@ impl Application {
     }
 
     /// Builder form of [`set_environment`](Self::set_environment).
+    #[must_use]
     pub fn with_environment(self, environment: impl Into<String>) -> Self {
         self.set_environment(environment);
         self
@@ -285,7 +286,7 @@ impl std::fmt::Debug for Application {
             .field("base_path", &self.base_path)
             .field("booted", &self.is_booted())
             .field("providers", &self.provider_names().len())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -305,7 +306,7 @@ mod tests {
 
     impl Recording {
         fn start() -> Self {
-            let guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+            let guard = SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             ORDER.lock().unwrap().clear();
             Self(guard)
         }

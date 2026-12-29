@@ -45,6 +45,7 @@ pub enum ChannelAccess {
 impl ChannelAccess {
     /// Allowed if `condition`, denied otherwise — the shape most authorisers
     /// take.
+    #[must_use]
     pub fn allowed_if(condition: bool) -> Self {
         if condition {
             ChannelAccess::Allowed
@@ -54,11 +55,13 @@ impl ChannelAccess {
     }
 
     /// Whether it was allowed at all.
+    #[must_use]
     pub fn is_allowed(&self) -> bool {
         !matches!(self, ChannelAccess::Denied)
     }
 
     /// The presence roster entry, if there is one.
+    #[must_use]
     pub fn member(&self) -> Option<&Value> {
         match self {
             ChannelAccess::AllowedAs(member) => Some(member),
@@ -77,6 +80,7 @@ pub struct ChannelParams {
 
 impl ChannelParams {
     /// A capture by name.
+    #[must_use]
     pub fn get(&self, name: &str) -> Option<&str> {
         self.values.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
     }
@@ -100,6 +104,7 @@ impl ChannelParams {
     }
 
     /// Every capture, in the pattern's order.
+    #[must_use]
     pub fn all(&self) -> &[(String, String)] {
         &self.values
     }
@@ -140,6 +145,7 @@ impl<U: Send + Sync + 'static> Default for ChannelRegistry<U> {
 
 impl<U: Send + Sync + 'static> ChannelRegistry<U> {
     /// An empty table. Every channel is denied until something is declared.
+    #[must_use]
     pub fn new() -> Self {
         Self { routes: Vec::new() }
     }
@@ -203,16 +209,19 @@ impl<U: Send + Sync + 'static> ChannelRegistry<U> {
     }
 
     /// The declared patterns, for `channel:list` and for tests.
+    #[must_use]
     pub fn patterns(&self) -> Vec<&str> {
         self.routes.iter().map(|route| route.pattern.as_str()).collect()
     }
 
     /// How many are declared.
+    #[must_use]
     pub fn len(&self) -> usize {
         self.routes.len()
     }
 
     /// Whether none are — every private channel denied.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.routes.is_empty()
     }

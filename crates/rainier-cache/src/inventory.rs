@@ -69,24 +69,28 @@ impl CacheSnapshot {
     }
 
     /// With its driver.
+    #[must_use]
     pub fn driver(mut self, driver: impl Into<String>) -> Self {
         self.driver = Some(driver.into());
         self
     }
 
     /// Shared between processes, or not.
+    #[must_use]
     pub fn shared(mut self, shared: bool) -> Self {
         self.shared = shared;
         self
     }
 
     /// With a sentence on what it is for.
+    #[must_use]
     pub fn purpose(mut self, purpose: Option<impl Into<String>>) -> Self {
         self.purpose = purpose.map(Into::into);
         self
     }
 
     /// Holding `entries` of at most `capacity`.
+    #[must_use]
     pub fn size(mut self, entries: Option<u64>, capacity: Option<u64>) -> Self {
         self.entries = entries;
         self.capacity = capacity;
@@ -94,6 +98,7 @@ impl CacheSnapshot {
     }
 
     /// With the cumulative counter `name` at `value`.
+    #[must_use]
     pub fn counter(mut self, name: impl Into<String>, value: u64) -> Self {
         self.counters.insert(name.into(), value);
         self
@@ -133,7 +138,7 @@ fn registry() -> &'static Mutex<Registry> {
 }
 
 fn lock() -> std::sync::MutexGuard<'static, Registry> {
-    registry().lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    registry().lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Register `gauge` under `name`, replacing whatever was registered under it.
@@ -179,6 +184,7 @@ pub fn deregister(name: &str, gauge: &Arc<dyn CacheGauge>) {
 
 /// Every live cache, in name order. Registrations whose cache has been
 /// dropped are forgotten.
+#[must_use]
 pub fn snapshot() -> Vec<CacheSnapshot> {
     let live: Vec<(String, Arc<dyn CacheGauge>)> = {
         let mut registry = lock();

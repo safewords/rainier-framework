@@ -76,6 +76,7 @@ pub struct Dispatcher {
 
 impl Dispatcher {
     /// A dispatcher with no listeners.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -85,6 +86,7 @@ impl Dispatcher {
     /// The dispatcher's test double: listeners never run, so a test can
     /// assert that an action raised the right events without their side
     /// effects firing.
+    #[must_use]
     pub fn fake() -> Self {
         Self { recorder: Some(Mutex::new(Vec::new())), ..Self::default() }
     }
@@ -117,20 +119,19 @@ impl Dispatcher {
         let listener = Arc::new(listener);
         let handler: StoredHandler = Arc::new(move |erased| {
             let listener = Arc::clone(&listener);
-            match erased.downcast::<E>() {
-                Ok(event) => listener.handle(event),
-                Err(_) => {
-                    // Unreachable: handlers are stored under the TypeId of the
-                    // very type they downcast to. Surfaced as an error rather
-                    // than an unwrap so a future untyped dispatch path cannot
-                    // become a panic in application code.
-                    let name = std::any::type_name::<E>();
-                    Box::pin(async move {
-                        Err(Error::internal(format!(
-                            "listener for `{name}` received a different event type"
-                        )))
-                    })
-                }
+            if let Ok(event) = erased.downcast::<E>() {
+                listener.handle(event)
+            } else {
+                // Unreachable: handlers are stored under the TypeId of the
+                // very type they downcast to. Surfaced as an error rather
+                // than an unwrap so a future untyped dispatch path cannot
+                // become a panic in application code.
+                let name = std::any::type_name::<E>();
+                Box::pin(async move {
+                    Err(Error::internal(format!(
+                        "listener for `{name}` received a different event type"
+                    )))
+                })
             }
         });
 
@@ -503,10 +504,10 @@ fn report_listener_failure(event: &'static str, error: rainier_support::Error) -
 impl std::fmt::Debug for Dispatcher {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Dispatcher")
-            .field("event_types", &self.listeners.read().map(|l| l.len()).unwrap_or(0))
-            .field("wildcards", &self.wildcards.read().map(|w| w.len()).unwrap_or(0))
+            .field("event_types", &self.listeners.read().map_or(0, |l| l.len()))
+            .field("wildcards", &self.wildcards.read().map_or(0, |w| w.len()))
             .field("faking", &self.is_faking())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

@@ -61,18 +61,21 @@ impl Column {
 
     /// Mark the column `NOT NULL`. Pair with [`default`](Self::default) when the
     /// table may already hold rows.
+    #[must_use]
     pub fn not_null(mut self) -> Self {
         self.nullable = false;
         self
     }
 
     /// Mark the column nullable (the default).
+    #[must_use]
     pub fn null(mut self) -> Self {
         self.nullable = true;
         self
     }
 
     /// A column default — also backfills existing rows when adding `NOT NULL`.
+    #[must_use]
     pub fn default(mut self, value: impl Into<Value>) -> Self {
         self.default = Some(value.into());
         self
@@ -81,6 +84,7 @@ impl Column {
     /// Hint that this (text) column will be indexed, so it renders as a bounded
     /// `VARCHAR` rather than `TEXT` on MySQL (which can't index an unbounded
     /// `TEXT`). No effect on SQLite/D1, where both are `TEXT` affinity.
+    #[must_use]
     pub fn keyed(mut self) -> Self {
         self.keyed = true;
         self
@@ -119,11 +123,13 @@ pub struct Migration {
 
 impl Migration {
     /// A new, empty migration identified by `name` (the ordering + dedupe key).
+    #[must_use]
     pub fn new(name: &'static str) -> Self {
         Self { name, ops: Vec::new() }
     }
 
     /// This migration's name.
+    #[must_use]
     pub fn name(&self) -> &'static str {
         self.name
     }
@@ -141,6 +147,7 @@ impl Migration {
     /// [`Migrator::create_table`](crate::migrate::Migrator::create_table)
     /// emits, available here so a create and subsequent alters can share one
     /// migration step.
+    #[must_use]
     pub fn create_table<E: Entity + 'static>(mut self) -> Self {
         self.ops.push(Box::new(|d| schema::schema_ddl::<E>(d)));
         self
@@ -152,6 +159,7 @@ impl Migration {
     /// sea-query statements rather than through the typed ops above (or derived
     /// from an [`Entity`]); rendered for the executor's dialect at apply time,
     /// so one definition still runs on every backend.
+    #[must_use]
     pub fn statement<S>(self, stmt: S) -> Self
     where
         S: sea_query::SchemaStatementBuilder + 'static,
@@ -160,6 +168,7 @@ impl Migration {
     }
 
     /// Add a column to `table`. See [`Column`] for nullability/default rules.
+    #[must_use]
     pub fn add_column(self, table: &str, column: Column) -> Self {
         let mut def = column.to_def();
         let mut stmt = Table::alter();
@@ -168,6 +177,7 @@ impl Migration {
     }
 
     /// Drop `column` from `table` (SQLite ≥ 3.35 / modern D1 support this).
+    #[must_use]
     pub fn drop_column(self, table: &str, column: &str) -> Self {
         let mut stmt = Table::alter();
         stmt.table(Alias::new(table)).drop_column(Alias::new(column));
@@ -175,6 +185,7 @@ impl Migration {
     }
 
     /// Rename `from` → `to` on `table`.
+    #[must_use]
     pub fn rename_column(self, table: &str, from: &str, to: &str) -> Self {
         let mut stmt = Table::alter();
         stmt.table(Alias::new(table)).rename_column(Alias::new(from), Alias::new(to));
@@ -182,6 +193,7 @@ impl Migration {
     }
 
     /// Rename a table.
+    #[must_use]
     pub fn rename_table(self, from: &str, to: &str) -> Self {
         let mut stmt = Table::rename();
         stmt.table(Alias::new(from), Alias::new(to));
@@ -189,6 +201,7 @@ impl Migration {
     }
 
     /// Drop a table if it exists.
+    #[must_use]
     pub fn drop_table(self, table: &str) -> Self {
         let mut stmt = Table::drop();
         stmt.table(Alias::new(table)).if_exists();
@@ -196,6 +209,7 @@ impl Migration {
     }
 
     /// Create a non-unique secondary index (`IF NOT EXISTS`).
+    #[must_use]
     pub fn create_index<'c, I>(self, name: &str, table: &str, columns: I) -> Self
     where
         I: IntoIterator<Item = &'c str>,
@@ -204,6 +218,7 @@ impl Migration {
     }
 
     /// Create a `UNIQUE` index (`IF NOT EXISTS`).
+    #[must_use]
     pub fn create_unique_index<'c, I>(self, name: &str, table: &str, columns: I) -> Self
     where
         I: IntoIterator<Item = &'c str>,
@@ -227,6 +242,7 @@ impl Migration {
     }
 
     /// Drop a named index off `table`.
+    #[must_use]
     pub fn drop_index(self, name: &str, table: &str) -> Self {
         let mut stmt = Index::drop();
         stmt.name(name).table(Alias::new(table));
@@ -237,6 +253,7 @@ impl Migration {
     /// the portable ops can't express (e.g. a MySQL `MODIFY COLUMN`, a Postgres
     /// `ALTER COLUMN … TYPE`). Ignored on every other dialect, so a migration
     /// can carry per-dialect variants of the same change side by side.
+    #[must_use]
     pub fn raw(mut self, dialect: Dialect, sql: impl Into<String>) -> Self {
         let sql = sql.into();
         self.ops.push(Box::new(move |d| if d == dialect { vec![sql.clone()] } else { Vec::new() }));
@@ -246,6 +263,7 @@ impl Migration {
     /// Raw SQL emitted for **every** dialect — only sound for statements that
     /// are byte-identical across backends. Prefer the typed ops or
     /// [`raw`](Self::raw); this is the last resort.
+    #[must_use]
     pub fn raw_all(mut self, sql: impl Into<String>) -> Self {
         let sql = sql.into();
         self.ops.push(Box::new(move |_| vec![sql.clone()]));
@@ -254,6 +272,7 @@ impl Migration {
 
     /// Every statement this migration runs on `dialect`, in apply order — for
     /// inspection, tests, or dumping a `.sql` file.
+    #[must_use]
     pub fn render(&self, dialect: Dialect) -> Vec<String> {
         self.ops.iter().flat_map(|op| op(dialect)).collect()
     }
@@ -371,7 +390,7 @@ mod tests {
             .add_column("t", Column::new("b", ColumnType::Int));
         let rendered = m.render(Dialect::Sqlite);
         assert_eq!(rendered.len(), 2);
-        assert!(rendered[0].contains("\"a\""), "{:?}", rendered);
-        assert!(rendered[1].contains("\"b\""), "{:?}", rendered);
+        assert!(rendered[0].contains("\"a\""), "{rendered:?}");
+        assert!(rendered[1].contains("\"b\""), "{rendered:?}");
     }
 }

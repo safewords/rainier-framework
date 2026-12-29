@@ -91,12 +91,14 @@ impl<U: Authenticatable> Impersonation<U> {
     }
 
     /// Called with `(impersonator_id, target_id)` once impersonation starts.
+    #[must_use]
     pub fn on_taken(mut self, hook: impl Fn(&str, &str) + Send + Sync + 'static) -> Self {
         self.taken = Some(Arc::new(hook));
         self
     }
 
     /// Called with `(impersonator_id, target_id)` once it ends.
+    #[must_use]
     pub fn on_left(mut self, hook: impl Fn(&str, &str) + Send + Sync + 'static) -> Self {
         self.left = Some(Arc::new(hook));
         self

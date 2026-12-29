@@ -37,6 +37,7 @@ impl PusherAuth {
     }
 
     /// The public app key.
+    #[must_use]
     pub fn key(&self) -> &str {
         &self.key
     }
@@ -47,6 +48,7 @@ impl PusherAuth {
     /// the member JSON is appended — which is what stops a subscriber
     /// substituting someone else's roster entry after your application signed
     /// their own.
+    #[must_use]
     pub fn sign(&self, socket_id: &str, channel: &Channel, member: Option<&str>) -> String {
         let message = match member {
             Some(member) => format!("{socket_id}:{}:{member}", channel.wire_name()),

@@ -126,11 +126,13 @@ pub struct Kernel {
 
 impl Kernel {
     /// A kernel serving `router`, with no global middleware.
+    #[must_use]
     pub fn new(router: CompiledRouter) -> Self {
         Self::with_middleware(router, Vec::new())
     }
 
     /// A kernel serving `router` behind `global` middleware, outermost first.
+    #[must_use]
     pub fn with_middleware(router: CompiledRouter, global: Vec<Arc<dyn Middleware>>) -> Self {
         Self::from_shared(Arc::new(router), global)
     }
@@ -140,6 +142,7 @@ impl Kernel {
     /// `CompiledRouter` is not `Clone` — it owns each route's pipeline — so
     /// this is how the kernel and the container hold the *same* table rather
     /// than the application compiling it twice.
+    #[must_use]
     pub fn from_shared(router: Arc<CompiledRouter>, global: Vec<Arc<dyn Middleware>>) -> Self {
         let destination: Arc<dyn Destination> = Arc::new(RouterDestination(router));
         Self {
@@ -166,6 +169,7 @@ impl Kernel {
     }
 
     /// Render errors with `renderer`.
+    #[must_use]
     pub fn with_renderer(mut self, renderer: Arc<dyn ExceptionRenderer>) -> Self {
         self.renderer = renderer;
         self
@@ -184,6 +188,7 @@ impl Kernel {
     /// Without one, failures go to the process-wide reporter
     /// ([`rainier_events::report::install`]), if one is installed — and are
     /// only logged otherwise.
+    #[must_use]
     pub fn with_reporter(mut self, reporter: Reporter) -> Self {
         self.reporter = Some(reporter);
         self
@@ -198,12 +203,14 @@ impl Kernel {
     /// ([`rainier_events::install`]), when one is installed.
     ///
     /// [`RequestHandled`]: crate::events::RequestHandled
+    #[must_use]
     pub fn with_events(mut self, events: Arc<Dispatcher>) -> Self {
         self.events = Some(events);
         self
     }
 
     /// The reporter failures are reported through, if one is set.
+    #[must_use]
     pub fn reporter(&self) -> Option<&Reporter> {
         self.reporter.as_ref()
     }
@@ -212,12 +219,14 @@ impl Kernel {
     ///
     /// Never in production: the messages this reveals are exactly the ones an
     /// attacker would like to read.
+    #[must_use]
     pub fn with_debug(mut self, debug: bool) -> Self {
         self.debug = debug;
         self
     }
 
     /// Whether debug mode is on.
+    #[must_use]
     pub fn is_debug(&self) -> bool {
         self.debug
     }
@@ -540,7 +549,7 @@ impl std::fmt::Debug for Kernel {
             .field("middleware", &self.pipeline.stage_names())
             .field("reporter", &self.reporter)
             .field("debug", &self.debug)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

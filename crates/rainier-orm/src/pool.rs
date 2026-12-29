@@ -119,8 +119,8 @@ impl Default for PoolConfig {
             max_connections: 10,
             min_connections: 0,
             acquire_timeout: Duration::from_secs(30),
-            idle_timeout: Some(Duration::from_secs(10 * 60)),
-            max_lifetime: Some(Duration::from_secs(30 * 60)),
+            idle_timeout: Some(Duration::from_mins(10)),
+            max_lifetime: Some(Duration::from_mins(30)),
             test_before_acquire: true,
             test_after_idle: Some(Duration::from_secs(1)),
         }
@@ -133,6 +133,7 @@ impl PoolConfig {
     /// socket is caught. Pair this with a server-side pooler (RDS Proxy /
     /// PgBouncer / Hyperdrive) that fans many instances onto a bounded set of
     /// real database connections. See the [module docs](crate::pool) for why.
+    #[must_use]
     pub fn serverless() -> Self {
         Self {
             max_connections: 1,
@@ -162,6 +163,7 @@ impl PoolConfig {
     /// then drops the tables two seconds after the last query. The symptom is
     /// a server that migrates cleanly at boot and answers `no such table` to
     /// the first request a human makes.
+    #[must_use]
     pub fn in_memory() -> Self {
         Self {
             max_connections: 1,
@@ -175,6 +177,7 @@ impl PoolConfig {
     }
 
     /// Builder-style override of [`max_connections`](Self::max_connections).
+    #[must_use]
     pub fn with_max_connections(mut self, n: u32) -> Self {
         self.max_connections = n;
         self
@@ -287,6 +290,7 @@ pub struct ServerConnections {
 
 /// The cap in a `SHOW GRANTS` line (`… WITH MAX_USER_CONNECTIONS 20`), or
 /// `None` without one or at `0` (no cap).
+#[must_use]
 pub fn max_user_connections_in(grant: &str) -> Option<u64> {
     let upper = grant.to_ascii_uppercase();
     let at = upper.find("MAX_USER_CONNECTIONS")?;

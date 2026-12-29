@@ -24,6 +24,7 @@ pub trait Authenticatable: Send + Sync + 'static {
     fn auth_password_hash(&self) -> Option<&str>;
 
     /// The column credentials are looked up by — usually `email`.
+    #[must_use]
     fn auth_username_column() -> &'static str
     where
         Self: Sized,
@@ -32,6 +33,7 @@ pub trait Authenticatable: Send + Sync + 'static {
     }
 
     /// The column holding an API token, when the application issues them.
+    #[must_use]
     fn auth_token_column() -> &'static str
     where
         Self: Sized,
@@ -52,6 +54,7 @@ pub struct Credentials {
 
 impl Credentials {
     /// Empty credentials.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -62,6 +65,7 @@ impl Credentials {
     }
 
     /// Add a field.
+    #[must_use]
     pub fn with(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
         self.values.insert(key.into(), value.into());
         self
@@ -73,6 +77,7 @@ impl Credentials {
     }
 
     /// The submitted password.
+    #[must_use]
     pub fn password_value(&self) -> Option<&str> {
         self.get("password")
     }
@@ -82,6 +87,7 @@ impl Credentials {
     /// The password is excluded because it is *verified*, never queried:
     /// a `WHERE password = ?` against a hash column could never match, and
     /// against a plaintext column would be a much worse bug.
+    #[must_use]
     pub fn lookup_fields(&self) -> Vec<(&str, &str)> {
         self.values
             .iter()
@@ -91,6 +97,7 @@ impl Credentials {
     }
 
     /// Whether there is anything to look a user up by.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.lookup_fields().is_empty()
     }
@@ -147,6 +154,7 @@ impl<U: Model + Authenticatable> RepositoryUserProvider<U> {
     }
 
     /// The repository users are read from.
+    #[must_use]
     pub fn repository(&self) -> &Arc<dyn Repository<U>> {
         &self.users
     }
@@ -273,7 +281,7 @@ mod tests {
         let credentials = Credentials::password("ada@example.com", "secret").with("tenant_id", "7");
 
         let mut fields = credentials.lookup_fields();
-        fields.sort();
+        fields.sort_unstable();
         assert_eq!(fields, vec![("email", "ada@example.com"), ("tenant_id", "7")]);
     }
 

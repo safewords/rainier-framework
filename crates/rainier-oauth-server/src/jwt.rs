@@ -88,6 +88,7 @@ impl AccessTokenSigner {
     }
 
     /// A signer over an already-parsed key.
+    #[must_use]
     pub fn from_key(key: PrivateKey) -> Self {
         Self { key: SigningKey::new(key), kid: None, issuer: None, extra: Map::new() }
     }
@@ -95,12 +96,14 @@ impl AccessTokenSigner {
     /// Put `kid` in every token's header — worth it once a JWKS is published.
     /// Off by default, because verifiers of tokens this server replaced may not
     /// expect one.
+    #[must_use]
     pub fn with_kid(mut self, kid: impl Into<String>) -> Self {
         self.kid = Some(kid.into());
         self
     }
 
     /// Add `iss` to every token.
+    #[must_use]
     pub fn issued_by(mut self, issuer: impl Into<String>) -> Self {
         self.issuer = Some(issuer.into());
         self
@@ -108,6 +111,7 @@ impl AccessTokenSigner {
 
     /// Add a static claim to every token. The registered claims above cannot
     /// be overridden this way.
+    #[must_use]
     pub fn with_claim(mut self, name: impl Into<String>, value: Value) -> Self {
         self.extra.insert(name.into(), value);
         self
@@ -147,10 +151,11 @@ impl AccessTokenSigner {
     }
 
     /// The matching verifier.
+    #[must_use]
     pub fn verifier(&self) -> AccessTokenVerifier {
         let public = PublicKey::from(self.key.as_ref());
         let mut verifier = AccessTokenVerifier::from_key(public, self.kid.clone());
-        verifier.issuer = self.issuer.clone();
+        verifier.issuer.clone_from(&self.issuer);
         verifier
     }
 }
@@ -196,6 +201,7 @@ impl AccessTokenVerifier {
     }
 
     /// A verifier over an already-parsed key, optionally under a `kid`.
+    #[must_use]
     pub fn from_key(key: PublicKey, kid: Option<String>) -> Self {
         Self { keys: vec![(kid, VerifyingKey::new(key))], issuer: None, leeway: 0 }
     }
@@ -209,12 +215,14 @@ impl AccessTokenVerifier {
     }
 
     /// Require this `iss`.
+    #[must_use]
     pub fn issued_by(mut self, issuer: impl Into<String>) -> Self {
         self.issuer = Some(issuer.into());
         self
     }
 
     /// Seconds of clock skew to forgive. None by default.
+    #[must_use]
     pub fn leeway(mut self, seconds: i64) -> Self {
         self.leeway = seconds;
         self
@@ -294,11 +302,9 @@ impl AccessTokenVerifier {
             Some(Value::Number(sub)) => sub.to_string(),
             _ => String::new(),
         };
-        let scopes = claims
-            .get("scopes")
-            .and_then(Value::as_array)
-            .map(|list| list.iter().filter_map(Value::as_str).map(str::to_string).collect())
-            .unwrap_or_default();
+        let scopes = claims.get("scopes").and_then(Value::as_array).map_or_default(|list| {
+            list.iter().filter_map(Value::as_str).map(str::to_string).collect()
+        });
 
         Ok(VerifiedToken {
             id,
@@ -346,7 +352,7 @@ fn decode_json(segment: &str) -> Option<Value> {
     serde_json::from_slice(&B64.decode(segment).ok()?).ok()
 }
 
-/// A NumericDate, integer or fractional.
+/// A `NumericDate`, integer or fractional.
 fn number(claims: &Value, name: &str) -> Option<f64> {
     match claims.get(name)? {
         Value::Number(n) => n.as_f64(),
@@ -429,7 +435,7 @@ pub(crate) mod tests {
             json!({ "typ": "JWT", "alg": "RS256" }),
             json!({
                 "aud": ["client-id"], "jti": "j", "sub": "7", "scopes": [],
-                "iat": now - 1.123456, "nbf": now - 1.123456, "exp": now + 3600.654321,
+                "iat": now - 1.123_456, "nbf": now - 1.123_456, "exp": now + 3_600.654_321,
             }),
         );
         let verified =

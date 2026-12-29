@@ -20,7 +20,7 @@ pub trait Queue: Send + Sync + 'static {
     fn name(&self) -> &str;
 
     /// Enqueue a job.
-    fn push<'a>(&'a self, job: QueuedJob) -> BoxFuture<'a, Result<String>>;
+    fn push(&self, job: QueuedJob) -> BoxFuture<'_, Result<String>>;
 
     /// Put a payload on a queue **without** a job envelope.
     ///
@@ -108,6 +108,7 @@ pub struct MemoryQueue {
 
 impl MemoryQueue {
     /// An empty queue.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -133,7 +134,7 @@ impl Queue for MemoryQueue {
         "memory"
     }
 
-    fn push<'a>(&'a self, job: QueuedJob) -> BoxFuture<'a, Result<String>> {
+    fn push(&self, job: QueuedJob) -> BoxFuture<'_, Result<String>> {
         Box::pin(async move {
             let id = job.id.clone();
             self.pending
@@ -155,7 +156,7 @@ impl Queue for MemoryQueue {
 
             // The first *available* job, not simply the first — a delayed job
             // at the head must not block the ones behind it.
-            let Some(index) = jobs.iter().position(|job| job.is_available()) else {
+            let Some(index) = jobs.iter().position(super::job::QueuedJob::is_available) else {
                 return Ok(None);
             };
 
@@ -217,8 +218,7 @@ impl Queue for MemoryQueue {
                 .lock()
                 .expect("queue lock poisoned")
                 .get(queue)
-                .map(|jobs| jobs.len() as u64)
-                .unwrap_or(0))
+                .map_or(0, |jobs| jobs.len() as u64))
         })
     }
 
@@ -229,8 +229,7 @@ impl Queue for MemoryQueue {
                 .lock()
                 .expect("queue lock poisoned")
                 .remove(queue)
-                .map(|jobs| jobs.len() as u64)
-                .unwrap_or(0);
+                .map_or(0, |jobs| jobs.len() as u64);
             Ok(removed)
         })
     }
@@ -240,8 +239,8 @@ impl std::fmt::Debug for MemoryQueue {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("MemoryQueue")
             .field("reserved", &self.reserved_count())
-            .field("failed", &self.failed.lock().map(|f| f.len()).unwrap_or(0))
-            .finish()
+            .field("failed", &self.failed.lock().map_or(0, |f| f.len()))
+            .finish_non_exhaustive()
     }
 }
 

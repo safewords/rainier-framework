@@ -44,6 +44,7 @@ use serde_json::Value;
 ///
 /// Shared by the validator (to find a field) and the cross-field rules (to
 /// find the field they compare against).
+#[must_use]
 pub fn lookup<'a>(root: &'a Value, path: &str) -> Option<&'a Value> {
     let mut cursor = root;
     for segment in path.split('.') {

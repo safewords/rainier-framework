@@ -138,6 +138,7 @@ pub struct PusherServer {
 
 impl PusherServer {
     /// A server that verifies subscription signatures with `auth`.
+    #[must_use]
     pub fn new(auth: PusherAuth) -> Self {
         Self {
             auth: Some(auth),
@@ -154,6 +155,7 @@ impl PusherServer {
     /// development stub and for tests; naming it this way so it cannot be
     /// reached for by accident, since the failure it produces — a browser
     /// reading another user's chat — is silent.
+    #[must_use]
     pub fn without_authorisation() -> Self {
         Self {
             auth: None,
@@ -170,6 +172,7 @@ impl PusherServer {
     /// publishes under, or nothing matches: the publisher writes to
     /// `app-production:private-chat.7` and the browser subscribed to
     /// `private-chat.7`.
+    #[must_use]
     pub fn with_prefix(mut self, prefix: impl Into<String>) -> Self {
         self.prefix = prefix.into();
         self
@@ -288,8 +291,7 @@ impl PusherServer {
             .expect("the socket registry is not poisoned")
             .iter()
             .find(|(_, id)| **id == socket.id())
-            .map(|(name, _)| name.clone())
-            .unwrap_or_default()
+            .map_or_default(|(name, _)| name.clone())
     }
 
     /// One protocol frame.
@@ -325,7 +327,7 @@ impl PusherServer {
     }
 
     /// Handle one decoded client frame.
-    async fn handle(&self, socket: &Socket, frame: &Value) -> Result<()> {
+    fn handle(&self, socket: &Socket, frame: &Value) -> Result<()> {
         let event = frame.get("event").and_then(Value::as_str).unwrap_or_default();
 
         match event {
@@ -550,7 +552,7 @@ impl WebSocketHandler for PusherServer {
         };
 
         match serde_json::from_str::<Value>(&body) {
-            Ok(frame) => self.handle(socket, &frame).await,
+            Ok(frame) => self.handle(socket, &frame),
             Err(_) => socket.send(Message::text(Self::frame(
                 "pusher:error",
                 None,
@@ -597,6 +599,7 @@ fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
 /// Not used by [`PusherServer`] itself — it answers a protocol error instead —
 /// but exposed because an application mounting its own variant needs the same
 /// decision and should not re-derive which prefixes are guarded.
+#[must_use]
 pub fn requires_authorisation(channel: &str) -> bool {
     Channel::from_wire_name(channel).needs_authorisation()
 }

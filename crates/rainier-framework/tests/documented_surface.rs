@@ -324,13 +324,13 @@ async fn the_auth_surface(request: &Request, cache: Arc<dyn rainier_cache::Cache
     let _ = (RequireAbility::any(["posts:read"]), RequireAbility::all(["posts:read"]));
     let _ = (request.token_abilities(), request.token_can("posts:read"));
 
-    let _ = ConfirmPassword::within(Duration::from_secs(900));
+    let _ = ConfirmPassword::within(Duration::from_mins(15));
     let _ = ConfirmPassword::recently().is_confirmed(request);
     let _ = ConfirmPassword::confirmed_ago(request);
     ConfirmPassword::forget(request);
 
     let challenges =
-        Challenges::new(cache).lasting(Duration::from_secs(900)).max_attempts(5).digits(6);
+        Challenges::new(cache).lasting(Duration::from_mins(15)).max_attempts(5).digits(6);
     let code = challenges.issue(42, "email-change").await?;
     challenges.issue_code(42, "email-change", &code).await?;
     let _ = challenges.is_pending(42, "email-change").await?;

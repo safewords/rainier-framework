@@ -88,6 +88,7 @@ pub trait Entity: Sized {
     /// into a predicate is bounded on [`SingleKey`], which such a type would not
     /// have. Taking the process down inside a metadata accessor would be the
     /// larger failure.
+    #[must_use]
     fn primary_key() -> &'static str {
         Self::primary_key_columns().first().copied().unwrap_or_default()
     }
@@ -95,6 +96,7 @@ pub trait Entity: Sized {
     /// Secondary indexes (single-column and composite, unique or not),
     /// emitted as separate `CREATE INDEX` statements by [`crate::schema`].
     /// Defaults to none.
+    #[must_use]
     fn indexes() -> &'static [IndexSpec] {
         &[]
     }
@@ -102,6 +104,7 @@ pub trait Entity: Sized {
     /// Foreign-key constraints, emitted inline in the `CREATE TABLE`. These
     /// enforce referential integrity *within one database*; they are not ORM
     /// relationships (no navigation is generated). Defaults to none.
+    #[must_use]
     fn foreign_keys() -> &'static [ForeignKeySpec] {
         &[]
     }
@@ -116,6 +119,7 @@ pub trait Entity: Sized {
     /// Everything else about sharding — the family name, the id codec, whether a
     /// connector shards at all — lives on the connector, not here. An entity
     /// with no shard-key column is **global**, and sharding never affects it.
+    #[must_use]
     fn shard_columns() -> &'static [&'static str] {
         &[]
     }
@@ -126,6 +130,7 @@ pub trait Entity: Sized {
     /// payload may carry either. Whatever shows payloads (Lookout) hides a
     /// field of this name at any depth. The ORM itself reads and writes these
     /// like any other column; this is about display, not storage.
+    #[must_use]
     fn sensitive_columns() -> &'static [&'static str] {
         &[]
     }
@@ -150,6 +155,7 @@ pub trait Entity: Sized {
     /// lifecycle, and inferring the scope from the name would silently stop such
     /// a table returning most of its rows — the same class of quiet wrongness
     /// this scope exists to remove, arrived at from the other side.
+    #[must_use]
     fn soft_delete_column() -> Option<&'static str> {
         None
     }

@@ -114,6 +114,7 @@ impl Default for VerifyCsrfToken {
 impl VerifyCsrfToken {
     /// Verify every changing request, set a plain `XSRF-TOKEN` cookie, and
     /// trust `Sec-Fetch-Site: same-origin`.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             except: Vec::new(),

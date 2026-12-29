@@ -54,6 +54,7 @@ fn effective_type(col: &crate::column::ColumnSpec, dialect: Dialect) -> ColumnTy
 /// Build the `CREATE TABLE` statement for `E` — columns, primary key,
 /// single-column uniques, and inline foreign keys. Secondary indexes are
 /// separate; see [`create_index_ddls`].
+#[must_use]
 pub fn create_table_stmt<E: Entity>() -> TableCreateStatement {
     create_table_stmt_for::<E>(Dialect::Postgres)
 }
@@ -65,6 +66,7 @@ pub fn create_table_stmt<E: Entity>() -> TableCreateStatement {
 /// known backend. The argument-free form retains its historical portable,
 /// PostgreSQL-safe signed representation for callers that only inspect the
 /// statement tree.
+#[must_use]
 pub fn create_table_stmt_for<E: Entity>(dialect: Dialect) -> TableCreateStatement {
     let mut stmt = Table::create();
     stmt.table(Alias::new(E::table())).if_not_exists();
@@ -123,12 +125,14 @@ pub fn create_table_stmt_for<E: Entity>(dialect: Dialect) -> TableCreateStatemen
 
 /// Render `E`'s `CREATE TABLE` (without secondary indexes) as SQL for
 /// `dialect`.
+#[must_use]
 pub fn create_table_ddl<E: Entity>(dialect: Dialect) -> String {
     dialect.build_schema(&create_table_stmt_for::<E>(dialect))
 }
 
 /// Render `E`'s secondary indexes as `CREATE [UNIQUE] INDEX` statements for
 /// `dialect`, one string each.
+#[must_use]
 pub fn create_index_ddls<E: Entity>(dialect: Dialect) -> Vec<String> {
     E::indexes()
         .iter()
@@ -149,6 +153,7 @@ pub fn create_index_ddls<E: Entity>(dialect: Dialect) -> Vec<String> {
 /// Every DDL statement to create `E`'s schema, in dependency order: the table
 /// (with its inline uniques and foreign keys) first, then each secondary
 /// index. Execute them in order.
+#[must_use]
 pub fn schema_ddl<E: Entity>(dialect: Dialect) -> Vec<String> {
     let mut out = Vec::with_capacity(1 + E::indexes().len());
     out.push(create_table_ddl::<E>(dialect));

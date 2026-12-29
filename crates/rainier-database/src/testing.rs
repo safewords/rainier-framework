@@ -44,6 +44,7 @@ pub struct MemoryConnection {
 impl MemoryConnection {
     /// A connection speaking `dialect` that returns no rows and reports one
     /// affected row per write.
+    #[must_use]
     pub fn new(dialect: Dialect) -> Self {
         Self {
             dialect: Some(dialect),
@@ -56,12 +57,14 @@ impl MemoryConnection {
     ///
     /// Answers are consumed in order; once the queue is empty, queries return
     /// nothing.
+    #[must_use]
     pub fn returning(self, rows: impl IntoIterator<Item = OwnedRow>) -> Self {
         self.queued.lock().expect("queue lock poisoned").push(rows.into_iter().collect());
         self
     }
 
     /// Set the outcome every write reports.
+    #[must_use]
     pub fn with_outcome(self, rows_affected: u64, last_insert_id: i64) -> Self {
         *self.outcome.lock().expect("outcome lock poisoned") =
             ExecOutcome { rows_affected, last_insert_id };
@@ -69,18 +72,21 @@ impl MemoryConnection {
     }
 
     /// Present as a sharded connector in the named family.
+    #[must_use]
     pub fn sharded(mut self, family: impl Into<String>) -> Self {
         self.shard_family = Some(family.into());
         self
     }
 
     /// Mint this id whenever the repository asks for a shard-encoded key.
+    #[must_use]
     pub fn allocating(mut self, id: u64) -> Self {
         self.allocated_id = Some(id);
         self
     }
 
     /// Make every statement fail with `message`.
+    #[must_use]
     pub fn failing(mut self, message: impl Into<String>) -> Self {
         self.failure = Some(message.into());
         self
@@ -142,7 +148,7 @@ impl std::fmt::Debug for MemoryConnection {
         f.debug_struct("MemoryConnection")
             .field("dialect", &self.dialect)
             .field("statements", &self.statement_count())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

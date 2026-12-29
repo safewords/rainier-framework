@@ -98,6 +98,7 @@ impl Default for InsightsConfig {
 
 impl InsightsConfig {
     /// The bucket length that gives a window at least a dozen points.
+    #[must_use]
     pub fn period_s(&self) -> u32 {
         period_for(Duration::minutes(self.window_minutes as i64))
     }
@@ -105,6 +106,7 @@ impl InsightsConfig {
 
 /// The bucket length that gives `span` at least a dozen points, from the
 /// lengths aggregates are kept at.
+#[must_use]
 pub fn period_for(span: Duration) -> u32 {
     let minutes = span.num_minutes();
     if minutes <= 120 {
@@ -119,6 +121,7 @@ pub fn period_for(span: Duration) -> u32 {
 /// A series of `rows` from `since` to `now`, one point per `period_s` bucket.
 /// Rows of other periods are ignored; rows of every key in a bucket are added
 /// together, so filter by key first for one key's series.
+#[must_use]
 pub fn series(
     rows: &[Aggregate],
     period_s: u32,
@@ -130,6 +133,7 @@ pub fn series(
 
 /// [`series`], each point with its bucket's [`Histogram`] (absent for an
 /// empty bucket).
+#[must_use]
 pub fn series_with_histograms(
     rows: &[Aggregate],
     period_s: u32,
@@ -215,6 +219,7 @@ fn line(values: &[f64]) -> (f64, f64) {
 /// through them. The current, still-filling bucket is left out of the fit,
 /// so a half-counted minute does not read as a fall. The average is fitted
 /// over the buckets that recorded something.
+#[must_use]
 pub fn forecast(points: &[Point], period_s: u32, horizon: usize) -> Vec<Projection> {
     let Some(last) = points.last() else { return Vec::new() };
     let complete = &points[..points.len() - 1];
@@ -342,6 +347,7 @@ fn worse_when_more(entry_type: EntryType) -> bool {
 /// The insights in `rows` — aggregate rows of every type, at
 /// `config.period_s()`, covering at least the last two windows before `now`.
 /// Most severe first, then by size of change; at most `limit`.
+#[must_use]
 pub fn insights(
     rows: &[Aggregate],
     config: &InsightsConfig,

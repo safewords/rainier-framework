@@ -434,7 +434,7 @@ impl Dispatcher {
         let mut activity = current.activity.to_vec();
         if core.any.is_empty() {
             for type_id in core.typed.keys() {
-                let mut list: Vec<_> = typed.get(type_id).map(|l| l.to_vec()).unwrap_or_default();
+                let mut list: Vec<_> = typed.get(type_id).map_or_default(|l| l.to_vec());
                 list.push(Arc::clone(&core));
                 typed.insert(*type_id, list.into());
             }
@@ -939,6 +939,7 @@ impl std::fmt::Debug for DefaultGuard {
 
 /// The bus the calling code publishes on: the current unit's, else this
 /// thread's [`set_default`], else the [`install`]ed one.
+#[must_use]
 pub fn bus() -> Option<Arc<Dispatcher>> {
     if let Some(events) = Context::current_unit().and_then(|u| u.events()) {
         return Some(events);
@@ -966,6 +967,7 @@ pub fn publish<E: Event>(event: E) {
 /// Whether [`bus`] has a subscriber for `E` — what a publisher that must
 /// gather data before building its event asks first.
 #[inline]
+#[must_use]
 pub fn has_subscribers<E: Event>() -> bool {
-    with_bus(|events| events.has_subscribers::<E>()).unwrap_or(false)
+    with_bus(super::dispatcher::Dispatcher::has_subscribers::<E>).unwrap_or(false)
 }

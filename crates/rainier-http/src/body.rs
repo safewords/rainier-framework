@@ -41,6 +41,7 @@ pub enum Body {
 
 impl Body {
     /// An empty body.
+    #[must_use]
     pub fn empty() -> Self {
         Body::Empty
     }
@@ -116,7 +117,7 @@ impl std::fmt::Debug for Body {
 }
 
 impl From<()> for Body {
-    fn from(_: ()) -> Self {
+    fn from((): ()) -> Self {
         Body::Empty
     }
 }

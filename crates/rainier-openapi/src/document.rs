@@ -27,23 +27,27 @@ pub struct Endpoint {
 
 impl Endpoint {
     /// An endpoint with nothing said about it yet.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// A one-line summary.
+    #[must_use]
     pub fn summary(mut self, summary: impl Into<String>) -> Self {
         self.summary = Some(summary.into());
         self
     }
 
     /// The longer description.
+    #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
     }
 
     /// Group it under a tag.
+    #[must_use]
     pub fn tag(mut self, tag: impl Into<String>) -> Self {
         self.tags.push(tag.into());
         self
@@ -58,18 +62,21 @@ impl Endpoint {
     /// The schema is **derived from the rules the validator runs**, so it
     /// cannot describe a body the endpoint would reject — which is the failure
     /// mode of every hand-written OpenAPI file.
+    #[must_use]
     pub fn accepts(mut self, rules: RuleSet) -> Self {
         self.request = Some(rules);
         self
     }
 
     /// Document a response.
+    #[must_use]
     pub fn returns(mut self, status: u16, description: impl Into<String>) -> Self {
         self.responses.insert(status, description.into());
         self
     }
 
     /// Mark it deprecated.
+    #[must_use]
     pub fn deprecated(mut self) -> Self {
         self.deprecated = true;
         self
@@ -124,6 +131,7 @@ impl OpenApi {
     }
 
     /// The API's description.
+    #[must_use]
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
@@ -133,6 +141,7 @@ impl OpenApi {
     ///
     /// The title and the version are deployment facts rather than code, so
     /// configuration sets them over whatever the document was built with.
+    #[must_use]
     pub fn titled(mut self, title: impl Into<String>, version: impl Into<String>) -> Self {
         self.title = title.into();
         self.version = version.into();
@@ -140,6 +149,7 @@ impl OpenApi {
     }
 
     /// A base URL clients should use.
+    #[must_use]
     pub fn server(mut self, url: impl Into<String>) -> Self {
         self.servers.push(url.into());
         self
@@ -150,6 +160,7 @@ impl OpenApi {
     /// By name rather than by path, because a path plus a method is two things
     /// to keep in step and a name is one — and an unnamed route cannot be
     /// linked to anyway.
+    #[must_use]
     pub fn describe(mut self, route: impl Into<String>, endpoint: Endpoint) -> Self {
         self.endpoints.insert(route.into(), endpoint);
         self
@@ -162,11 +173,13 @@ impl OpenApi {
     /// in it either way — an undescribed one appears with no summary, no body
     /// and no responses, which reads as a documented endpoint rather than a
     /// missing description.
+    #[must_use]
     pub fn describes(&self, route: &str) -> bool {
         self.endpoints.contains_key(route)
     }
 
     /// The description of `route`, if it has one.
+    #[must_use]
     pub fn endpoint(&self, route: &str) -> Option<&Endpoint> {
         self.endpoints.get(route)
     }
@@ -182,6 +195,7 @@ impl OpenApi {
     /// documented, or the test that says so fails. Unnamed routes are not
     /// listed — they cannot be described, since descriptions are keyed by
     /// name.
+    #[must_use]
     pub fn undocumented(&self, router: &CompiledRouter) -> Vec<String> {
         router
             .describe()
@@ -196,6 +210,7 @@ impl OpenApi {
     /// A renamed route silently loses its documentation otherwise. Worth
     /// asserting on in a test — it is the one failure this design has, and it
     /// is cheap to catch.
+    #[must_use]
     pub fn dangling(&self, router: &CompiledRouter) -> Vec<String> {
         let names: Vec<String> = router.describe().into_iter().filter_map(|row| row.name).collect();
 
@@ -203,6 +218,7 @@ impl OpenApi {
     }
 
     /// Build the document.
+    #[must_use]
     pub fn build(&self, router: &CompiledRouter) -> Value {
         let mut paths: Map<String, Value> = Map::new();
 
@@ -251,6 +267,7 @@ impl OpenApi {
     }
 
     /// The document as pretty JSON.
+    #[must_use]
     pub fn to_json(&self, router: &CompiledRouter) -> String {
         serde_json::to_string_pretty(&self.build(router)).unwrap_or_else(|_| "{}".into())
     }

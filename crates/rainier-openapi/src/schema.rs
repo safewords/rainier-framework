@@ -22,6 +22,7 @@ use rainier_validation::{Rule, RuleSet};
 /// assert_eq!(schema["required"][0], "title");
 /// assert_eq!(schema["properties"]["title"]["minLength"], 3);
 /// ```
+#[must_use]
 pub fn schema_for(rules: &RuleSet) -> Value {
     let mut properties = Map::new();
     let mut required = Vec::new();

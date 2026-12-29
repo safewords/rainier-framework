@@ -17,6 +17,7 @@ pub struct HttpResponse {
 
 impl HttpResponse {
     /// Wrap what a transport returned.
+    #[must_use]
     pub fn new(raw: RawResponse) -> Self {
         Self { status: raw.status, headers: raw.headers, body: raw.body }
     }
@@ -34,21 +35,25 @@ impl HttpResponse {
     }
 
     /// The status.
+    #[must_use]
     pub fn status(&self) -> u16 {
         self.status
     }
 
     /// Whether the status is `2xx`.
+    #[must_use]
     pub fn is_success(&self) -> bool {
         (200..300).contains(&self.status)
     }
 
     /// Whether the status is `4xx`.
+    #[must_use]
     pub fn is_client_error(&self) -> bool {
         (400..500).contains(&self.status)
     }
 
     /// Whether the status is `5xx`.
+    #[must_use]
     pub fn is_server_error(&self) -> bool {
         self.status >= 500
     }
@@ -59,16 +64,19 @@ impl HttpResponse {
     }
 
     /// Every header.
+    #[must_use]
     pub fn headers(&self) -> &BTreeMap<String, String> {
         &self.headers
     }
 
     /// The body, as bytes.
+    #[must_use]
     pub fn bytes(&self) -> &[u8] {
         &self.body
     }
 
     /// The body, as text.
+    #[must_use]
     pub fn text(&self) -> String {
         String::from_utf8_lossy(&self.body).into_owned()
     }

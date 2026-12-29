@@ -131,6 +131,7 @@ pub(crate) fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
 }
 
 #[cfg(test)]
+#[allow(clippy::large_futures, reason = "booting a whole application, once per test")]
 mod tests {
     use super::*;
     use std::sync::Arc;
@@ -462,7 +463,7 @@ mod tests {
 
         let seen = seen.lock().unwrap();
         // No APP_KEY in the test environment, so one was generated.
-        if std::env::var("APP_KEY").map(|k| k.trim().is_empty()).unwrap_or(true) {
+        if std::env::var("APP_KEY").map_or(true, |k| k.trim().is_empty()) {
             assert!(seen.iter().any(|c| c.setting == "APP_KEY"), "{seen:?}");
         }
         // Never the generated key itself.

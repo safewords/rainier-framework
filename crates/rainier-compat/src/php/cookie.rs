@@ -64,22 +64,26 @@ pub struct EncryptedCookies {
 impl EncryptedCookies {
     /// Cookies sealed with `keys` — the application key current first, then
     /// any previous ones still being read.
+    #[must_use]
     pub fn new(keys: KeyRing) -> Self {
         Self { encrypter: Arc::new(PhpEncrypter::new(keys)) }
     }
 
     /// Share an encrypter that is already configured — the AES-256-GCM
     /// variant, say.
+    #[must_use]
     pub fn with_encrypter(encrypter: Arc<PhpEncrypter>) -> Self {
         Self { encrypter }
     }
 
     /// The encrypter underneath.
+    #[must_use]
     pub fn encrypter(&self) -> &Arc<PhpEncrypter> {
         &self.encrypter
     }
 
     /// The prefix binding a value to `name` under `key`.
+    #[must_use]
     pub fn prefix(name: &str, key: &Key) -> String {
         let mut mac =
             HmacSha1::new_from_slice(key.bytes()).expect("HMAC takes a key of any length");

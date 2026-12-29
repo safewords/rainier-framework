@@ -43,6 +43,7 @@
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
 use rainier_support::{Error, Result};
+use std::fmt::Write as _;
 
 use crate::key::KeyRing;
 use crate::signer::HmacSigner;
@@ -65,6 +66,7 @@ impl UrlSigner {
     /// key retires the links it signed — which is the correct behaviour and
     /// worth knowing before rotating one: every outstanding verification email
     /// stops working.
+    #[must_use]
     pub fn new(keys: KeyRing) -> Self {
         Self { signer: HmacSigner::new(keys) }
     }
@@ -124,6 +126,7 @@ impl UrlSigner {
     }
 
     /// Whether `url` verifies, as a boolean.
+    #[must_use]
     pub fn is_valid(&self, url: &str) -> bool {
         self.verify(url).is_ok()
     }
@@ -271,7 +274,9 @@ fn percent_encode(value: &str) -> String {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
                 out.push(byte as char);
             }
-            _ => out.push_str(&format!("%{byte:02X}")),
+            _ => {
+                let _ = write!(out, "%{byte:02X}");
+            }
         }
     }
     out
@@ -294,16 +299,13 @@ fn decode(value: &str) -> String {
                 // `%` can be half of a multi-byte character, and slicing a
                 // `str` there panics.
                 let hex = |b: u8| (b as char).to_digit(16).map(|digit| digit as u8);
-                match (hex(bytes[i + 1]), hex(bytes[i + 2])) {
-                    (Some(high), Some(low)) => {
-                        out.push(high << 4 | low);
-                        i += 3;
-                    }
+                if let (Some(high), Some(low)) = (hex(bytes[i + 1]), hex(bytes[i + 2])) {
+                    out.push(high << 4 | low);
+                    i += 3;
+                } else {
                     // Not a valid escape, so it is a literal `%`.
-                    _ => {
-                        out.push(b'%');
-                        i += 1;
-                    }
+                    out.push(b'%');
+                    i += 1;
                 }
             }
             byte => {
@@ -325,8 +327,7 @@ fn value_of(query: &str, name: &str) -> Option<String> {
 fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|since| since.as_secs() as i64)
-        .unwrap_or(0)
+        .map_or(0, |since| since.as_secs() as i64)
 }
 
 #[cfg(test)]

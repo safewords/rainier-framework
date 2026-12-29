@@ -201,18 +201,21 @@ pub enum WindowFunction {
 
 impl Window {
     /// `PARTITION BY` these — the groups the numbering restarts in.
+    #[must_use]
     pub fn partition_by(mut self, expressions: impl IntoIterator<Item = Expression>) -> Self {
         self.partition_by.extend(expressions);
         self
     }
 
     /// `ORDER BY expr ASC` within each partition.
+    #[must_use]
     pub fn order_by(mut self, expression: impl Into<Expression>) -> Self {
         self.order_by.push((expression.into(), false));
         self
     }
 
     /// `ORDER BY expr DESC` within each partition.
+    #[must_use]
     pub fn order_by_desc(mut self, expression: impl Into<Expression>) -> Self {
         self.order_by.push((expression.into(), true));
         self
@@ -387,6 +390,7 @@ impl SubSelect {
     /// The inner select's own alias names *its* source inside it; the derived
     /// table is named by this select's [`alias`](Self::alias), and its columns
     /// are the inner select's [`select_as`](Self::select_as) names.
+    #[must_use]
     pub fn from_select(select: SubSelect) -> Self {
         Self::with_source(Source::Select(Box::new(select)))
     }
@@ -409,6 +413,7 @@ impl SubSelect {
 
     /// Name the sub-select's table. Needed when two sub-selects in one query
     /// must refer to each other, or for readability in a self-correlation.
+    #[must_use]
     pub fn alias(mut self, alias: impl Into<String>) -> Self {
         self.alias = alias.into();
         self
@@ -416,6 +421,7 @@ impl SubSelect {
 
     /// Add a selected expression. An `EXISTS` needs none; an `IN` or a scalar
     /// needs exactly one.
+    #[must_use]
     pub fn select(mut self, expression: impl Into<Expression>) -> Self {
         self.select.push((expression.into(), None));
         self
@@ -423,6 +429,7 @@ impl SubSelect {
 
     /// Add a selected expression under a name — `expr AS name`. A derived
     /// table's columns are these names.
+    #[must_use]
     pub fn select_as(mut self, expression: impl Into<Expression>, name: impl Into<String>) -> Self {
         self.select.push((expression.into(), Some(name.into())));
         self
@@ -435,11 +442,13 @@ impl SubSelect {
 
     /// `INNER JOIN table AS alias ON <on>`. Join one table twice under two
     /// aliases for a self-join.
+    #[must_use]
     pub fn join(self, table: impl Into<String>, alias: impl Into<String>, on: Predicate) -> Self {
         self.join_source(JoinKind::Inner, Source::Table(table.into()), alias.into(), on)
     }
 
     /// `LEFT JOIN table AS alias ON <on>`.
+    #[must_use]
     pub fn left_join(
         self,
         table: impl Into<String>,
@@ -450,11 +459,13 @@ impl SubSelect {
     }
 
     /// `INNER JOIN (<select>) AS alias ON <on>` — a derived table.
+    #[must_use]
     pub fn join_select(self, select: SubSelect, alias: impl Into<String>, on: Predicate) -> Self {
         self.join_source(JoinKind::Inner, Source::Select(Box::new(select)), alias.into(), on)
     }
 
     /// `LEFT JOIN (<select>) AS alias ON <on>`.
+    #[must_use]
     pub fn left_join_select(
         self,
         select: SubSelect,
@@ -465,12 +476,14 @@ impl SubSelect {
     }
 
     /// `AND` a predicate.
+    #[must_use]
     pub fn filter(mut self, predicate: Predicate) -> Self {
         self.filter.push(predicate);
         self
     }
 
     /// `GROUP BY`.
+    #[must_use]
     pub fn group_by(mut self, expression: impl Into<Expression>) -> Self {
         self.group_by.push(expression.into());
         self
@@ -479,24 +492,28 @@ impl SubSelect {
     /// `AND` a predicate into `HAVING`. Spell the aggregate out —
     /// `count_all().gte(3)` — rather than naming its alias: Postgres does not
     /// resolve a select alias in `HAVING`.
+    #[must_use]
     pub fn having(mut self, predicate: Predicate) -> Self {
         self.having.push(predicate);
         self
     }
 
     /// `ORDER BY expr ASC`.
+    #[must_use]
     pub fn order_by(mut self, expression: impl Into<Expression>) -> Self {
         self.order_by.push((expression.into(), false));
         self
     }
 
     /// `ORDER BY expr DESC`.
+    #[must_use]
     pub fn order_by_desc(mut self, expression: impl Into<Expression>) -> Self {
         self.order_by.push((expression.into(), true));
         self
     }
 
     /// `LIMIT`.
+    #[must_use]
     pub fn limit(mut self, n: u64) -> Self {
         // Clamped: the binder converts to `i64` and panics past it.
         self.limit = Some(Ord::min(n, i64::MAX as u64));
@@ -504,6 +521,7 @@ impl SubSelect {
     }
 
     /// `OFFSET`.
+    #[must_use]
     pub fn offset(mut self, n: u64) -> Self {
         self.offset = Some(Ord::min(n, i64::MAX as u64));
         self
@@ -511,12 +529,14 @@ impl SubSelect {
 
     /// `… UNION ALL <other>`. Each member selects the same number of columns;
     /// the first member's names are the result's. Rows are not deduplicated.
+    #[must_use]
     pub fn union_all(mut self, other: SubSelect) -> Self {
         self.unions.push(other);
         self
     }
 
     /// The table read, or `""` for a select that reads a derived table.
+    #[must_use]
     pub fn table(&self) -> &str {
         match &self.source {
             Source::Table(table) => table,
@@ -525,6 +545,7 @@ impl SubSelect {
     }
 
     /// How many expressions this select produces per row.
+    #[must_use]
     pub fn width(&self) -> usize {
         self.select.len()
     }
@@ -693,6 +714,7 @@ fn aggregate(function: AggregateFn, argument: Expression, distinct: bool) -> Exp
 }
 
 /// `COUNT(*)`.
+#[must_use]
 pub fn count_all() -> Expression {
     Expression::Aggregate { function: AggregateFn::Count, argument: None, distinct: false }
 }
@@ -732,16 +754,19 @@ fn window(function: WindowFunction) -> Window {
 }
 
 /// `ROW_NUMBER() OVER (…)`.
+#[must_use]
 pub fn row_number() -> Window {
     window(WindowFunction::RowNumber)
 }
 
 /// `RANK() OVER (…)`.
+#[must_use]
 pub fn rank() -> Window {
     window(WindowFunction::Rank)
 }
 
 /// `DENSE_RANK() OVER (…)`.
+#[must_use]
 pub fn dense_rank() -> Window {
     window(WindowFunction::DenseRank)
 }
@@ -771,6 +796,7 @@ impl CaseBuilder {
     }
 
     /// `END` with no `ELSE` — `NULL` when no arm matches.
+    #[must_use]
     pub fn end(self) -> Expression {
         Expression::Case(self.arms, None)
     }
@@ -787,6 +813,7 @@ pub fn any(predicates: impl IntoIterator<Item = Predicate>) -> Predicate {
 }
 
 /// The predicate does not hold.
+#[must_use]
 pub fn not(predicate: Predicate) -> Predicate {
     Predicate::Not(Box::new(predicate))
 }
@@ -852,11 +879,13 @@ fn boolean_mode_query(terms: &[String]) -> Option<String> {
 }
 
 /// `EXISTS (SELECT …)`.
+#[must_use]
 pub fn exists(select: SubSelect) -> Predicate {
     Predicate::Exists { select: Box::new(select), negated: false }
 }
 
 /// `NOT EXISTS (SELECT …)`.
+#[must_use]
 pub fn not_exists(select: SubSelect) -> Predicate {
     Predicate::Exists { select: Box::new(select), negated: true }
 }
@@ -875,6 +904,7 @@ pub const LIKE_ESCAPE: char = '!';
 /// What any user-typed search term needs before it is put in a pattern: left
 /// alone, `%` and `_` in the term are wildcards, and a search for `50%` or
 /// `a_b` matches things it should not.
+#[must_use]
 pub fn escape_like(term: &str) -> String {
     let mut out = String::with_capacity(term.len());
     for c in term.chars() {
@@ -922,11 +952,13 @@ impl Expression {
     }
 
     /// `self IS NULL`.
+    #[must_use]
     pub fn is_null(self) -> Predicate {
         Predicate::Null { expression: self, negated: false }
     }
 
     /// `self IS NOT NULL`.
+    #[must_use]
     pub fn is_not_null(self) -> Predicate {
         Predicate::Null { expression: self, negated: true }
     }
@@ -950,12 +982,14 @@ impl Expression {
     }
 
     /// `self IN (SELECT …)`.
+    #[must_use]
     pub fn in_select(self, select: SubSelect) -> Predicate {
         Predicate::InSelect { expression: self, select: Box::new(select), negated: false }
     }
 
     /// `self NOT IN (SELECT …)`. Mind `NULL`: one `NULL` in the sub-select's
     /// result makes this match nothing. [`not_exists`] has no such trap.
+    #[must_use]
     pub fn not_in_select(self, select: SubSelect) -> Predicate {
         Predicate::InSelect { expression: self, select: Box::new(select), negated: true }
     }
@@ -987,16 +1021,19 @@ impl Expression {
     }
 
     /// `self` contains `term` literally — wildcards in `term` are escaped.
+    #[must_use]
     pub fn contains(self, term: &str) -> Predicate {
         self.like_escaped(format!("%{}%", escape_like(term)))
     }
 
     /// `self` starts with `term` literally.
+    #[must_use]
     pub fn starts_with(self, term: &str) -> Predicate {
         self.like_escaped(format!("{}%", escape_like(term)))
     }
 
     /// `self` ends with `term` literally.
+    #[must_use]
     pub fn ends_with(self, term: &str) -> Predicate {
         self.like_escaped(format!("%{}", escape_like(term)))
     }
@@ -1006,31 +1043,37 @@ impl Expression {
     }
 
     /// `self + right`.
+    #[must_use]
     pub fn plus(self, right: impl Into<Expression>) -> Expression {
         self.arithmetic(Arithmetic::Add, right)
     }
 
     /// `self - right`.
+    #[must_use]
     pub fn minus(self, right: impl Into<Expression>) -> Expression {
         self.arithmetic(Arithmetic::Subtract, right)
     }
 
     /// `self * right`.
+    #[must_use]
     pub fn times(self, right: impl Into<Expression>) -> Expression {
         self.arithmetic(Arithmetic::Multiply, right)
     }
 
     /// `self / right`.
+    #[must_use]
     pub fn divided_by(self, right: impl Into<Expression>) -> Expression {
         self.arithmetic(Arithmetic::Divide, right)
     }
 
     /// `self % right`.
+    #[must_use]
     pub fn modulo(self, right: impl Into<Expression>) -> Expression {
         self.arithmetic(Arithmetic::Modulo, right)
     }
 
     /// Every column spec this expression reads, in order, repeats included.
+    #[must_use]
     pub fn columns(&self) -> Vec<&str> {
         let mut out = Vec::new();
         self.collect_columns(&mut out);
@@ -1073,6 +1116,7 @@ impl Expression {
 
 impl Predicate {
     /// `self AND other`.
+    #[must_use]
     pub fn and(self, other: Predicate) -> Predicate {
         match self {
             Predicate::All(mut list) => {
@@ -1084,6 +1128,7 @@ impl Predicate {
     }
 
     /// `self OR other`.
+    #[must_use]
     pub fn or(self, other: Predicate) -> Predicate {
         match self {
             Predicate::Any(mut list) => {
@@ -1246,14 +1291,15 @@ fn render_function(
             }
             Dialect::Sqlite => call("vec_f32", args),
         },
-        Function::Concat => match dialect {
-            Dialect::MySql => call("CONCAT", args),
-            _ => {
+        Function::Concat => {
+            if dialect == Dialect::MySql {
+                call("CONCAT", args)
+            } else {
                 let mut args = args.into_iter();
                 let first = args.next().unwrap_or_else(|| Expr::val(""));
                 args.fold(first, |acc, next| acc.binary(BinOper::Custom("||"), next))
             }
-        },
+        }
     }
 }
 
@@ -1292,7 +1338,7 @@ fn render_date_part(dialect: Dialect, part: DatePart, inner: Expr) -> Expr {
         Dialect::Postgres => {
             Func::cust(Alias::new("date_part")).args([Expr::val(postgres), inner]).into()
         }
-        _ => Func::cust(Alias::new(mysql)).arg(inner).into(),
+        Dialect::MySql => Func::cust(Alias::new(mysql)).arg(inner).into(),
     }
 }
 
@@ -1414,29 +1460,25 @@ pub(crate) fn render_predicate(dialect: Dialect, p: &Predicate, resolve: Resolve
             if columns.is_empty() {
                 return Expr::cust("1 = 0");
             }
-            match dialect {
-                Dialect::MySql => {
-                    let Some(query) = boolean_mode_query(terms) else {
-                        return Expr::cust("1 = 1");
-                    };
-                    let mut args: Vec<Expr> = columns.iter().map(e).collect();
-                    let list: Vec<String> =
-                        (1..=args.len()).map(|n| placeholder(dialect, n)).collect();
-                    let against = placeholder(dialect, args.len() + 1);
-                    args.push(Expr::val(query));
-                    Expr::cust_with_exprs(
-                        format!("MATCH ({}) AGAINST ({against} IN BOOLEAN MODE)", list.join(", ")),
-                        args,
+            if dialect == Dialect::MySql {
+                let Some(query) = boolean_mode_query(terms) else {
+                    return Expr::cust("1 = 1");
+                };
+                let mut args: Vec<Expr> = columns.iter().map(e).collect();
+                let list: Vec<String> = (1..=args.len()).map(|n| placeholder(dialect, n)).collect();
+                let against = placeholder(dialect, args.len() + 1);
+                args.push(Expr::val(query));
+                Expr::cust_with_exprs(
+                    format!("MATCH ({}) AGAINST ({against} IN BOOLEAN MODE)", list.join(", ")),
+                    args,
+                )
+            } else {
+                let each_term = terms.iter().filter(|t| !t.trim().is_empty()).map(|term| {
+                    Predicate::Any(
+                        columns.iter().map(|c| c.clone().contains(term.trim())).collect(),
                     )
-                }
-                _ => {
-                    let each_term = terms.iter().filter(|t| !t.trim().is_empty()).map(|term| {
-                        Predicate::Any(
-                            columns.iter().map(|c| c.clone().contains(term.trim())).collect(),
-                        )
-                    });
-                    render_predicate(dialect, &Predicate::All(each_term.collect()), resolve)
-                }
+                });
+                render_predicate(dialect, &Predicate::All(each_term.collect()), resolve)
             }
         }
     }

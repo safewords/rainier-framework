@@ -47,11 +47,13 @@ pub struct HmacSigner {
 
 impl HmacSigner {
     /// A signer over `keys`.
+    #[must_use]
     pub fn new(keys: KeyRing) -> Self {
         Self { keys }
     }
 
     /// The key ring.
+    #[must_use]
     pub fn keys(&self) -> &KeyRing {
         &self.keys
     }
@@ -74,6 +76,7 @@ impl HmacSigner {
     ///
     /// Verifies against the key the tag names, so a tag written before a
     /// rotation still checks out as long as the old key is still on the ring.
+    #[must_use]
     pub fn verify_detached(&self, value: &str, tag: &str) -> bool {
         let Some((key_id, tag)) = tag.split_once('.') else {
             return false;

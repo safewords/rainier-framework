@@ -24,6 +24,7 @@ pub struct Key {
 
 impl Key {
     /// A key from exactly [`KEY_LEN`] bytes.
+    #[must_use]
     pub fn from_bytes(bytes: [u8; KEY_LEN]) -> Self {
         Self { id: fingerprint(&bytes), bytes }
     }
@@ -52,6 +53,7 @@ impl Key {
     }
 
     /// A fresh key from the OS CSPRNG. What `key:generate` calls.
+    #[must_use]
     pub fn generate() -> Self {
         let mut bytes = [0u8; KEY_LEN];
         crate::fill_random(&mut bytes);
@@ -63,16 +65,19 @@ impl Key {
     /// Derived from the key rather than configured alongside it, so it cannot
     /// be set inconsistently across deployments and cannot be forgotten when a
     /// key is added.
+    #[must_use]
     pub fn id(&self) -> &str {
         &self.id
     }
 
     /// The raw key material.
+    #[must_use]
     pub fn bytes(&self) -> &[u8; KEY_LEN] {
         &self.bytes
     }
 
     /// The key as `base64:…`, ready to paste into a `.env`.
+    #[must_use]
     pub fn to_base64(&self) -> String {
         format!("base64:{}", BASE64.encode(self.bytes))
     }
@@ -108,6 +113,7 @@ pub struct KeyRing {
 
 impl KeyRing {
     /// A ring with one key.
+    #[must_use]
     pub fn new(current: Key) -> Self {
         Self { keys: vec![current] }
     }
@@ -115,6 +121,7 @@ impl KeyRing {
     /// Add a retired key, usable for decryption only.
     ///
     /// Order among retired keys does not matter; lookup is by id.
+    #[must_use]
     pub fn with_previous(mut self, key: Key) -> Self {
         self.keys.push(key);
         self
@@ -133,22 +140,26 @@ impl KeyRing {
     }
 
     /// The key new payloads are written with.
+    #[must_use]
     pub fn current(&self) -> &Key {
         // The constructor requires one, and nothing can empty the ring.
         &self.keys[0]
     }
 
     /// The key with this id, if the ring still holds it.
+    #[must_use]
     pub fn find(&self, id: &str) -> Option<&Key> {
         self.keys.iter().find(|key| key.id() == id)
     }
 
     /// How many keys the ring holds, current included.
+    #[must_use]
     pub fn len(&self) -> usize {
         self.keys.len()
     }
 
     /// Always `false` — a ring is constructed with a current key.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         false
     }

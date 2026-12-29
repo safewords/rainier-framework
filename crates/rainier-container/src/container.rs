@@ -73,6 +73,7 @@ thread_local! {
 
 impl Container {
     /// An empty container.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }

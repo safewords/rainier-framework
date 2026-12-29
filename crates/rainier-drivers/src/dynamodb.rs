@@ -37,6 +37,7 @@ impl DynamoItem {
     /// an expired row is very often still there, and returning its value would
     /// hand back something the writer asked to have expired. Without this check
     /// a one-minute cache would serve stale values for two days.
+    #[must_use]
     pub fn is_expired(&self, now: i64) -> bool {
         matches!(self.expires_at, Some(expires_at) if expires_at <= now)
     }
@@ -76,11 +77,13 @@ impl DynamoDbClient {
     }
 
     /// The table name.
+    #[must_use]
     pub fn table(&self) -> &str {
         &self.table
     }
 
     /// The SDK client, for an operation this does not expose.
+    #[must_use]
     pub fn inner(&self) -> &Client {
         &self.client
     }
@@ -250,7 +253,7 @@ impl DynamoDbClient {
 
 impl std::fmt::Debug for DynamoDbClient {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("DynamoDbClient").field("table", &self.table).finish()
+        f.debug_struct("DynamoDbClient").field("table", &self.table).finish_non_exhaustive()
     }
 }
 

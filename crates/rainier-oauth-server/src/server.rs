@@ -67,10 +67,10 @@ pub struct Lifetimes {
 impl Default for Lifetimes {
     fn default() -> Self {
         Self {
-            access_token: Duration::from_secs(60 * 60),
-            refresh_token: Duration::from_secs(30 * 24 * 60 * 60),
-            auth_code: Duration::from_secs(10 * 60),
-            personal_access_token: Duration::from_secs(365 * 24 * 60 * 60),
+            access_token: Duration::from_hours(1),
+            refresh_token: Duration::from_hours(720),
+            auth_code: Duration::from_mins(10),
+            personal_access_token: Duration::from_hours(8760),
         }
     }
 }
@@ -157,6 +157,7 @@ impl AuthorizationServer {
     }
 
     /// The scopes this server knows.
+    #[must_use]
     pub fn scopes(mut self, scopes: Scopes) -> Self {
         self.scopes = scopes;
         self
@@ -167,12 +168,14 @@ impl AuthorizationServer {
     /// RFC 9700 (OAuth security BCP) says not to: it teaches users to type
     /// their password into somebody else's app. It is here because first-party
     /// mobile apps were built on it and have to keep working while they move.
+    #[must_use]
     pub fn password_grant(mut self, owners: Arc<dyn ResourceOwners>) -> Self {
         self.owners = Some(owners);
         self
     }
 
     /// Credential lifetimes.
+    #[must_use]
     pub fn lifetimes(mut self, lifetimes: Lifetimes) -> Self {
         self.lifetimes = lifetimes;
         self
@@ -181,6 +184,7 @@ impl AuthorizationServer {
     /// Whether spending a refresh token revokes it. On by default — rotation,
     /// so a stolen refresh token stops working the next time its owner uses
     /// theirs.
+    #[must_use]
     pub fn rotate_refresh_tokens(mut self, rotate: bool) -> Self {
         self.rotate_refresh_tokens = rotate;
         self
@@ -188,6 +192,7 @@ impl AuthorizationServer {
 
     /// Whether a public client must use PKCE. On by default, as RFC 9700
     /// requires; turning it off is for clients shipped before it was.
+    #[must_use]
     pub fn require_pkce_for_public_clients(mut self, require: bool) -> Self {
         self.require_pkce_for_public_clients = require;
         self
@@ -195,22 +200,26 @@ impl AuthorizationServer {
 
     /// Whether the `plain` PKCE method is accepted. On by default for
     /// compatibility; `S256` is the one worth using.
+    #[must_use]
     pub fn allow_plain_pkce(mut self, allow: bool) -> Self {
         self.allow_plain_pkce = allow;
         self
     }
 
     /// The verifier for tokens this server signs.
+    #[must_use]
     pub fn verifier(&self) -> AccessTokenVerifier {
         self.signer.verifier()
     }
 
     /// The store.
+    #[must_use]
     pub fn store(&self) -> &Arc<dyn OAuthStore> {
         &self.store
     }
 
     /// The known scopes.
+    #[must_use]
     pub fn known_scopes(&self) -> &Scopes {
         &self.scopes
     }

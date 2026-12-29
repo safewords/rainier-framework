@@ -26,12 +26,14 @@ pub const SHARD_NAME_WIDTH: usize = 4;
 /// e.g. `shard_db_name("users", 1)` → `"users_shard_0001"`. A catalog
 /// (or the provisioner) uses this to find every shard's connection from the
 /// family + number alone.
+#[must_use]
 pub fn shard_db_name(family: &str, shard: ShardId) -> String {
-    format!("{family}_shard_{shard:0w$}", w = SHARD_NAME_WIDTH)
+    format!("{family}_shard_{shard:0SHARD_NAME_WIDTH$}")
 }
 
 /// The directory / global database name for a family: `"{family}_directory"`
 /// (the non-sharded tier — routing entries, reference data).
+#[must_use]
 pub fn directory_db_name(family: &str) -> String {
     format!("{family}_directory")
 }
@@ -69,6 +71,7 @@ pub struct HashLocator {
 }
 
 impl HashLocator {
+    #[must_use]
     pub const fn new(shards: u32) -> Self {
         Self { shards }
     }
@@ -76,7 +79,7 @@ impl HashLocator {
 
 impl ShardLocator for HashLocator {
     fn locate(&self, key: u64) -> ShardId {
-        (mix64(key) % self.shards.max(1) as u64) as u32
+        (mix64(key) % u64::from(self.shards.max(1))) as u32
     }
 }
 
@@ -101,15 +104,18 @@ pub struct SlotLocator {
 
 impl SlotLocator {
     /// `map[i]` is the shard for slot `i`; its length is the slot count.
+    #[must_use]
     pub fn new(map: Vec<ShardId>) -> Self {
         Self { slots: map.len().max(1) as u32, map }
     }
     /// All slots on one shard to start; split later by editing the map.
+    #[must_use]
     pub fn single(slots: u32, shard: ShardId) -> Self {
         Self::new(vec![shard; slots.max(1) as usize])
     }
+    #[must_use]
     pub fn slot_of(&self, key: u64) -> u32 {
-        (mix64(key) % self.slots as u64) as u32
+        (mix64(key) % u64::from(self.slots)) as u32
     }
     pub fn map_mut(&mut self) -> &mut Vec<ShardId> {
         &mut self.map
@@ -234,6 +240,7 @@ impl<X: Executor> MapCatalog<X> {
     pub fn new(global: X) -> Self {
         Self { global, shards: Vec::new() }
     }
+    #[must_use]
     pub fn with_shard(mut self, id: ShardId, exec: X) -> Self {
         self.shards.push((id, exec));
         self

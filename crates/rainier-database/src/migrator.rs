@@ -73,6 +73,7 @@ impl Down {
     }
 
     /// Whether this migration can be rolled back.
+    #[must_use]
     pub fn is_reversible(&self) -> bool {
         matches!(self, Down::Statements(_))
     }
@@ -300,7 +301,7 @@ impl Migration for Step {
 
 impl std::fmt::Debug for Step {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Step").field("name", &self.name).finish()
+        f.debug_struct("Step").field("name", &self.name).finish_non_exhaustive()
     }
 }
 
@@ -327,29 +328,34 @@ pub struct Migrator {
 
 impl Migrator {
     /// An empty migrator.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Append a migration.
     #[allow(clippy::should_implement_trait, reason = "a builder step, not arithmetic")]
+    #[must_use]
     pub fn add(mut self, migration: impl Migration) -> Self {
         self.migrations.push(Arc::new(migration));
         self
     }
 
     /// Append an already-shared migration.
+    #[must_use]
     pub fn add_arc(mut self, migration: Arc<dyn Migration>) -> Self {
         self.migrations.push(migration);
         self
     }
 
     /// Append a "create this entity's table" step, whose `down` drops it.
+    #[must_use]
     pub fn create_table<E: Entity>(self, name: impl Into<String>) -> Self {
         self.add(Step::create_table::<E>(name))
     }
 
     /// Append a step from `up` and `down` rendering closures.
+    #[must_use]
     pub fn step(
         self,
         name: impl Into<String>,
@@ -360,11 +366,13 @@ impl Migrator {
     }
 
     /// Append a step running fixed SQL, with the SQL that undoes it.
+    #[must_use]
     pub fn raw(self, name: impl Into<String>, up: Vec<String>, down: Vec<String>) -> Self {
         self.add(Step::raw(name, up, down))
     }
 
     /// Append a step that cannot be undone, with the reason.
+    #[must_use]
     pub fn raw_irreversible(
         self,
         name: impl Into<String>,
@@ -380,22 +388,26 @@ impl Migrator {
     /// one migrator — `DatabaseQueue::migrations()` being the case that ships.
     /// Without this, a driver's tables could only be created by running a
     /// second migrator, which the `migrate` command has no way to find.
+    #[must_use]
     pub fn merge(mut self, other: Migrator) -> Self {
         self.migrations.extend(other.migrations);
         self
     }
 
     /// Every registered step's name, in order.
+    #[must_use]
     pub fn names(&self) -> Vec<&str> {
         self.migrations.iter().map(|m| m.name()).collect()
     }
 
     /// How many steps are registered.
+    #[must_use]
     pub fn len(&self) -> usize {
         self.migrations.len()
     }
 
     /// Whether no steps are registered.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.migrations.is_empty()
     }
@@ -404,6 +416,7 @@ impl Migrator {
     ///
     /// Worth printing before a deploy: it is exactly the list of things a
     /// rollback will refuse to undo.
+    #[must_use]
     pub fn irreversible(&self, dialect: Dialect) -> Vec<&str> {
         self.migrations
             .iter()
@@ -694,8 +707,8 @@ mod tests {
         let statements = step.up(Dialect::Sqlite);
 
         assert_eq!(step.name(), "0001_users");
-        assert!(statements[0].contains("users"), "{:?}", statements);
-        assert!(statements[0].contains("IF NOT EXISTS"), "{:?}", statements);
+        assert!(statements[0].contains("users"), "{statements:?}");
+        assert!(statements[0].contains("IF NOT EXISTS"), "{statements:?}");
     }
 
     #[test]

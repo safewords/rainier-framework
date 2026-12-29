@@ -100,6 +100,7 @@ setting_enum! {
 
 impl FilesystemDriver {
     /// Whether files written by one instance are visible to the others.
+    #[must_use]
     pub fn is_shared(&self) -> bool {
         matches!(self, Self::S3)
     }
@@ -108,6 +109,7 @@ impl FilesystemDriver {
     ///
     /// `false` for [`Local`](Self::Local), which is the answer that surprises
     /// people: a container's disk is not storage.
+    #[must_use]
     pub fn is_durable(&self) -> bool {
         matches!(self, Self::S3)
     }
@@ -230,6 +232,7 @@ impl FilesystemDriver {
     ///
     /// Answers for the name as a declaration would write it, so the same
     /// spellings [`DiskDriver::resolve`] accepts answer `true` here.
+    #[must_use]
     pub fn is_registered(name: &str) -> bool {
         factory_for(name).is_some()
     }
@@ -337,6 +340,7 @@ impl DiskDriver {
     }
 
     /// The name, as a declaration writes it.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::BuiltIn(driver) => driver.as_str(),
@@ -348,6 +352,7 @@ impl DiskDriver {
     ///
     /// The way back to the closed set, for code that wants to match on
     /// [`FilesystemDriver`] exhaustively.
+    #[must_use]
     pub fn built_in(&self) -> Option<FilesystemDriver> {
         match self {
             Self::BuiltIn(driver) => Some(*driver),
@@ -356,6 +361,7 @@ impl DiskDriver {
     }
 
     /// Whether this names a driver an application registered.
+    #[must_use]
     pub fn is_custom(&self) -> bool {
         matches!(self, Self::Custom(_))
     }

@@ -254,7 +254,7 @@ async fn sign_in(accounts: &Arc<Accounts>, github: Arc<FakeTransport>) -> Result
     println!("  302 → {}…", &location[..location.find('?').unwrap_or(location.len())]);
 
     // 2. GitHub sends the browser back with a code and the state it was given.
-    let query = location.split_once('?').map(|(_, q)| q).unwrap_or_default();
+    let query = location.split_once('?').map_or_default(|(_, q)| q);
     let state = query
         .split('&')
         .find_map(|pair| pair.strip_prefix("state="))

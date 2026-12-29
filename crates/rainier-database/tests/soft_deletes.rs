@@ -349,7 +349,7 @@ fn a_derived_table_is_not_scoped_and_says_so() {
     const INNER_LIVE: &str = r#""comments"."deleted_at" IS NULL"#;
 
     let unscoped = averages(base());
-    assert!(!unscoped.contains(INNER_LIVE), "the derived table is not scoped for you: {unscoped}",);
+    assert!(!unscoped.contains(INNER_LIVE), "the derived table is not scoped for you: {unscoped}");
     assert!(unscoped.contains(LIVE), "the outer table still is: {unscoped}");
 
     let stated = averages(base().where_null("deleted_at"));

@@ -155,6 +155,7 @@ impl<'a> RawQuery<'a> {
     ///
     /// For logging it, asserting on it in a test, or handing it to
     /// [`Database::fetch`] directly.
+    #[must_use]
     pub fn prepared(self) -> Prepared {
         let sql = if self.rewrite_placeholders && self.database.dialect() == Dialect::Postgres {
             to_numbered_placeholders(&self.sql)

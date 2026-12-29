@@ -61,6 +61,7 @@ impl CacheRateLimiter {
     }
 
     /// The cache underneath.
+    #[must_use]
     pub fn cache(&self) -> &Arc<dyn Cache> {
         &self.cache
     }
@@ -197,8 +198,7 @@ impl RateLimitStore for CacheRateLimiter {
 fn now_millis() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|since| since.as_millis() as u64)
-        .unwrap_or(0)
+        .map_or(0, |since| since.as_millis() as u64)
 }
 
 /// A stored deadline, if it is there and reads as a number.
@@ -224,7 +224,7 @@ impl std::fmt::Debug for CacheRateLimiter {
         f.debug_struct("CacheRateLimiter")
             .field("cache", &self.cache.name())
             .field("shared", &self.cache.is_shared())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -382,7 +382,7 @@ mod tests {
         let hit = limiter.hit("ada", window).await.unwrap();
 
         assert_eq!(hit.count, 2, "the counter itself is untouched");
-        let elapsed = window - hit.resets_in;
+        let elapsed = window.checked_sub(hit.resets_in).unwrap();
         assert!(elapsed < Duration::from_secs(1), "it falls back to the whole window: {elapsed:?}");
     }
 }

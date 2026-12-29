@@ -32,6 +32,7 @@ pub const HASH_SLOTS: u16 = 16_384;
 /// when that part is non-empty. Keys that share a tag share a slot, which is
 /// how a group of keys is kept together on purpose: `{user:7}:cart` and
 /// `{user:7}:wishlist` are always on the same node.
+#[must_use]
 pub fn hash_slot(key: &str) -> u16 {
     let bytes = key.as_bytes();
     let hashed = match bytes.iter().position(|&b| b == b'{') {
@@ -99,11 +100,13 @@ pub struct RedisScript {
 
 impl RedisScript {
     /// A script from its Lua source.
+    #[must_use]
     pub fn new(source: &str) -> Self {
         Self { script: redis::Script::new(source) }
     }
 
     /// The script's SHA-1, as `EVALSHA` and `SCRIPT EXISTS` name it.
+    #[must_use]
     pub fn hash(&self) -> &str {
         self.script.get_hash()
     }

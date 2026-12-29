@@ -28,11 +28,13 @@ pub struct MemcachedCache {
 
 impl MemcachedCache {
     /// A cache over `connector`.
+    #[must_use]
     pub fn new(connector: MemcachedConnector) -> Self {
         Self { connector }
     }
 
     /// The connector, for sharing it.
+    #[must_use]
     pub fn connector(&self) -> &MemcachedConnector {
         &self.connector
     }

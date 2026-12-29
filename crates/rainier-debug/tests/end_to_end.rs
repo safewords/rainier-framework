@@ -198,7 +198,7 @@ async fn the_renderer_is_usable_behind_an_arc_like_the_kernel_holds_it() {
 /// Ignored by default — it is a development aid, not an assertion:
 /// `cargo test -p rainier-debug --test end_to_end -- --ignored dump_a_page`
 #[tokio::test]
-#[ignore]
+#[ignore = "writes a page for a person to open; asserts nothing"]
 async fn dump_a_page() {
     std::env::set_var("RUST_BACKTRACE", "1");
     let html = render(the_thing_that_failed(), browser(), true).await;

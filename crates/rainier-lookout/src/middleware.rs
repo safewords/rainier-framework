@@ -341,11 +341,11 @@ mod tests {
     struct InProcess(Arc<Kernel>);
 
     impl rainier_http_client::Transport for InProcess {
-        fn send<'a>(
-            &'a self,
+        fn send(
+            &self,
             request: rainier_http_client::transport::OutboundRequest,
         ) -> rainier_support::BoxFuture<
-            'a,
+            '_,
             rainier_support::Result<rainier_http_client::transport::RawResponse>,
         > {
             let kernel = Arc::clone(&self.0);

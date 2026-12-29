@@ -76,6 +76,7 @@ pub struct Outcome {
 
 impl Outcome {
     /// Whether this check passed.
+    #[must_use]
     pub fn is_ok(&self) -> bool {
         self.status == "ok"
     }
@@ -92,6 +93,7 @@ pub struct Report {
 
 impl Report {
     /// Whether every check passed.
+    #[must_use]
     pub fn is_healthy(&self) -> bool {
         self.status == "ok"
     }
@@ -102,6 +104,7 @@ impl Report {
     /// try again shortly", and that is what a load balancer and a retrying
     /// client both need to hear. A `500` says this service is broken, which
     /// invites a different and slower response from whoever is paged.
+    #[must_use]
     pub fn status_code(&self) -> StatusCode {
         if self.is_healthy() {
             StatusCode::OK
@@ -111,6 +114,7 @@ impl Report {
     }
 
     /// The names that failed.
+    #[must_use]
     pub fn failing(&self) -> Vec<&str> {
         self.checks
             .iter()
@@ -130,6 +134,7 @@ pub struct Health {
 
 impl Health {
     /// An empty registry, with a five-second deadline per check.
+    #[must_use]
     pub fn new() -> Self {
         Self { checks: Vec::new(), timeout: Some(Duration::from_secs(5)), build: None }
     }
@@ -172,6 +177,7 @@ impl Health {
     }
 
     /// The names registered, in order.
+    #[must_use]
     pub fn names(&self) -> Vec<&str> {
         self.checks.iter().map(|(name, _)| name.as_str()).collect()
     }
@@ -290,7 +296,7 @@ impl std::fmt::Debug for Health {
         f.debug_struct("Health")
             .field("checks", &self.names())
             .field("timeout", &self.timeout)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

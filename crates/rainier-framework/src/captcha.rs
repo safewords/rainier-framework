@@ -77,6 +77,7 @@ impl CaptchaProvider {
     }
 
     /// The form field the widget writes its token into.
+    #[must_use]
     pub fn field(self) -> &'static str {
         match self {
             Self::Turnstile => "cf-turnstile-response",
@@ -165,23 +166,27 @@ impl Captcha {
 
     /// A verifier that accepts every token without a request — for feature
     /// tests that are about something else. Never in a deployment.
+    #[must_use]
     pub fn always_pass() -> Self {
         Self { http: None, ..Self::new(CaptchaProvider::Turnstile, Arc::new(Unused), "") }
     }
 
     /// Only accept tokens solved on this hostname. Repeat for several.
+    #[must_use]
     pub fn expect_hostname(mut self, hostname: impl Into<String>) -> Self {
         self.hostnames.push(hostname.into().to_ascii_lowercase());
         self
     }
 
     /// Only accept tokens the widget was rendered for with this action.
+    #[must_use]
     pub fn expect_action(mut self, action: impl Into<String>) -> Self {
         self.action = Some(action.into());
         self
     }
 
     /// reCAPTCHA v3: refuse a score below this. Ignored when no score comes back.
+    #[must_use]
     pub fn min_score(mut self, score: f64) -> Self {
         self.min_score = Some(score);
         self
@@ -189,24 +194,28 @@ impl Captcha {
 
     /// Accept requests when the provider cannot be reached. See the module
     /// documentation before using it.
+    #[must_use]
     pub fn fail_open(mut self) -> Self {
         self.fail_open = true;
         self
     }
 
     /// Another verification URL — a proxy, a test double.
+    #[must_use]
     pub fn with_endpoint(mut self, url: impl Into<String>) -> Self {
         self.endpoint = url.into();
         self
     }
 
     /// The wall clock on the verification. Ten seconds by default.
+    #[must_use]
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self
     }
 
     /// The provider this verifier speaks to.
+    #[must_use]
     pub fn provider(&self) -> CaptchaProvider {
         self.provider
     }
@@ -303,11 +312,9 @@ impl Captcha {
         let text = |key: &str| raw.get(key).and_then(Value::as_str).map(str::to_string);
         let mut verdict = Verdict {
             success: raw.get("success").and_then(Value::as_bool).unwrap_or(false),
-            error_codes: raw
-                .get("error-codes")
-                .and_then(Value::as_array)
-                .map(|codes| codes.iter().filter_map(|c| c.as_str().map(str::to_string)).collect())
-                .unwrap_or_default(),
+            error_codes: raw.get("error-codes").and_then(Value::as_array).map_or_default(|codes| {
+                codes.iter().filter_map(|c| c.as_str().map(str::to_string)).collect()
+            }),
             hostname: text("hostname"),
             action: text("action"),
             score: raw.get("score").and_then(Value::as_f64),
@@ -351,7 +358,7 @@ impl std::fmt::Debug for Captcha {
             .field("hostnames", &self.hostnames)
             .field("action", &self.action)
             .field("fail_open", &self.fail_open)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -359,10 +366,10 @@ impl std::fmt::Debug for Captcha {
 struct Unused;
 
 impl Transport for Unused {
-    fn send<'a>(
-        &'a self,
+    fn send(
+        &self,
         _request: OutboundRequest,
-    ) -> rainier_support::BoxFuture<'a, Result<rainier_http_client::transport::RawResponse>> {
+    ) -> rainier_support::BoxFuture<'_, Result<rainier_http_client::transport::RawResponse>> {
         Box::pin(async { Err(Error::internal("Captcha::always_pass made a request")) })
     }
 
@@ -380,12 +387,14 @@ pub struct RequireCaptcha {
 
 impl RequireCaptcha {
     /// Check the provider's own field (`cf-turnstile-response`, …).
+    #[must_use]
     pub fn new(captcha: Arc<Captcha>) -> Self {
         let field = captcha.provider().field().to_string();
         Self { captcha, field }
     }
 
     /// Read the token from another input field or header-less JSON key.
+    #[must_use]
     pub fn field(mut self, field: impl Into<String>) -> Self {
         self.field = field.into();
         self

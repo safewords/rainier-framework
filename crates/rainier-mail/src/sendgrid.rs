@@ -34,12 +34,14 @@ impl SendGridTransport {
     }
 
     /// Talk to a different base URL — a regional endpoint, a test double.
+    #[must_use]
     pub fn with_base_url(mut self, base: impl Into<String>) -> Self {
         self.base = base.into();
         self
     }
 
     /// The wall clock on the API call. Thirty seconds by default.
+    #[must_use]
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self
@@ -71,7 +73,7 @@ impl Transport for SendGridTransport {
 
 impl std::fmt::Debug for SendGridTransport {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SendGridTransport").field("base", &self.base).finish()
+        f.debug_struct("SendGridTransport").field("base", &self.base).finish_non_exhaustive()
     }
 }
 

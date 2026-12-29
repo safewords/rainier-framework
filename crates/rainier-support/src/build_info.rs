@@ -68,6 +68,7 @@ impl BuildInfo {
     /// The commit, shortened to the first seven characters.
     ///
     /// What everybody actually pastes into a chat message.
+    #[must_use]
     pub fn short_commit(&self) -> Option<&str> {
         self.commit.map(|commit| &commit[..commit.len().min(7)])
     }
@@ -76,6 +77,7 @@ impl BuildInfo {
     ///
     /// Worth asserting at boot in production: a debug binary is several times
     /// slower, and the difference is easy to deploy by accident.
+    #[must_use]
     pub fn is_debug(&self) -> bool {
         self.profile == "debug"
     }
@@ -85,6 +87,7 @@ impl BuildInfo {
     /// ```text
     /// identity 2.4.1 (9f3c2ab, release)
     /// ```
+    #[must_use]
     pub fn summary(&self) -> String {
         let mut parts = Vec::new();
         if let Some(commit) = self.short_commit() {

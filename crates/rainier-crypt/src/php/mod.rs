@@ -136,6 +136,7 @@ impl PhpEncrypter {
     /// The current key encrypts; **every** key on the ring is tried when
     /// decrypting, because the PHP payload carries no key id and there is no
     /// other way to support a rotation.
+    #[must_use]
     pub fn new(keys: KeyRing) -> Self {
         Self { keys, writes: PhpCipher::Aes256Cbc }
     }
@@ -149,11 +150,13 @@ impl PhpEncrypter {
     }
 
     /// The key ring.
+    #[must_use]
     pub fn keys(&self) -> &KeyRing {
         &self.keys
     }
 
     /// Which variant this writes.
+    #[must_use]
     pub fn writes(&self) -> PhpCipher {
         self.writes
     }

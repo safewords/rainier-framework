@@ -61,6 +61,7 @@ const MAX_VALUE: usize = 300;
 const REDACTED: &str = "[redacted by rainier-debug]";
 
 /// Is this key's value a secret?
+#[must_use]
 pub fn is_secret_key(key: &str) -> bool {
     let lower = key.to_ascii_lowercase();
     SECRET_KEYS.iter().any(|needle| lower.contains(needle))
@@ -71,6 +72,7 @@ pub fn is_secret_key(key: &str) -> bool {
 /// Redacts by key, then truncates by length. Both, in that order: a long secret
 /// must not be shown truncated, because the first 300 characters of a JWT are
 /// still the header and payload.
+#[must_use]
 pub fn value(key: &str, raw: &str) -> String {
     if is_secret_key(key) {
         return REDACTED.to_string();
@@ -79,6 +81,7 @@ pub fn value(key: &str, raw: &str) -> String {
 }
 
 /// Shorten a long value, saying how much was dropped.
+#[must_use]
 pub fn truncate(raw: &str) -> String {
     if raw.len() <= MAX_VALUE {
         return raw.to_string();
@@ -125,6 +128,7 @@ pub fn json(value: &serde_json::Value) -> serde_json::Value {
 /// every `*_TOKEN` a deployment injected, and an unknown number of things named
 /// after products nobody here has heard of — so guessing which are safe is not
 /// a game worth playing. Only these are ever shown.
+#[must_use]
 pub fn environment() -> Vec<(String, String)> {
     const SHOWN: &[&str] = &[
         "APP_ENV",

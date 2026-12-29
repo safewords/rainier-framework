@@ -78,6 +78,7 @@ impl Default for Compress {
 
 impl Compress {
     /// Compression at the default level, for bodies of 1 KiB or more.
+    #[must_use]
     pub fn new() -> Self {
         Self { min_size: DEFAULT_MIN_SIZE, level: Compression::default().level() }
     }
@@ -219,6 +220,7 @@ fn best_encoding(accept: &str) -> Option<Encoding> {
         let better = match best {
             None => true,
             Some((_, best_q)) if quality > best_q => true,
+            #[allow(clippy::float_cmp, reason = "a tie is two equal parsed values")]
             Some((best_encoding, best_q)) => {
                 quality == best_q && encoding == Encoding::Gzip && best_encoding != Encoding::Gzip
             }

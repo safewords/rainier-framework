@@ -142,6 +142,7 @@ impl Next {
     }
 
     /// How many stages are still to run, excluding the destination.
+    #[must_use]
     pub fn remaining(&self) -> usize {
         self.stages.len().saturating_sub(self.index)
     }
@@ -175,23 +176,27 @@ pub struct Pipeline {
 
 impl Pipeline {
     /// An empty pipeline.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Append one middleware.
+    #[must_use]
     pub fn through(mut self, middleware: impl Middleware) -> Self {
         self.stages.push(Arc::new(middleware));
         self
     }
 
     /// Append an already-shared middleware.
+    #[must_use]
     pub fn through_arc(mut self, middleware: Arc<dyn Middleware>) -> Self {
         self.stages.push(middleware);
         self
     }
 
     /// Append several already-shared middleware, in order.
+    #[must_use]
     pub fn through_all(
         mut self,
         middleware: impl IntoIterator<Item = Arc<dyn Middleware>>,
@@ -211,11 +216,13 @@ impl Pipeline {
     }
 
     /// How many stages are registered.
+    #[must_use]
     pub fn len(&self) -> usize {
         self.stages.len()
     }
 
     /// Whether the pipeline has no middleware.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.stages.is_empty()
     }
@@ -243,6 +250,7 @@ impl ReadyPipeline {
     }
 
     /// The names of the middleware, in order.
+    #[must_use]
     pub fn stage_names(&self) -> Vec<&'static str> {
         self.stages.iter().map(|s| s.name()).collect()
     }

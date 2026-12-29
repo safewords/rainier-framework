@@ -306,11 +306,13 @@ impl MemcachedConnector {
     }
 
     /// A label for diagnostics.
+    #[must_use]
     pub fn description(&self) -> &str {
         "memcached"
     }
 
     /// The address, host and port only.
+    #[must_use]
     pub fn address(&self) -> &str {
         &self.address
     }
@@ -345,7 +347,9 @@ impl MemcachedConnector {
 impl std::fmt::Debug for MemcachedConnector {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         // Not the URL: it may carry credentials.
-        f.debug_struct("MemcachedConnector").field("pool_limit", &self.pool.limit).finish()
+        f.debug_struct("MemcachedConnector")
+            .field("pool_limit", &self.pool.limit)
+            .finish_non_exhaustive()
     }
 }
 
@@ -398,6 +402,7 @@ pub const MAX_RELATIVE_TTL: u64 = 60 * 60 * 24 * 30;
 ///
 /// `0` means never. A sub-second duration becomes `1` rather than `0`, because
 /// `0` would mean the opposite of what was asked for.
+#[must_use]
 pub fn expiry_seconds(ttl: Option<Duration>) -> u32 {
     match ttl {
         None => 0,
@@ -490,7 +495,7 @@ mod tests {
 
     #[test]
     fn a_long_ttl_is_clamped_below_the_timestamp_threshold() {
-        let forty_days = Duration::from_secs(60 * 60 * 24 * 40);
+        let forty_days = Duration::from_hours(960);
         assert_eq!(expiry_seconds(Some(forty_days)), MAX_RELATIVE_TTL as u32);
     }
 

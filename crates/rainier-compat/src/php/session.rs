@@ -91,6 +91,7 @@ const FOREIGN: &str = "php:";
 ///
 /// Checked before an id goes anywhere near a store or a path — it came out of
 /// a cookie.
+#[must_use]
 pub fn is_session_id(id: &str) -> bool {
     id.len() == 40 && id.bytes().all(|b| b.is_ascii_alphanumeric())
 }
@@ -125,6 +126,7 @@ pub struct Mapped {
 
 impl SessionMapping {
     /// Map `guard`'s user instead of `web`'s.
+    #[must_use]
     pub fn guard(mut self, guard: impl Into<String>) -> Self {
         self.guard = guard.into();
         self
@@ -133,6 +135,7 @@ impl SessionMapping {
     /// Whether `key` is the session guard key a PHP application writes for
     /// this guard: `login_{guard}_` and the forty-hex-digit SHA-1 of its guard
     /// class. Matched by shape, so the class name need not be configured.
+    #[must_use]
     pub fn is_guard_key(&self, key: &str) -> bool {
         key.strip_prefix("login_")
             .and_then(|rest| rest.strip_prefix(self.guard.as_str()))
@@ -250,6 +253,7 @@ pub struct CacheSessionSource {
 
 impl CacheSessionSource {
     /// Read sessions from `cache`.
+    #[must_use]
     pub fn new(cache: PhpCache) -> Self {
         Self { cache }
     }
@@ -324,31 +328,40 @@ pub struct MemorySessionSource {
 
 impl MemorySessionSource {
     /// An empty source.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Hold `payload` as session `id`.
     pub fn insert(&self, id: impl Into<String>, payload: impl Into<Vec<u8>>) {
-        self.sessions.lock().unwrap_or_else(|e| e.into_inner()).insert(id.into(), payload.into());
+        self.sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(id.into(), payload.into());
     }
 
     /// Whether session `id` is held.
     pub fn contains(&self, id: &str) -> bool {
-        self.sessions.lock().unwrap_or_else(|e| e.into_inner()).contains_key(id)
+        self.sessions.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains_key(id)
     }
 }
 
 impl SessionSource for MemorySessionSource {
     fn load<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<Option<Vec<u8>>>> {
         Box::pin(async move {
-            Ok(self.sessions.lock().unwrap_or_else(|e| e.into_inner()).get(id).cloned())
+            Ok(self
+                .sessions
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(id)
+                .cloned())
         })
     }
 
     fn destroy<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
-            self.sessions.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+            self.sessions.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(id);
             Ok(())
         })
     }
@@ -428,6 +441,7 @@ impl ForeignSessionStore {
 
     /// The Rainier id a PHP session migrates to: an HMAC of the PHP id under
     /// the application key, shaped like any id Rainier mints.
+    #[must_use]
     pub fn derived_id(&self, php_id: &str) -> String {
         let mut mac =
             HmacSha256::new_from_slice(&self.derivation).expect("HMAC takes a key of any length");
@@ -644,6 +658,7 @@ impl Recaller {
     /// Split a decrypted value. `None` unless all three parts are present and
     /// non-empty; anything after a fourth `|` is ignored, as the PHP side
     /// ignores it.
+    #[must_use]
     pub fn parse(value: &str) -> Option<Self> {
         let mut parts = value.split('|');
         let (id, token, hash) = (parts.next()?, parts.next()?, parts.next()?);
@@ -682,6 +697,7 @@ impl RememberCookies {
 
     /// Whether `name` is this guard's remember cookie — `remember_{guard}_`
     /// and the SHA-1 of the guard class, matched by shape.
+    #[must_use]
     pub fn is_cookie_name(&self, name: &str) -> bool {
         name.strip_prefix("remember_")
             .and_then(|rest| rest.strip_prefix(self.guard.as_str()))
@@ -690,6 +706,7 @@ impl RememberCookies {
     }
 
     /// The MAC a remember cookie carries for `password_hash`.
+    #[must_use]
     pub fn password_mac(&self, password_hash: &str) -> String {
         let mut mac =
             HmacSha256::new_from_slice(&self.hash_key).expect("HMAC takes a key of any length");

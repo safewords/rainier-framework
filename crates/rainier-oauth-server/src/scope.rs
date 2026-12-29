@@ -30,23 +30,27 @@ pub struct Scopes {
 impl Scopes {
     /// No scopes. Every request then asks for nothing and gets nothing,
     /// which is a working server for an API with no scopes at all.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Declare `scope`, described for a consent screen.
+    #[must_use]
     pub fn with(mut self, scope: impl Into<String>, description: impl Into<String>) -> Self {
         self.known.insert(scope.into(), description.into());
         self
     }
 
     /// What a request that names no scope gets. Empty by default.
+    #[must_use]
     pub fn default_scopes(mut self, scopes: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.default = scopes.into_iter().map(Into::into).collect();
         self
     }
 
     /// Whether `scope` exists. `*` always does.
+    #[must_use]
     pub fn exists(&self, scope: &str) -> bool {
         scope == EVERYTHING || self.known.contains_key(scope)
     }
@@ -83,6 +87,7 @@ impl Scopes {
     /// authorization code or a refresh it is dropped, so a third party cannot
     /// talk a user into "everything" behind a consent screen that listed
     /// nothing. Then the client's own allow-list, and duplicates removed.
+    #[must_use]
     pub fn finalize(&self, scopes: Vec<String>, grant_type: &str, client: &Client) -> Vec<String> {
         let keeps_everything = matches!(
             grant_type,
@@ -102,6 +107,7 @@ impl Scopes {
 }
 
 /// Whether holding `held` grants `wanted` — exactly, by namespace, or by `*`.
+#[must_use]
 pub fn grants(held: &str, wanted: &str) -> bool {
     held == EVERYTHING
         || held == wanted
@@ -111,12 +117,14 @@ pub fn grants(held: &str, wanted: &str) -> bool {
 }
 
 /// Whether any of `held` grants `wanted`.
+#[must_use]
 pub fn held_grants(held: &[String], wanted: &str) -> bool {
     held.iter().any(|scope| grants(scope, wanted))
 }
 
 /// Scopes as `rainier-auth` abilities: each as itself and as its namespace
 /// wildcard, so `Abilities::can` agrees with [`grants`].
+#[must_use]
 pub fn to_abilities(scopes: &[String]) -> rainier_auth::Abilities {
     let mut abilities = Vec::with_capacity(scopes.len() * 2);
     for scope in scopes {

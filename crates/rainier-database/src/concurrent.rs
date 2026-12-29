@@ -148,6 +148,7 @@ mod tests {
 
     #[tokio::test]
     async fn concurrently_returns_the_first_error() {
+        #[allow(clippy::unused_async, reason = "the macro takes futures")]
         async fn boom() -> Result<u64> {
             Err(Error::internal("boom"))
         }

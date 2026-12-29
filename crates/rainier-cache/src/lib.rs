@@ -205,6 +205,7 @@ impl CacheManager {
     }
 
     /// An in-process cache — the default, and right for development.
+    #[must_use]
     pub fn memory() -> Self {
         Self::new(Arc::new(MemoryCache::new()))
     }
@@ -217,6 +218,7 @@ impl CacheManager {
     ///
     /// The store reports as `name` (`cache.name`), and is listed in the
     /// [`inventory`] under it.
+    #[must_use]
     pub fn with_store(mut self, name: impl Into<String>, store: Arc<dyn Cache>) -> Self {
         let name = name.into();
         let store = crate::telemetry::TracedCache::wrap_named(store, &name);
@@ -231,6 +233,7 @@ impl CacheManager {
     ///
     /// The framework calls this with `cache.failure_mode` when that is set
     /// (`CACHE_FAILURE_MODE`), whoever built the manager.
+    #[must_use]
     pub fn on_failure(self, setting: OnCacheFailure) -> Self {
         for store in self.stores.values().chain([&self.store]) {
             store.set_on_failure(setting);
@@ -242,11 +245,13 @@ impl CacheManager {
     ///
     /// Named `store_named` rather than overloading [`store`](Self::store),
     /// which is the default one and has callers.
+    #[must_use]
     pub fn store_named(&self, name: &str) -> Option<&Arc<dyn Cache>> {
         self.stores.get(name)
     }
 
     /// Whether a store is registered under `name`.
+    #[must_use]
     pub fn has_store(&self, name: &str) -> bool {
         self.stores.contains_key(name)
     }
@@ -257,12 +262,14 @@ impl CacheManager {
     }
 
     /// The cache underneath.
+    #[must_use]
     pub fn store(&self) -> &Arc<dyn Cache> {
         &self.store
     }
 
     /// The driver's name — `"memory"`, `"redis"`, `"redis-cluster"`,
     /// `"memcached"`.
+    #[must_use]
     pub fn driver(&self) -> &str {
         self.store.name()
     }

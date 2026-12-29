@@ -357,7 +357,7 @@ pub trait FilesystemExt: Filesystem {
     /// can lose one. Fine for a log nobody depends on; wrong for anything else,
     /// and there is no portable way to make it right across a disk and a bucket.
     async fn append(&self, path: &str, contents: &[u8]) -> Result<()> {
-        let mut existing = self.get(path).await?.map(|b| b.to_vec()).unwrap_or_default();
+        let mut existing = self.get(path).await?.map_or_default(|b| b.to_vec());
         existing.extend_from_slice(contents);
         self.put(path, Bytes::from(existing)).await
     }
@@ -377,7 +377,7 @@ pub fn normalise_path(path: &str) -> Result<String> {
     for segment in path.split('/') {
         match segment {
             // A doubled separator, a leading one, or `./` — all noise.
-            "" | "." => continue,
+            "" | "." => {}
             ".." => {
                 return Err(Error::bad_request(
                     "a storage path must not contain `..`; it is either an attempt to escape \
@@ -559,7 +559,7 @@ mod tests {
         // public URL out of it.
         let disk = PubliclyServed;
 
-        for expiry in [Duration::ZERO, Duration::from_secs(1), Duration::from_secs(86_400 * 365)] {
+        for expiry in [Duration::ZERO, Duration::from_secs(1), Duration::from_hours(8760)] {
             assert!(disk.temporary_url("a.txt", expiry).await.is_err(), "{expiry:?}");
         }
     }

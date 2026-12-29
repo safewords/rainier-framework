@@ -73,21 +73,25 @@ pub struct Timeout {
 
 impl Timeout {
     /// A limit of `limit`.
+    #[must_use]
     pub fn new(limit: Duration) -> Self {
         Self { limit }
     }
 
     /// A limit in whole seconds — the unit a configuration file uses.
+    #[must_use]
     pub fn seconds(seconds: u64) -> Self {
         Self::new(Duration::from_secs(seconds))
     }
 
     /// A limit in milliseconds, for a fast internal endpoint.
+    #[must_use]
     pub fn millis(millis: u64) -> Self {
         Self::new(Duration::from_millis(millis))
     }
 
     /// The limit.
+    #[must_use]
     pub fn limit(&self) -> Duration {
         self.limit
     }
@@ -104,13 +108,12 @@ impl Middleware for Timeout {
         // The server gives every request one; a request built in a test or
         // run through a bare pipeline gets one here, so the route can still
         // read it.
-        let abandonment = match request.extensions().get::<Abandonment>() {
-            Some(abandonment) => abandonment.clone(),
-            None => {
-                let abandonment = Abandonment::new();
-                request.extensions_mut().insert(abandonment.clone());
-                abandonment
-            }
+        let abandonment = if let Some(abandonment) = request.extensions().get::<Abandonment>() {
+            abandonment.clone()
+        } else {
+            let abandonment = Abandonment::new();
+            request.extensions_mut().insert(abandonment.clone());
+            abandonment
         };
 
         // Known here only when this timeout is the route's own: the router
@@ -126,38 +129,37 @@ impl Middleware for Timeout {
             _ => within(self.limit, next.run(request), &abandonment).await,
         };
 
-        match outcome {
-            Some(response) => response,
-            None => {
-                // At `warn`, not `error`: one slow request is a fact about the
-                // request. It is worth seeing, and it is not a fault of the
-                // process.
-                tracing::warn!(
-                    %method,
-                    %uri,
-                    timeout_ms = self.limit.as_millis() as u64,
-                    "request cancelled at its timeout"
-                );
-                #[cfg(not(target_arch = "wasm32"))]
-                rainier_events::report::report(rainier_events::report::MiddlewareFailed::new(
-                    rainier_events::Exception::message(
-                        rainier_support::ErrorKind::Status(408),
-                        format!(
-                            "{method} {uri} was cancelled at its timeout of {}ms",
-                            self.limit.as_millis()
-                        ),
+        if let Some(response) = outcome {
+            response
+        } else {
+            // At `warn`, not `error`: one slow request is a fact about the
+            // request. It is worth seeing, and it is not a fault of the
+            // process.
+            tracing::warn!(
+                %method,
+                %uri,
+                timeout_ms = self.limit.as_millis() as u64,
+                "request cancelled at its timeout"
+            );
+            #[cfg(not(target_arch = "wasm32"))]
+            rainier_events::report::report(rainier_events::report::MiddlewareFailed::new(
+                rainier_events::Exception::message(
+                    rainier_support::ErrorKind::Status(408),
+                    format!(
+                        "{method} {uri} was cancelled at its timeout of {}ms",
+                        self.limit.as_millis()
                     ),
-                    "Timeout",
-                    "timeout",
-                ))
-                .await;
+                ),
+                "Timeout",
+                "timeout",
+            ))
+            .await;
 
-                Error::request_timeout(format!(
-                    "The request did not finish within {} seconds.",
-                    self.limit.as_secs_f64()
-                ))
-                .into_response()
-            }
+            Error::request_timeout(format!(
+                "The request did not finish within {} seconds.",
+                self.limit.as_secs_f64()
+            ))
+            .into_response()
         }
     }
 

@@ -65,18 +65,21 @@ pub struct SmtpBuilder {
 impl SmtpBuilder {
     /// Connect to this port instead of the one the encryption arrangement
     /// conventionally uses (587 for STARTTLS, 465 for TLS, 25 for neither).
+    #[must_use]
     pub fn port(mut self, port: u16) -> Self {
         self.port = Some(port);
         self
     }
 
     /// Authenticate. Most relays require it; a capture container does not.
+    #[must_use]
     pub fn credentials(mut self, username: impl Into<String>, password: impl Into<String>) -> Self {
         self.credentials = Some((username.into(), password.into()));
         self
     }
 
     /// How the connection is secured. The default is required STARTTLS.
+    #[must_use]
     pub fn encryption(mut self, encryption: MailEncryption) -> Self {
         self.encryption = encryption;
         self
@@ -85,6 +88,7 @@ impl SmtpBuilder {
     /// The wall clock on connecting and on each command. Thirty seconds by
     /// default — a mail server that takes longer is a mail server that is
     /// down, and the worker sending this has other jobs.
+    #[must_use]
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self
@@ -163,7 +167,7 @@ impl Transport for SmtpTransport {
 
 impl std::fmt::Debug for SmtpTransport {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SmtpTransport").field("host", &self.host).finish()
+        f.debug_struct("SmtpTransport").field("host", &self.host).finish_non_exhaustive()
     }
 }
 

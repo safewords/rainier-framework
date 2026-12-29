@@ -35,6 +35,7 @@ impl<U> Clone for AuthenticatedUser<U> {
 
 impl<U> AuthenticatedUser<U> {
     /// The user.
+    #[must_use]
     pub fn get(&self) -> &U {
         &self.0
     }
@@ -85,6 +86,7 @@ pub struct Authenticate<U: Authenticatable> {
 
 impl<U: Authenticatable> Authenticate<U> {
     /// Authenticate with the manager's default guard.
+    #[must_use]
     pub fn new(auth: Arc<AuthManager<U>>) -> Self {
         Self { auth, guard: None }
     }
@@ -106,6 +108,7 @@ impl<U: Authenticatable> Authenticate<U> {
     ///
     /// The `auth` middleware, attached by value. The user type is
     /// named explicitly, which is the thing a string alias could never say.
+    #[must_use]
     pub fn resolved() -> MiddlewareStack {
         MiddlewareStack::new().resolved(|auth: Arc<AuthManager<U>>| Self::new(auth))
     }
@@ -281,6 +284,7 @@ impl RequireAbility {
     }
 
     /// What it requires.
+    #[must_use]
     pub fn required(&self) -> &[String] {
         &self.required
     }

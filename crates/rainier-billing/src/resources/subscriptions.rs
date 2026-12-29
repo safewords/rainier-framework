@@ -40,11 +40,13 @@ pub struct Subscription {
 
 impl Subscription {
     /// The customer's id, whether or not it was expanded.
+    #[must_use]
     pub fn customer_id(&self) -> Option<&str> {
         super::id_of(self.customer.as_ref())
     }
 
     /// The state the application should store — see [`SubscriptionSnapshot`].
+    #[must_use]
     pub fn snapshot(&self) -> SubscriptionSnapshot {
         let value = serde_json::to_value(self).unwrap_or(Value::Null);
         SubscriptionSnapshot::from_object(&value)
@@ -76,6 +78,7 @@ pub struct SubscriptionItem {
 
 impl SubscriptionItem {
     /// The price's id.
+    #[must_use]
     pub fn price_id(&self) -> Option<&str> {
         super::id_of(self.price.as_ref())
     }

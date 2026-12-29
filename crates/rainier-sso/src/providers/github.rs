@@ -17,6 +17,7 @@ pub struct GitHub {
 
 impl GitHub {
     /// github.com.
+    #[must_use]
     pub fn new() -> Self {
         Self { web: "https://github.com".into(), api: "https://api.github.com".into() }
     }

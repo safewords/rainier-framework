@@ -48,18 +48,15 @@ where
 {
     let traced = span.clone();
     let result = tracing::Instrument::instrument(future, span).await;
-    match &result {
-        Ok(value) => {
-            if let Some(count) = rows(value) {
-                traced.record("db.response.returned_rows", count);
-            }
+    if let Ok(value) = &result {
+        if let Some(count) = rows(value) {
+            traced.record("db.response.returned_rows", count);
         }
+    } else {
         // `error.type` only: a driver's message is where a bound value comes
         // back out — "Duplicate entry 'ada@example.com'".
-        Err(_) => {
-            traced.record("otel.status_code", "ERROR");
-            traced.record("error.type", "db_error");
-        }
+        traced.record("otel.status_code", "ERROR");
+        traced.record("error.type", "db_error");
     }
     result
 }
@@ -99,7 +96,7 @@ pub(crate) fn otel_name(
 /// The statement's operation and the table it names, when they can be read.
 pub(crate) fn describe(sql: &str) -> (Option<String>, Option<String>) {
     let mut words = sql.split_whitespace();
-    let operation = words.next().map(|word| word.to_ascii_uppercase());
+    let operation = words.next().map(str::to_ascii_uppercase);
 
     let mut previous = String::new();
     for word in sql.split_whitespace() {
@@ -127,6 +124,7 @@ pub(crate) fn describe(sql: &str) -> (Option<String>, Option<String>) {
 /// own become `?`; identifiers, placeholders (`?`, `$1`) and quoted names stay.
 /// A number inside an identifier — `table2`, `v1_users` — is part of the
 /// identifier, not a literal.
+#[must_use]
 pub fn sanitize(sql: &str) -> String {
     const LIMIT: usize = 2048;
 

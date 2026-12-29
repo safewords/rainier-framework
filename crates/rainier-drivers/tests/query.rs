@@ -1,6 +1,6 @@
 //! Exercises the fluent query builder end to end: predicates (eq/ne/like/in/
 //! null/comparison), ordering + paging, a single-backend join filter, count,
-//! delete, and first_or_create. Runs on SQLite always, MySQL when
+//! delete, and `first_or_create`. Runs on SQLite always, MySQL when
 //! `TEST_DATABASE_URL` is set.
 #![cfg(feature = "sea-orm-executor")]
 

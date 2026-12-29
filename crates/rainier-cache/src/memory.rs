@@ -52,6 +52,7 @@ impl Default for MemoryCache {
 
 impl MemoryCache {
     /// An empty cache.
+    #[must_use]
     pub fn new() -> Self {
         Self { entries: Mutex::new(HashMap::new()), sweep_at: AtomicUsize::new(SWEEP_FLOOR) }
     }
@@ -59,7 +60,7 @@ impl MemoryCache {
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Entry>> {
         // A panic elsewhere must not make every later cache read fail; the map's
         // invariants do not depend on the panicking section having finished.
-        self.entries.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.entries.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// How many entries are held, expired ones included.

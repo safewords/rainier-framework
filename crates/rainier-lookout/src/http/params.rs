@@ -75,15 +75,14 @@ impl<'a> Params<'a> {
 
     pub(crate) fn time(&mut self, field: &str) -> Option<DateTime<Utc>> {
         let value = self.raw(field)?;
-        match DateTime::parse_from_rfc3339(&value) {
-            Ok(at) => Some(at.with_timezone(&Utc)),
-            Err(_) => {
-                self.fail(
-                    field,
-                    format!("The {field} must be an RFC 3339 time, like 2026-11-13T09:30:00Z."),
-                );
-                None
-            }
+        if let Ok(at) = DateTime::parse_from_rfc3339(&value) {
+            Some(at.with_timezone(&Utc))
+        } else {
+            self.fail(
+                field,
+                format!("The {field} must be an RFC 3339 time, like 2026-11-13T09:30:00Z."),
+            );
+            None
         }
     }
 
@@ -115,17 +114,16 @@ impl<'a> Params<'a> {
 
     pub(crate) fn kind(&mut self, field: &str) -> Option<BatchKind> {
         let value = self.raw(field)?;
-        match parse_kind(&value) {
-            Some(kind) => Some(kind),
-            None => {
-                self.fail(
-                    field,
-                    format!(
-                        "The {field} must be one of: request, job, command, scheduled_task, other."
-                    ),
-                );
-                None
-            }
+        if let Some(kind) = parse_kind(&value) {
+            Some(kind)
+        } else {
+            self.fail(
+                field,
+                format!(
+                    "The {field} must be one of: request, job, command, scheduled_task, other."
+                ),
+            );
+            None
         }
     }
 
@@ -135,12 +133,11 @@ impl<'a> Params<'a> {
     }
 
     pub(crate) fn parse_type(&mut self, field: &str, value: &str) -> Option<EntryType> {
-        match EntryType::parse(value) {
-            Some(t) => Some(t),
-            None => {
-                self.fail(field, format!("The {field} is not a known entry type."));
-                None
-            }
+        if let Some(t) = EntryType::parse(value) {
+            Some(t)
+        } else {
+            self.fail(field, format!("The {field} is not a known entry type."));
+            None
         }
     }
 
@@ -249,17 +246,16 @@ pub(crate) fn when(
     if let Some(ago) = relative(&value) {
         return Some(now - ago);
     }
-    match DateTime::parse_from_rfc3339(&value) {
-        Ok(at) => Some(at.with_timezone(&Utc)),
-        Err(_) => {
-            params.fail(
-                field,
-                format!(
-                    "The {field} must be an RFC 3339 time, like 2026-11-13T09:30:00Z, or relative, like 1h or 7d."
-                ),
-            );
-            None
-        }
+    if let Ok(at) = DateTime::parse_from_rfc3339(&value) {
+        Some(at.with_timezone(&Utc))
+    } else {
+        params.fail(
+            field,
+            format!(
+                "The {field} must be an RFC 3339 time, like 2026-11-13T09:30:00Z, or relative, like 1h or 7d."
+            ),
+        );
+        None
     }
 }
 
@@ -481,9 +477,10 @@ pub(crate) fn case_query(params: &mut Params<'_>) -> crate::cases::CaseQuery {
             None
         }
     });
-    let min_severity = params.raw("severity").and_then(|v| match CaseSeverity::parse(&v) {
-        Some(s) => Some(s),
-        None => {
+    let min_severity = params.raw("severity").and_then(|v| {
+        if let Some(s) = CaseSeverity::parse(&v) {
+            Some(s)
+        } else {
             params.fail("severity", "The severity must be one of: low, medium, high, critical.");
             None
         }

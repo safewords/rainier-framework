@@ -16,7 +16,7 @@
 //! `otel.status_code = "ERROR"` and `error.type` — the [`ErrorKind`], in
 //! `snake_case`. **Not** the message. A driver's error message is the one place
 //! a bound value leaks back out — "Duplicate entry 'ada@example.com' for key
-//! 'users_email_unique'" — and a span is exported to a system with a different
+//! '`users_email_unique`'" — and a span is exported to a system with a different
 //! retention policy and a different set of readers than the database. The
 //! message is still on the log line, where it always was.
 
@@ -68,6 +68,7 @@ pub fn record_result<T>(span: &tracing::Span, result: crate::Result<T>) -> crate
 }
 
 /// The `error.type` an [`ErrorKind`] records as: [`ErrorKind::name`].
+#[must_use]
 pub fn kind_name(kind: ErrorKind) -> &'static str {
     kind.name()
 }
@@ -86,6 +87,7 @@ pub mod testing {
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::{Arc, Mutex, OnceLock};
 
+    use std::fmt::Write as _;
     use tracing::field::{Field, Visit};
     use tracing::span::{Attributes, Id, Record};
     use tracing::{Event, Metadata, Subscriber};
@@ -113,10 +115,11 @@ pub mod testing {
 
         /// The name and every field, joined — for "this never appears
         /// anywhere" assertions.
+        #[must_use]
         pub fn everything(&self) -> String {
             let mut out = self.name.clone();
             for (key, value) in &self.fields {
-                out.push_str(&format!(" {key}={value}"));
+                let _ = write!(out, " {key}={value}");
             }
             out
         }
@@ -161,21 +164,25 @@ pub mod testing {
 
     impl Recorder {
         /// A new recorder.
+        #[must_use]
         pub fn new() -> Self {
             Self::default()
         }
 
         /// Every span recorded so far.
+        #[must_use]
         pub fn spans(&self) -> Vec<RecordedSpan> {
             self.spans.lock().expect("recorder lock").clone()
         }
 
         /// The names of every span recorded, in order.
+        #[must_use]
         pub fn names(&self) -> Vec<String> {
             self.spans().into_iter().map(|span| span.name).collect()
         }
 
         /// Every span with this name.
+        #[must_use]
         pub fn named(&self, name: &str) -> Vec<RecordedSpan> {
             self.spans().into_iter().filter(|span| span.name == name).collect()
         }
@@ -185,6 +192,7 @@ pub mod testing {
         /// # Panics
         ///
         /// When there is none, listing the ones there are.
+        #[must_use]
         pub fn span(&self, name: &str) -> RecordedSpan {
             self.named(name)
                 .into_iter()

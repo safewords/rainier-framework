@@ -54,8 +54,7 @@ impl D1Response {
         let rows = first
             .get("results")
             .and_then(Json::as_array)
-            .map(|a| a.iter().filter_map(|r| r.as_object().cloned()).collect())
-            .unwrap_or_default();
+            .map_or_default(|a| a.iter().filter_map(|r| r.as_object().cloned()).collect());
         let meta = first.get("meta");
         let last_row_id =
             meta.and_then(|m| m.get("last_row_id")).and_then(Json::as_i64).unwrap_or(0);
@@ -226,7 +225,7 @@ fn to_json_params(values: Vec<Value>) -> Result<Vec<Json>> {
 fn value_to_json(v: Value) -> Result<Json> {
     use rainier_orm::sea_query::Value as V;
     Ok(match v {
-        V::Bool(o) => o.map(|b| Json::from(b as i64)).unwrap_or(Json::Null),
+        V::Bool(o) => o.map_or(Json::Null, |b| Json::from(i64::from(b))),
         V::TinyInt(o) => num(o),
         V::SmallInt(o) => num(o),
         V::Int(o) => num(o),
@@ -234,24 +233,24 @@ fn value_to_json(v: Value) -> Result<Json> {
         V::TinyUnsigned(o) => num(o),
         V::SmallUnsigned(o) => num(o),
         V::Unsigned(o) => num(o),
-        V::BigUnsigned(o) => o.map(Json::from).unwrap_or(Json::Null),
-        V::Float(o) => o.map(|f| Json::from(f as f64)).unwrap_or(Json::Null),
-        V::Double(o) => o.map(Json::from).unwrap_or(Json::Null),
-        V::String(o) => o.map(Json::String).unwrap_or(Json::Null),
-        V::Char(o) => o.map(|c| Json::String(c.to_string())).unwrap_or(Json::Null),
+        V::BigUnsigned(o) => o.map_or(Json::Null, Json::from),
+        V::Float(o) => o.map_or(Json::Null, |f| Json::from(f64::from(f))),
+        V::Double(o) => o.map_or(Json::Null, Json::from),
+        V::String(o) => o.map_or(Json::Null, Json::String),
+        V::Char(o) => o.map_or(Json::Null, |c| Json::String(c.to_string())),
         V::Bytes(o) => {
-            o.map(|b| Json::Array(b.iter().map(|x| Json::from(*x)).collect())).unwrap_or(Json::Null)
+            o.map_or(Json::Null, |b| Json::Array(b.iter().map(|x| Json::from(*x)).collect()))
         }
-        V::ChronoDateTimeUtc(o) => o.map(|dt| Json::String(dt.to_rfc3339())).unwrap_or(Json::Null),
+        V::ChronoDateTimeUtc(o) => o.map_or(Json::Null, |dt| Json::String(dt.to_rfc3339())),
         V::ChronoDate(o) => {
-            o.map(|d| Json::String(d.format("%Y-%m-%d").to_string())).unwrap_or(Json::Null)
+            o.map_or(Json::Null, |d| Json::String(d.format("%Y-%m-%d").to_string()))
         }
         other => return Err(Error::msg(format!("D1 bind: unsupported sea-query value {other:?}"))),
     })
 }
 
 fn num<T: Into<i64>>(o: Option<T>) -> Json {
-    o.map(|n| Json::from(n.into())).unwrap_or(Json::Null)
+    o.map_or(Json::Null, |n| Json::from(n.into()))
 }
 
 #[cfg(test)]
@@ -287,7 +286,7 @@ mod tests {
         let obj = json!({
             "flag": 1,            // bool as 0/1
             "n": 42,
-            "big": 9000000000i64,
+            "big": 9_000_000_000i64,
             "r": 1.5,
             "s": "hello",
             "blob": [1, 2, 255],

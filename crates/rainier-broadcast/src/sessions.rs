@@ -74,16 +74,19 @@ impl SessionChannels {
     }
 
     /// What this application calls its per-session channels.
+    #[must_use]
     pub fn stem(&self) -> &str {
         &self.stem
     }
 
     /// The channel to publish a reply for `key` on.
+    #[must_use]
     pub fn channel(&self, key: &str) -> Channel {
         Channel::private(format!("{}{key}", self.stem))
     }
 
     /// The name a client subscribes to, `private-` included.
+    #[must_use]
     pub fn wire_name(&self, key: &str) -> String {
         format!("private-{}{key}", self.stem)
     }
@@ -93,6 +96,7 @@ impl SessionChannels {
     /// `None` for any other channel, which an auth route must treat as "not
     /// mine to answer for" — answering would authorise a channel without
     /// whatever guard its own route runs.
+    #[must_use]
     pub fn key_of<'a>(&self, wire_name: &'a str) -> Option<&'a str> {
         wire_name
             .strip_prefix("private-")
@@ -106,6 +110,7 @@ impl SessionChannels {
     /// nothing on its own — a subscription still needs a signature — but a key
     /// is also what an auth route compares against, and a short one makes that
     /// comparison worth attempting.
+    #[must_use]
     pub fn mint() -> String {
         use rand::RngExt as _;
 
@@ -126,6 +131,7 @@ impl SessionChannels {
     /// No `:` — a Pusher server splits an application prefix on it — and no
     /// `-`, which is how `private-` and `presence-` are recognised. A key
     /// carrying either could name a different kind of channel entirely.
+    #[must_use]
     pub fn is_valid_key(key: &str) -> bool {
         (16..=64).contains(&key.len()) && key.chars().all(|c| c.is_ascii_alphanumeric())
     }
@@ -164,7 +170,7 @@ pub trait SessionRoster: Send + Sync {
 /// Longer than a session sits idle and far shorter than for ever. Too long
 /// costs a message published to nobody; too short and a device that has been
 /// quiet stops getting live updates until it next asks for something.
-pub const DEFAULT_ROSTER_TTL: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+pub const DEFAULT_ROSTER_TTL: Duration = Duration::from_hours(168);
 
 /// How many sessions to track per subject, by default.
 ///

@@ -105,6 +105,7 @@ impl Window {
 
 impl MemoryRateLimitStore {
     /// An empty store.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }

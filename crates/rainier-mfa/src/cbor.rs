@@ -49,6 +49,7 @@ pub enum Value {
 
 impl Value {
     /// This value as an integer, if it is one.
+    #[must_use]
     pub fn as_int(&self) -> Option<i128> {
         match self {
             Self::Unsigned(n) => Some(i128::from(*n)),
@@ -58,6 +59,7 @@ impl Value {
     }
 
     /// This value as bytes, if it is a byte string.
+    #[must_use]
     pub fn as_bytes(&self) -> Option<&[u8]> {
         match self {
             Self::Bytes(bytes) => Some(bytes),
@@ -66,6 +68,7 @@ impl Value {
     }
 
     /// This value as text, if it is a text string.
+    #[must_use]
     pub fn as_text(&self) -> Option<&str> {
         match self {
             Self::Text(text) => Some(text),
@@ -74,6 +77,7 @@ impl Value {
     }
 
     /// The entries, if this is a map.
+    #[must_use]
     pub fn as_map(&self) -> Option<&[(Value, Value)]> {
         match self {
             Self::Map(entries) => Some(entries),
@@ -82,11 +86,13 @@ impl Value {
     }
 
     /// The value under an integer key — how COSE keys are addressed.
+    #[must_use]
     pub fn get_int(&self, key: i128) -> Option<&Value> {
         self.as_map()?.iter().find(|(k, _)| k.as_int() == Some(key)).map(|(_, v)| v)
     }
 
     /// The value under a text key — how an attestation object is addressed.
+    #[must_use]
     pub fn get_text(&self, key: &str) -> Option<&Value> {
         self.as_map()?.iter().find(|(k, _)| k.as_text() == Some(key)).map(|(_, v)| v)
     }
@@ -217,12 +223,17 @@ impl Reader<'_> {
 }
 
 /// Encode `value` canonically — shortest lengths, entries in the order given.
+#[must_use]
 pub fn encode(value: &Value) -> Vec<u8> {
     let mut out = Vec::new();
     write(&mut out, value);
     out
 }
 
+#[allow(
+    clippy::decimal_bitwise_operands,
+    reason = "RFC 8949 numbers its additional information in decimal"
+)]
 fn head(out: &mut Vec<u8>, major: u8, argument: u64) {
     let major = major << 5;
     match argument {
@@ -299,7 +310,7 @@ mod tests {
         assert_eq!(decode(&hex("3863")).unwrap(), Value::Negative(-100));
         assert_eq!(
             decode(&hex("3bffffffffffffffff")).unwrap(),
-            Value::Negative(-18446744073709551616)
+            Value::Negative(-18_446_744_073_709_551_616)
         );
         assert_eq!(decode(&hex("4401020304")).unwrap(), Value::Bytes(vec![1, 2, 3, 4]));
         assert_eq!(decode(&hex("6449455446")).unwrap(), Value::Text("IETF".into()));

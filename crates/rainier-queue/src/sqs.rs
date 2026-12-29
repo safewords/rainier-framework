@@ -64,6 +64,7 @@ impl SqsQueue {
     pub const DEFAULT_VISIBILITY: Duration = Duration::from_secs(90);
 
     /// Use a client you already have.
+    #[must_use]
     pub fn with_client(client: SqsClient) -> Self {
         Self { client, visibility: Self::DEFAULT_VISIBILITY, wait_time: Duration::ZERO }
     }
@@ -73,6 +74,7 @@ impl SqsQueue {
     /// Must exceed how long a job takes, or a second worker picks it up while the
     /// first is still running it — the one reliable way to get a job executed
     /// twice.
+    #[must_use]
     pub fn with_visibility_timeout(mut self, visibility: Duration) -> Self {
         self.visibility = visibility;
         self
@@ -83,17 +85,20 @@ impl SqsQueue {
     /// **Long polling, and worth turning on.** At zero, a worker on an empty
     /// queue makes a billed request every time round its loop; at twenty seconds
     /// it makes one. The driver caps it at SQS's maximum.
+    #[must_use]
     pub fn with_wait_time(mut self, wait_time: Duration) -> Self {
         self.wait_time = wait_time;
         self
     }
 
     /// The queue's URL.
+    #[must_use]
     pub fn queue_url(&self) -> &str {
         self.client.queue_url()
     }
 
     /// The client, for an operation this port does not expose.
+    #[must_use]
     pub fn client(&self) -> &SqsClient {
         &self.client
     }
@@ -119,7 +124,7 @@ impl Queue for SqsQueue {
         })
     }
 
-    fn push<'a>(&'a self, job: QueuedJob) -> BoxFuture<'a, Result<String>> {
+    fn push(&self, job: QueuedJob) -> BoxFuture<'_, Result<String>> {
         Box::pin(async move {
             let delay = job
                 .available_at
@@ -240,7 +245,7 @@ impl std::fmt::Debug for SqsQueue {
             .field("queue_url", &self.queue_url())
             .field("visibility", &self.visibility)
             .field("wait_time", &self.wait_time)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

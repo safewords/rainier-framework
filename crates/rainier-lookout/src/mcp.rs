@@ -88,6 +88,7 @@ pub fn register(
 }
 
 /// The tools' names, in the order [`register`] adds them.
+#[must_use]
 pub fn tool_names() -> Vec<&'static str> {
     vec![
         "lookout_status",

@@ -99,11 +99,13 @@ impl KafkaCredentials {
     }
 
     /// Which SASL mechanism these are for.
+    #[must_use]
     pub fn mechanism(&self) -> SaslMechanism {
         self.mechanism
     }
 
     /// The username.
+    #[must_use]
     pub fn username(&self) -> &str {
         &self.username
     }
@@ -137,6 +139,7 @@ pub enum SaslMechanism {
 
 impl SaslMechanism {
     /// The name the broker knows it by — `"SCRAM-SHA-256"`.
+    #[must_use]
     pub fn name(&self) -> &'static str {
         match self {
             Self::Plain => "PLAIN",
@@ -198,12 +201,14 @@ impl KafkaConnector {
     ///
     /// Shows up in the broker's own metrics and request logs, which is where
     /// "which service is hammering this topic" gets answered.
+    #[must_use]
     pub fn with_client_id(mut self, client_id: impl Into<String>) -> Self {
         self.client_id = Some(client_id.into());
         self
     }
 
     /// Authenticate with SASL.
+    #[must_use]
     pub fn with_credentials(mut self, credentials: KafkaCredentials) -> Self {
         self.credentials = Some(credentials);
         self
@@ -214,6 +219,7 @@ impl KafkaConnector {
     /// Needs the `kafka-tls` feature; without it a connector that asks for TLS
     /// fails at [`KafkaClient::connect`] rather than connecting in the clear,
     /// because quietly downgrading a transport is not a fallback.
+    #[must_use]
     pub fn with_tls(mut self) -> Self {
         self.tls = true;
         self
@@ -224,6 +230,7 @@ impl KafkaConnector {
     /// The broker has its own cap (`message.max.bytes`, a megabyte by default)
     /// and the smaller of the two wins. Setting this above the broker's does
     /// not raise it; it moves where the rejection happens.
+    #[must_use]
     pub fn with_max_message_size(mut self, bytes: usize) -> Self {
         self.max_message_size = Some(bytes);
         self
@@ -234,27 +241,32 @@ impl KafkaConnector {
     /// Covers connecting, producing and fetching — every one of which the wire
     /// client would otherwise retry until the process was killed. See
     /// [`DEFAULT_TIMEOUT`].
+    #[must_use]
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self
     }
 
     /// How long an operation may spend retrying.
+    #[must_use]
     pub fn timeout(&self) -> Duration {
         self.timeout
     }
 
     /// The bootstrap brokers.
+    #[must_use]
     pub fn brokers(&self) -> &[String] {
         &self.brokers
     }
 
     /// Whether this connector will use TLS.
+    #[must_use]
     pub fn is_tls(&self) -> bool {
         self.tls
     }
 
     /// The credentials, if any were configured.
+    #[must_use]
     pub fn credentials(&self) -> Option<&KafkaCredentials> {
         self.credentials.as_ref()
     }
@@ -297,18 +309,21 @@ impl KafkaRecord {
     }
 
     /// Partition it by `key`.
+    #[must_use]
     pub fn keyed(mut self, key: impl Into<Vec<u8>>) -> Self {
         self.key = Some(key.into());
         self
     }
 
     /// Add a header.
+    #[must_use]
     pub fn header(mut self, name: impl Into<String>, value: impl Into<Vec<u8>>) -> Self {
         self.headers.insert(name.into(), value.into());
         self
     }
 
     /// Timestamp it with something other than now.
+    #[must_use]
     pub fn at(mut self, timestamp: DateTime<Utc>) -> Self {
         self.timestamp = Some(timestamp);
         self
@@ -336,11 +351,13 @@ pub struct KafkaMessage {
 
 impl KafkaMessage {
     /// A header's value as UTF-8, if it is there and is UTF-8.
+    #[must_use]
     pub fn header(&self, name: &str) -> Option<&str> {
         self.headers.get(name).and_then(|value| std::str::from_utf8(value).ok())
     }
 
     /// Where this message is, for a cursor to be stored against.
+    #[must_use]
     pub fn position(&self) -> KafkaPosition {
         KafkaPosition { topic: self.topic.clone(), partition: self.partition, offset: self.offset }
     }
@@ -402,11 +419,13 @@ pub struct KafkaFetch {
 
 impl KafkaFetch {
     /// Whether the fetch came back empty.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.messages.is_empty()
     }
 
     /// The offset to read from next.
+    #[must_use]
     pub fn next_offset(&self) -> Option<i64> {
         self.messages.last().map(|message| message.offset + 1)
     }
@@ -767,8 +786,8 @@ impl KafkaClient {
 impl std::fmt::Debug for KafkaClient {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("KafkaClient")
-            .field("partition_clients", &self.partitions.lock().map(|p| p.len()).unwrap_or(0))
-            .finish()
+            .field("partition_clients", &self.partitions.lock().map_or(0, |p| p.len()))
+            .finish_non_exhaustive()
     }
 }
 
@@ -801,6 +820,7 @@ impl From<KafkaRecord> for Record {
 /// assert_eq!(partition_for_key(b"user-7", 12), partition_for_key(b"user-7", 12));
 /// assert!(partition_for_key(b"user-7", 12) < 12);
 /// ```
+#[must_use]
 pub fn partition_for_key(key: &[u8], partitions: usize) -> usize {
     assert!(partitions > 0, "a topic with no partitions cannot hold a record");
     (murmur2(key) & 0x7fff_ffff) as usize % partitions
@@ -823,10 +843,10 @@ fn murmur2(data: &[u8]) -> u32 {
     let blocks = length / 4;
     for block in 0..blocks {
         let i = block * 4;
-        let mut k = (data[i] as u32)
-            | ((data[i + 1] as u32) << 8)
-            | ((data[i + 2] as u32) << 16)
-            | ((data[i + 3] as u32) << 24);
+        let mut k = u32::from(data[i])
+            | (u32::from(data[i + 1]) << 8)
+            | (u32::from(data[i + 2]) << 16)
+            | (u32::from(data[i + 3]) << 24);
 
         k = k.wrapping_mul(M);
         k ^= k >> R;
@@ -840,18 +860,18 @@ fn murmur2(data: &[u8]) -> u32 {
     let tail = length & !3;
     match length % 4 {
         3 => {
-            h ^= (data[tail + 2] as u32) << 16;
-            h ^= (data[tail + 1] as u32) << 8;
-            h ^= data[tail] as u32;
+            h ^= u32::from(data[tail + 2]) << 16;
+            h ^= u32::from(data[tail + 1]) << 8;
+            h ^= u32::from(data[tail]);
             h = h.wrapping_mul(M);
         }
         2 => {
-            h ^= (data[tail + 1] as u32) << 8;
-            h ^= data[tail] as u32;
+            h ^= u32::from(data[tail + 1]) << 8;
+            h ^= u32::from(data[tail]);
             h = h.wrapping_mul(M);
         }
         1 => {
-            h ^= data[tail] as u32;
+            h ^= u32::from(data[tail]);
             h = h.wrapping_mul(M);
         }
         _ => {}

@@ -110,11 +110,13 @@ pub struct MiddlewareStack {
 
 impl MiddlewareStack {
     /// An empty stack.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Append a middleware instance.
+    #[must_use]
     pub fn with(mut self, middleware: impl Middleware) -> Self {
         self.stages.push(Stage::Ready(Arc::new(middleware)));
         self
@@ -124,6 +126,7 @@ impl MiddlewareStack {
     ///
     /// For middleware built once and attached to several routes — a rate
     /// limiter, whose counters are the point of sharing it.
+    #[must_use]
     pub fn with_arc(mut self, middleware: Arc<dyn Middleware>) -> Self {
         self.stages.push(Stage::Ready(middleware));
         self
@@ -132,6 +135,7 @@ impl MiddlewareStack {
     /// Append every stage of `other`, keeping its order.
     ///
     /// How a group nests inside a group.
+    #[must_use]
     pub fn with_stack(mut self, other: MiddlewareStack) -> Self {
         self.stages.extend(other.stages);
         self
@@ -142,6 +146,7 @@ impl MiddlewareStack {
     /// For anything that cannot exist while routes are being declared: the
     /// container is populated by then, and the first request has not arrived.
     /// See [the module docs](self).
+    #[must_use]
     pub fn deferred<M, F>(mut self, build: F) -> Self
     where
         M: Middleware,
@@ -167,6 +172,7 @@ impl MiddlewareStack {
     ///
     /// A missing binding fails the boot with the service's type name in the
     /// message, which is the container's own error.
+    #[must_use]
     pub fn resolved<S, M, F>(self, build: F) -> Self
     where
         S: Send + Sync + 'static,
@@ -186,11 +192,13 @@ impl MiddlewareStack {
     }
 
     /// How many stages are declared.
+    #[must_use]
     pub fn len(&self) -> usize {
         self.stages.len()
     }
 
     /// Whether nothing is declared.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.stages.is_empty()
     }
@@ -214,6 +222,7 @@ impl MiddlewareStack {
     ///
     /// A deferred stage reports its declared type, which is the best that can
     /// be said before it is built.
+    #[must_use]
     pub fn labels(&self) -> Vec<&'static str> {
         self.stages
             .iter()

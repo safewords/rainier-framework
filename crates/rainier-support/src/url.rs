@@ -21,6 +21,7 @@
 /// disclose, and the general rule would redact the single most common DSN in
 /// the framework into `<redacted>` — making a boot dump say nothing about the
 /// one connection it could safely describe in full.
+#[must_use]
 pub fn without_credentials(url: &str) -> String {
     if let Some(rest) = url.strip_prefix("sqlite:") {
         if !rest.starts_with("//") {

@@ -95,6 +95,7 @@ use rainier_support::str::class_basename;
 /// [`Repository::delete`]: crate::Repository::delete
 pub trait Model: Entity + SingleKey + Clone + Send + Sync + 'static {
     /// The model's name, for error messages — `"Post"`.
+    #[must_use]
     fn model_name() -> &'static str {
         class_basename(type_name::<Self>())
     }
@@ -102,6 +103,7 @@ pub trait Model: Entity + SingleKey + Clone + Send + Sync + 'static {
     /// The column route-model binding looks a member up by.
     ///
     /// Defaults to the primary key; override to bind by slug or UUID.
+    #[must_use]
     fn route_key_name() -> &'static str {
         Self::primary_key()
     }
@@ -221,6 +223,7 @@ impl ModelAction {
         &[ModelAction::Created, ModelAction::Updated, ModelAction::Upserted, ModelAction::Deleted];
 
     /// `created`, `updated`, `upserted` or `deleted`.
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             ModelAction::Created => "created",

@@ -13,6 +13,7 @@ pub struct Discord;
 
 impl Discord {
     /// discord.com.
+    #[must_use]
     pub fn new() -> Self {
         Self
     }

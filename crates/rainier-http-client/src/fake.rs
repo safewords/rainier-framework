@@ -29,26 +29,31 @@ pub struct RecordedRequest {
 
 impl RecordedRequest {
     /// The method.
+    #[must_use]
     pub fn method(&self) -> &str {
         &self.inner.method
     }
 
     /// The full URL.
+    #[must_use]
     pub fn url(&self) -> &str {
         &self.inner.url
     }
 
     /// A header's value.
+    #[must_use]
     pub fn header(&self, name: &str) -> Option<&str> {
         self.inner.header(name)
     }
 
     /// The body, as text.
+    #[must_use]
     pub fn body(&self) -> String {
         self.inner.body_string()
     }
 
     /// The body, as JSON.
+    #[must_use]
     pub fn json(&self) -> Option<serde_json::Value> {
         self.inner.json()
     }
@@ -56,6 +61,7 @@ impl RecordedRequest {
     /// Whether the URL contains this.
     ///
     /// The assertion nine tests in ten want, spelled once.
+    #[must_use]
     pub fn url_contains(&self, fragment: &str) -> bool {
         self.inner.url.contains(fragment)
     }
@@ -79,6 +85,7 @@ pub struct FakeTransport {
 
 impl FakeTransport {
     /// A fake answering `200` with an empty body.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -200,7 +207,7 @@ fn describe(recorded: &[RecordedRequest]) -> String {
 }
 
 impl Transport for FakeTransport {
-    fn send<'a>(&'a self, request: OutboundRequest) -> BoxFuture<'a, Result<RawResponse>> {
+    fn send(&self, request: OutboundRequest) -> BoxFuture<'_, Result<RawResponse>> {
         crate::telemetry::instrument(request, move |request| self.answer(request))
     }
 
@@ -210,7 +217,7 @@ impl Transport for FakeTransport {
 }
 
 impl FakeTransport {
-    fn answer<'a>(&'a self, request: OutboundRequest) -> BoxFuture<'a, Result<RawResponse>> {
+    fn answer(&self, request: OutboundRequest) -> BoxFuture<'_, Result<RawResponse>> {
         Box::pin(async move {
             self.recorded
                 .lock()

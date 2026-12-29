@@ -51,6 +51,7 @@ pub enum ErrorKind {
 
 impl ErrorKind {
     /// The HTTP status this kind renders as.
+    #[must_use]
     pub fn status(self) -> u16 {
         match self {
             ErrorKind::BadRequest => 400,
@@ -70,6 +71,7 @@ impl ErrorKind {
 
     /// `true` for 5xx — the errors worth logging as faults rather than as
     /// ordinary client mistakes.
+    #[must_use]
     pub fn is_server_error(self) -> bool {
         self.status() >= 500
     }
@@ -79,6 +81,7 @@ impl ErrorKind {
     /// Stable, low-cardinality strings — `error.type` is a dimension a backend
     /// groups by, so it never carries anything that varies per request. Every
     /// [`Status`](ErrorKind::Status) is `"status"`, whatever its code.
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             ErrorKind::BadRequest => "bad_request",
@@ -215,23 +218,27 @@ impl Error {
 
     /// 422 with a structured field-error payload — what a failed
     /// `FormRequest` produces.
+    #[must_use]
     pub fn validation(details: serde_json::Value) -> Self {
         Self::new(ErrorKind::Validation, "The given data was invalid.").with_details(details)
     }
 
     /// Attach a structured payload rendered alongside the message.
+    #[must_use]
     pub fn with_details(mut self, details: serde_json::Value) -> Self {
         self.details = Some(details);
         self
     }
 
     /// Attach the underlying cause.
+    #[must_use]
     pub fn with_source(mut self, source: impl Into<anyhow::Error>) -> Self {
         self.source = Some(source.into());
         self
     }
 
     /// Re-label the kind (and therefore the status) without losing the rest.
+    #[must_use]
     pub fn with_kind(mut self, kind: ErrorKind) -> Self {
         // A client error built in a release build has no stack; one that
         // becomes a server error gets this one, the nearest there is.
@@ -243,26 +250,31 @@ impl Error {
     }
 
     /// This error's kind.
+    #[must_use]
     pub fn kind(&self) -> ErrorKind {
         self.kind
     }
 
     /// The HTTP status this error renders as.
+    #[must_use]
     pub fn status(&self) -> u16 {
         self.kind.status()
     }
 
     /// The human-readable message.
+    #[must_use]
     pub fn message(&self) -> &str {
         &self.message
     }
 
     /// The structured payload, if any.
+    #[must_use]
     pub fn details(&self) -> Option<&serde_json::Value> {
         self.details.as_ref()
     }
 
     /// The underlying cause, if one was attached.
+    #[must_use]
     pub fn source_error(&self) -> Option<&anyhow::Error> {
         self.source.as_ref()
     }
@@ -273,6 +285,7 @@ impl Error {
     /// the process, and for a client error in a release build — see
     /// [`Error::new`]. Read by the debug error page in
     /// `rainier-debug`; nothing in a production path looks at it.
+    #[must_use]
     pub fn backtrace(&self) -> Option<&Backtrace> {
         self.backtrace.as_deref().map(|stack| &*stack.backtrace)
     }
@@ -284,6 +297,7 @@ impl Error {
     /// for the text two or three times: the rendered response, the failure
     /// report, an auth failure's own report. Use this rather than
     /// `backtrace().map(ToString::to_string)`.
+    #[must_use]
     pub fn backtrace_text(&self) -> Option<&str> {
         let stack = self.backtrace.as_deref()?;
         Some(stack.rendered.get_or_init(|| stack.backtrace.to_string()))
@@ -296,6 +310,7 @@ impl Error {
     /// panic hook records it and the kernel attaches it here. Without this the
     /// error page for a panic would show the unwinding site rather than the
     /// `panic!`.
+    #[must_use]
     pub fn with_backtrace(mut self, backtrace: Arc<Backtrace>) -> Self {
         self.backtrace = Some(Stack::new(backtrace));
         self

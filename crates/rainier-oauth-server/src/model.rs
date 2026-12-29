@@ -53,16 +53,19 @@ pub struct Client {
 
 impl Client {
     /// Whether it holds a secret — a confidential client in RFC 6749's terms.
+    #[must_use]
     pub fn is_confidential(&self) -> bool {
         self.secret_hash.as_deref().is_some_and(|hash| !hash.is_empty())
     }
 
     /// Whether it may use `grant`.
+    #[must_use]
     pub fn supports_grant(&self, grant: &str) -> bool {
         self.grant_types.iter().any(|allowed| allowed == grant)
     }
 
     /// Whether it may be granted `scope`.
+    #[must_use]
     pub fn allows_scope(&self, scope: &str) -> bool {
         match &self.scopes {
             None => true,
@@ -71,6 +74,7 @@ impl Client {
     }
 
     /// Whether nobody in particular owns it.
+    #[must_use]
     pub fn is_first_party(&self) -> bool {
         self.owner_id.is_none()
     }
@@ -131,6 +135,7 @@ pub struct AuthCodeRecord {
 
 /// A new random identifier: 40 bytes from the OS, hex — 80 characters, the
 /// width the common schema gives these columns.
+#[must_use]
 pub fn new_identifier() -> String {
     use rand::Rng as _;
 

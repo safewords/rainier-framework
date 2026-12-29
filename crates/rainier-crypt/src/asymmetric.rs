@@ -52,6 +52,7 @@ pub struct SigningKeyPair {
 
 impl SigningKeyPair {
     /// A fresh keypair from the OS CSPRNG.
+    #[must_use]
     pub fn generate() -> Self {
         let mut seed = [0u8; 32];
         crate::fill_random(&mut seed);
@@ -59,6 +60,7 @@ impl SigningKeyPair {
     }
 
     /// A keypair from a 32-byte seed.
+    #[must_use]
     pub fn from_seed(seed: [u8; 32]) -> Self {
         let signing = SigningKey::from_bytes(&seed);
         let id = public_id(b"rainier-ed25519", signing.verifying_key().as_bytes());
@@ -71,16 +73,19 @@ impl SigningKeyPair {
     }
 
     /// The seed, as `base64:…`. **This is the secret half.**
+    #[must_use]
     pub fn to_base64(&self) -> String {
         format!("base64:{}", BASE64.encode(self.signing.to_bytes()))
     }
 
     /// The public half, which is safe to publish.
+    #[must_use]
     pub fn public(&self) -> VerifyingPublicKey {
         VerifyingPublicKey { verifying: self.signing.verifying_key(), id: self.id.clone() }
     }
 
     /// The key's short identifier.
+    #[must_use]
     pub fn id(&self) -> &str {
         &self.id
     }
@@ -88,7 +93,10 @@ impl SigningKeyPair {
 
 impl std::fmt::Debug for SigningKeyPair {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SigningKeyPair").field("id", &self.id).field("seed", &"<redacted>").finish()
+        f.debug_struct("SigningKeyPair")
+            .field("id", &self.id)
+            .field("seed", &"<redacted>")
+            .finish_non_exhaustive()
     }
 }
 
@@ -114,11 +122,13 @@ impl VerifyingPublicKey {
     }
 
     /// The key as `base64:…`. Safe to publish.
+    #[must_use]
     pub fn to_base64(&self) -> String {
         format!("base64:{}", BASE64.encode(self.verifying.as_bytes()))
     }
 
     /// The key's short identifier.
+    #[must_use]
     pub fn id(&self) -> &str {
         &self.id
     }
@@ -126,7 +136,7 @@ impl VerifyingPublicKey {
 
 impl std::fmt::Debug for VerifyingPublicKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("VerifyingPublicKey").field("id", &self.id).finish()
+        f.debug_struct("VerifyingPublicKey").field("id", &self.id).finish_non_exhaustive()
     }
 }
 
@@ -158,12 +168,14 @@ pub struct Ed25519Signer {
 
 impl Ed25519Signer {
     /// A signer that can both sign and verify.
+    #[must_use]
     pub fn new(keys: SigningKeyPair) -> Self {
         let public = keys.public();
         Self { signing: Some(keys), trusted: vec![public] }
     }
 
     /// A verifier that holds no secret and so cannot sign.
+    #[must_use]
     pub fn verify_only(public: VerifyingPublicKey) -> Self {
         Self { signing: None, trusted: vec![public] }
     }
@@ -172,6 +184,7 @@ impl Ed25519Signer {
     ///
     /// How a rotation works on the verifying side, and how one service accepts
     /// signatures from several others.
+    #[must_use]
     pub fn trusting(mut self, public: VerifyingPublicKey) -> Self {
         if !self.trusted.iter().any(|key| key.id() == public.id()) {
             self.trusted.push(public);
@@ -180,6 +193,7 @@ impl Ed25519Signer {
     }
 
     /// Whether this instance holds a signing key.
+    #[must_use]
     pub fn can_sign(&self) -> bool {
         self.signing.is_some()
     }
@@ -257,6 +271,7 @@ pub struct BoxKeyPair {
 
 impl BoxKeyPair {
     /// A fresh keypair from the OS CSPRNG.
+    #[must_use]
     pub fn generate() -> Self {
         let mut bytes = [0u8; 32];
         crate::fill_random(&mut bytes);
@@ -264,6 +279,7 @@ impl BoxKeyPair {
     }
 
     /// A keypair from 32 bytes of secret.
+    #[must_use]
     pub fn from_bytes(bytes: [u8; 32]) -> Self {
         let secret = StaticSecret::from(bytes);
         let id = public_id(b"rainier-x25519", X25519Public::from(&secret).as_bytes());
@@ -276,16 +292,19 @@ impl BoxKeyPair {
     }
 
     /// The secret, as `base64:…`. **Keep this out of anything published.**
+    #[must_use]
     pub fn to_base64(&self) -> String {
         format!("base64:{}", BASE64.encode(self.secret.to_bytes()))
     }
 
     /// The public half.
+    #[must_use]
     pub fn public(&self) -> BoxPublicKey {
         BoxPublicKey { public: X25519Public::from(&self.secret), id: self.id.clone() }
     }
 
     /// The key's short identifier.
+    #[must_use]
     pub fn id(&self) -> &str {
         &self.id
     }
@@ -296,6 +315,7 @@ impl BoxKeyPair {
     /// public key, without either transmitting a secret. Returned as a
     /// [`Key`], already run through the KDF, so it is usable with any
     /// [`Cipher`] rather than being raw Diffie-Hellman output.
+    #[must_use]
     pub fn agree(&self, theirs: &BoxPublicKey) -> Key {
         derive_shared(&self.secret, &theirs.public, b"rainier-x25519-agree")
     }
@@ -316,6 +336,7 @@ pub struct BoxPublicKey {
 
 impl BoxPublicKey {
     /// A public key from its 32 bytes.
+    #[must_use]
     pub fn from_bytes(bytes: [u8; 32]) -> Self {
         let public = X25519Public::from(bytes);
         let id = public_id(b"rainier-x25519", public.as_bytes());
@@ -328,11 +349,13 @@ impl BoxPublicKey {
     }
 
     /// The key as `base64:…`.
+    #[must_use]
     pub fn to_base64(&self) -> String {
         format!("base64:{}", BASE64.encode(self.public.as_bytes()))
     }
 
     /// The key's short identifier.
+    #[must_use]
     pub fn id(&self) -> &str {
         &self.id
     }
@@ -340,7 +363,7 @@ impl BoxPublicKey {
 
 impl std::fmt::Debug for BoxPublicKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("BoxPublicKey").field("id", &self.id).finish()
+        f.debug_struct("BoxPublicKey").field("id", &self.id).finish_non_exhaustive()
     }
 }
 
@@ -390,11 +413,13 @@ pub struct SealedBox {
 
 impl SealedBox {
     /// A sealed box using the default cipher.
+    #[must_use]
     pub fn new() -> Self {
         Self { cipher: Cipher::default() }
     }
 
     /// Use a specific cipher for the payload.
+    #[must_use]
     pub fn with_cipher(mut self, cipher: Cipher) -> Self {
         self.cipher = cipher;
         self

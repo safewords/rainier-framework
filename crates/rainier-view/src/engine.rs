@@ -48,11 +48,13 @@ impl View {
     }
 
     /// The template's name.
+    #[must_use]
     pub fn name(&self) -> &str {
         &self.name
     }
 
     /// The data.
+    #[must_use]
     pub fn data(&self) -> &Value {
         &self.data
     }
@@ -102,18 +104,21 @@ impl TemplateEngine {
     }
 
     /// Attach a [`Vite`] resolver for the `@vite` directive.
+    #[must_use]
     pub fn with_vite(mut self, vite: impl Into<std::sync::Arc<Vite>>) -> Self {
         self.vite = Some(vite.into());
         self
     }
 
     /// Re-read and re-parse templates on every render.
+    #[must_use]
     pub fn without_cache(mut self) -> Self {
         self.caching = false;
         self
     }
 
     /// Use a different file extension.
+    #[must_use]
     pub fn with_extension(mut self, extension: impl Into<String>) -> Self {
         self.extension = extension.into();
         self
@@ -222,7 +227,7 @@ impl std::fmt::Debug for TemplateEngine {
         f.debug_struct("TemplateEngine")
             .field("root", &self.root)
             .field("caching", &self.caching)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -453,6 +458,7 @@ fn stringify(value: Option<&Value>) -> String {
 ///
 /// This is why `{{ }}` is the default and `{!! !!}` has to be asked for: the
 /// safe form should be the one you reach for without thinking.
+#[must_use]
 pub fn escape_html(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for character in value.chars() {
@@ -520,11 +526,11 @@ fn compare(left: Option<&Value>, op: CompareOp, right: &Literal) -> bool {
         CompareOp::Ne => !equal,
         CompareOp::Gt => ordering == Some(std::cmp::Ordering::Greater),
         CompareOp::Gte => {
-            matches!(ordering, Some(std::cmp::Ordering::Greater) | Some(std::cmp::Ordering::Equal))
+            matches!(ordering, Some(std::cmp::Ordering::Greater | std::cmp::Ordering::Equal))
         }
         CompareOp::Lt => ordering == Some(std::cmp::Ordering::Less),
         CompareOp::Lte => {
-            matches!(ordering, Some(std::cmp::Ordering::Less) | Some(std::cmp::Ordering::Equal))
+            matches!(ordering, Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal))
         }
     }
 }
@@ -539,17 +545,20 @@ pub struct MemoryEngine {
 
 impl MemoryEngine {
     /// No templates.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Attach a [`Vite`] resolver, so a test can render `@vite` too.
+    #[must_use]
     pub fn with_vite(mut self, vite: impl Into<std::sync::Arc<Vite>>) -> Self {
         self.vite = Some(vite.into());
         self
     }
 
     /// Add a template.
+    #[must_use]
     pub fn with(self, name: impl Into<String>, source: impl Into<String>) -> Self {
         self.templates.write().expect("template lock poisoned").insert(name.into(), source.into());
         self

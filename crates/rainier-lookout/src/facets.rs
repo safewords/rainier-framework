@@ -46,6 +46,7 @@ pub const STATUS_CLASSES: &[&str] = &["1xx", "2xx", "3xx", "4xx", "5xx", "unknow
 /// The facet `entry` is also counted under, with its key: a request's route,
 /// method and status class; a job run's outcome. `None` for anything else —
 /// a job's dispatch included, which is not a run.
+#[must_use]
 pub fn facet_of(entry: &Entry) -> Option<(EntryType, String)> {
     let text = |key: &str| entry.content.get(key).and_then(Value::as_str);
     match entry.entry_type {
@@ -90,6 +91,7 @@ pub fn facet_of(entry: &Entry) -> Option<(EntryType, String)> {
 }
 
 /// A call facet's key: the status class (or `failed`), and the host.
+#[must_use]
 pub fn call_key(class: &str, host: &str) -> String {
     let host: String = host.chars().take(200).collect();
     format!("{class} {host}")
@@ -103,6 +105,7 @@ fn method(raw: &str) -> &'static str {
 
 /// `2xx` for 200 to 299, and so on; `unknown` without a status, or outside
 /// 100 to 599.
+#[must_use]
 pub fn status_class(status: Option<u64>) -> &'static str {
     match status {
         Some(100..=199) => "1xx",
@@ -115,11 +118,13 @@ pub fn status_class(status: Option<u64>) -> &'static str {
 }
 
 /// A request facet's key.
+#[must_use]
 pub fn request_key(method: &str, class: &str, route: &str) -> String {
     format!("{method} {class} {route}")
 }
 
 /// A request facet's key, read back: (method, status class, route).
+#[must_use]
 pub fn parse_request_key(key: &str) -> Option<(&str, &str, &str)> {
     let mut parts = key.splitn(3, ' ');
     Some((parts.next()?, parts.next()?, parts.next()?))
@@ -152,6 +157,7 @@ pub struct RequestFilter {
 
 impl RequestFilter {
     /// Whether the facet (method, class, route) passes.
+    #[must_use]
     pub fn matches(&self, method: &str, class: &str, route: &str) -> bool {
         if self.route.as_ref().is_some_and(|r| !crate::config::glob(r, route)) {
             return false;
@@ -215,6 +221,7 @@ impl RequestTotals {
     }
 
     /// The share answered 5xx, `0.0` with no requests.
+    #[must_use]
     pub fn error_rate(&self) -> f64 {
         if self.count == 0 {
             0.0
@@ -224,12 +231,14 @@ impl RequestTotals {
     }
 
     /// The `p`th percentile of the durations, in microseconds.
+    #[must_use]
     pub fn percentile(&self, p: f64) -> Option<u64> {
         percentile(&self.histogram, p, self.max_us)
     }
 
     /// As a `/api/requests` row: the three grouped fields, `null` when
     /// grouped away, then the numbers.
+    #[must_use]
     pub fn row_json(
         &self,
         route: Option<&str>,
@@ -260,6 +269,7 @@ pub(crate) fn round(x: f64, places: i32) -> f64 {
 /// Facet rows in `[since, until]` passing `filter`, each with its parsed
 /// key. A row is in the window when its bucket starts at or after the bucket
 /// holding `since` and at or before the one holding `until`.
+#[must_use]
 pub fn select<'a>(
     rows: &'a [Aggregate],
     period_s: u32,
@@ -285,6 +295,7 @@ pub fn select<'a>(
 
 /// The `/api/requests` rows: `selected` grouped by `grouping`, ordered and
 /// cut to `limit`, as JSON; and the totals over all of them.
+#[must_use]
 pub fn group(
     selected: &[(&Aggregate, &str, &str, &str)],
     grouping: Grouping,
@@ -326,6 +337,7 @@ pub fn group(
 /// One point per bucket of `period_s` from the bucket holding `since` to the
 /// one holding `until`, zero-filled: `{"at", "count", "errors_5xx",
 /// "p95_us"}`.
+#[must_use]
 pub fn series(
     selected: &[(&Aggregate, &str, &str, &str)],
     period_s: u32,
@@ -358,6 +370,7 @@ pub fn series(
 /// The health status of a window: `idle` without requests; `failing` at an
 /// error rate of 5% or more; `ok` under 1% with the p95 under four times the
 /// Apdex target; `degraded` otherwise.
+#[must_use]
 pub fn status(totals: &RequestTotals, apdex_t_ms: u64) -> &'static str {
     if totals.count == 0 {
         return "idle";
@@ -375,6 +388,7 @@ pub fn status(totals: &RequestTotals, apdex_t_ms: u64) -> &'static str {
 }
 
 /// Job-facet rows in the window: (runs, failed).
+#[must_use]
 pub fn job_counts(
     rows: &[Aggregate],
     period_s: u32,

@@ -1,5 +1,6 @@
 //! The grants end to end, over the memory store.
 
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -61,7 +62,7 @@ fn client(id: &str, confidential: bool, grants: &[&str]) -> Client {
         name: format!("{id} app"),
         secret_hash: confidential.then(|| hasher().hash(SECRET).unwrap()),
         redirect_uris: vec!["https://app.test/callback".into()],
-        grant_types: grants.iter().map(|g| g.to_string()).collect(),
+        grant_types: grants.iter().map(std::string::ToString::to_string).collect(),
         scopes: None,
         provider: None,
         owner_id: None,
@@ -363,7 +364,7 @@ fn authorize_request(query: &str) -> Request {
 async fn code_for(f: &Fixture, client: &str, challenge: Option<&str>) -> String {
     let mut query = format!("response_type=code&client_id={client}&scope=account&state=xyz");
     if let Some(challenge) = challenge {
-        query.push_str(&format!("&code_challenge={challenge}&code_challenge_method=S256"));
+        let _ = write!(query, "&code_challenge={challenge}&code_challenge_method=S256");
     }
     let authorization =
         f.server.validate_authorization_request(&authorize_request(&query)).await.unwrap();
@@ -621,7 +622,7 @@ async fn purging_removes_revoked_rows() {
     let (_, body, _) = post(&f, &password_pairs("web", "correct horse")).await;
     let id = f.server.verifier().verify(body["access_token"].as_str().unwrap()).unwrap().id;
     f.server.revoke(&id).await.unwrap();
-    let purged = f.server.purge(std::time::Duration::from_secs(7 * 24 * 3600)).await.unwrap();
+    let purged = f.server.purge(std::time::Duration::from_hours(168)).await.unwrap();
     assert_eq!(purged.access_tokens, 1);
     assert_eq!(purged.refresh_tokens, 1);
     assert!(f.store.access_tokens().is_empty());

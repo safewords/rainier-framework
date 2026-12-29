@@ -74,6 +74,7 @@ impl Mailer {
     ///
     /// The mailer built without any of these has one connection and needs no
     /// names, which is the common case and stays the simplest one.
+    #[must_use]
     pub fn with_named(mut self, name: impl Into<String>, transport: Arc<dyn Transport>) -> Self {
         self.named.insert(name.into(), transport);
         self
@@ -91,6 +92,7 @@ impl Mailer {
     /// more specific of the two should win. It is also the escape hatch that
     /// makes a preference safe to state at all — a caller is never stuck with
     /// one.
+    #[must_use]
     pub fn via(&self, name: impl Into<String>) -> Self {
         Self {
             views: Arc::clone(&self.views),
@@ -145,12 +147,14 @@ impl Mailer {
 
     /// Fire [`MessageSending`] (dispatched: a listener can veto the send) and
     /// publish [`MessageSent`] (fire-and-forget) through `events`.
+    #[must_use]
     pub fn with_events(mut self, events: Arc<Dispatcher>) -> Self {
         self.events = Some(events);
         self
     }
 
     /// The sender used when a mailable does not set one.
+    #[must_use]
     pub fn with_default_from(mut self, from: Address) -> Self {
         self.default_from = Some(from);
         self
@@ -161,6 +165,7 @@ impl Mailer {
     /// A staging safety valve: it is the difference between testing an email
     /// flow against production data and emailing every one of those customers.
     /// The original recipients are recorded in `X-Rainier-Original-To`.
+    #[must_use]
     pub fn always_to(mut self, address: Address) -> Self {
         self.always_to = Some(address);
         self
@@ -230,7 +235,7 @@ impl Mailer {
     /// Idempotent, so `send`'s prepare-then-deliver does not apply it twice.
     fn apply_defaults(&self, mut message: Message) -> Message {
         if message.envelope.from.is_none() {
-            message.envelope.from = self.default_from.clone();
+            message.envelope.from.clone_from(&self.default_from);
         }
 
         let Some(always) = &self.always_to else { return message };
@@ -451,7 +456,7 @@ impl std::fmt::Debug for Mailer {
             .field("transport", &self.transport.name())
             .field("faking", &self.is_faking())
             .field("always_to", &self.always_to)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

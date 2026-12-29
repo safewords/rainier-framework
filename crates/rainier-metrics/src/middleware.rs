@@ -68,8 +68,7 @@ impl RecordMetrics {
     fn route_of(request: &Request) -> String {
         request
             .extension::<MatchedRoute>()
-            .map(|matched| matched.uri.clone())
-            .unwrap_or_else(|| UNMATCHED.to_string())
+            .map_or_else(|| UNMATCHED.to_string(), |matched| matched.uri.clone())
     }
 }
 

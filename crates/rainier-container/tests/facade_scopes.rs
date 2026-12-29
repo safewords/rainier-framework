@@ -26,8 +26,8 @@ fn install_a_global() {
 }
 
 /// Whether what was found is the application *this test* made.
-fn is_mine(found: &Option<Arc<Application>>, mine: &Arc<Application>) -> bool {
-    found.as_ref().is_some_and(|found| Arc::ptr_eq(found, mine))
+fn is_mine(found: Option<&Arc<Application>>, mine: &Arc<Application>) -> bool {
+    found.is_some_and(|found| Arc::ptr_eq(found, mine))
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -41,7 +41,7 @@ async fn a_thread_scope_survives_an_await_on_a_multi_threaded_runtime() {
 
     for _ in 0..50 {
         tokio::task::yield_now().await;
-        assert!(is_mine(&try_facade_application(), &mine));
+        assert!(is_mine(try_facade_application().as_ref(), &mine));
     }
 }
 
@@ -55,7 +55,7 @@ async fn a_thread_scope_does_not_reach_a_spawned_task() {
 
     let seen = tokio::spawn(async { try_facade_application() }).await.unwrap();
 
-    assert!(!is_mine(&seen, &mine), "this is the documented gap, not a bug in the test");
+    assert!(!is_mine(seen.as_ref(), &mine), "this is the documented gap, not a bug in the test");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -73,7 +73,7 @@ async fn spawn_with_facades_closes_it() {
     .await
     .unwrap();
 
-    assert!(is_mine(&seen, &mine));
+    assert!(is_mine(seen.as_ref(), &mine));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -92,7 +92,7 @@ async fn a_task_scope_follows_the_future_across_threads() {
     .await
     .unwrap();
 
-    assert!(seen.iter().all(|found| is_mine(found, &mine)), "one poll resolved elsewhere");
+    assert!(seen.iter().all(|found| is_mine(found.as_ref(), &mine)), "one poll resolved elsewhere");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -101,14 +101,17 @@ async fn task_scopes_nest_and_the_outer_one_resumes() {
     let inner = Arc::new(Application::new("inner"));
 
     with_facade_application(Arc::clone(&outer), async {
-        assert!(is_mine(&try_facade_application(), &outer));
+        assert!(is_mine(try_facade_application().as_ref(), &outer));
 
         with_facade_application(Arc::clone(&inner), async {
-            assert!(is_mine(&try_facade_application(), &inner));
+            assert!(is_mine(try_facade_application().as_ref(), &inner));
         })
         .await;
 
-        assert!(is_mine(&try_facade_application(), &outer), "the outer scope did not resume");
+        assert!(
+            is_mine(try_facade_application().as_ref(), &outer),
+            "the outer scope did not resume"
+        );
     })
     .await;
 }
@@ -123,9 +126,9 @@ async fn a_task_scope_beats_a_thread_scope() {
     let _scope = scope_facade_application(Arc::clone(&thread));
 
     with_facade_application(Arc::clone(&task), async {
-        assert!(is_mine(&try_facade_application(), &task));
+        assert!(is_mine(try_facade_application().as_ref(), &task));
     })
     .await;
 
-    assert!(is_mine(&try_facade_application(), &thread), "the thread scope did not resume");
+    assert!(is_mine(try_facade_application().as_ref(), &thread), "the thread scope did not resume");
 }

@@ -61,11 +61,13 @@ impl SqsClient {
     }
 
     /// The queue's URL.
+    #[must_use]
     pub fn queue_url(&self) -> &str {
         &self.queue_url
     }
 
     /// The SDK client, for an operation this does not expose.
+    #[must_use]
     pub fn inner(&self) -> &Client {
         &self.client
     }
@@ -100,8 +102,8 @@ impl SqsClient {
             .receive_message()
             .queue_url(&self.queue_url)
             .max_number_of_messages(1)
-            .visibility_timeout((visibility.as_secs() as i32).min(MAX_VISIBILITY_SECONDS))
-            .wait_time_seconds((wait.as_secs() as i32).min(MAX_WAIT_SECONDS))
+            .visibility_timeout(capped_seconds(visibility, MAX_VISIBILITY_SECONDS))
+            .wait_time_seconds(capped_seconds(wait, MAX_WAIT_SECONDS))
             .message_system_attribute_names(MessageSystemAttributeName::ApproximateReceiveCount)
             .send()
             .await
@@ -146,7 +148,7 @@ impl SqsClient {
             .change_message_visibility()
             .queue_url(&self.queue_url)
             .receipt_handle(receipt_handle)
-            .visibility_timeout((delay.as_secs() as i32).min(MAX_VISIBILITY_SECONDS))
+            .visibility_timeout(capped_seconds(delay, MAX_VISIBILITY_SECONDS))
             .send()
             .await
             .map_err(|e| sdk_error("SQS change_message_visibility", e))?;
@@ -206,9 +208,17 @@ impl SqsClient {
     }
 }
 
+/// `duration` in whole seconds, at most `max`.
+///
+/// Capped before it is narrowed: narrowing first turns a duration past
+/// `i32::MAX` seconds into a negative number, which the cap then lets through.
+fn capped_seconds(duration: Duration, max: i32) -> i32 {
+    i32::try_from(duration.as_secs()).map_or(max, |seconds| seconds.min(max))
+}
+
 impl std::fmt::Debug for SqsClient {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SqsClient").field("queue_url", &self.queue_url).finish()
+        f.debug_struct("SqsClient").field("queue_url", &self.queue_url).finish_non_exhaustive()
     }
 }
 
@@ -231,12 +241,12 @@ mod tests {
     fn a_delay_within_the_limit_is_accepted() {
         assert_eq!(SqsClient::delay_seconds(Duration::ZERO).unwrap(), 0);
         assert_eq!(SqsClient::delay_seconds(Duration::from_secs(300)).unwrap(), 300);
-        assert_eq!(SqsClient::delay_seconds(Duration::from_secs(900)).unwrap(), 900);
+        assert_eq!(SqsClient::delay_seconds(Duration::from_mins(15)).unwrap(), 900);
     }
 
     #[test]
     fn a_delay_over_the_limit_is_refused_rather_than_truncated() {
-        let err = SqsClient::delay_seconds(Duration::from_secs(86_400)).unwrap_err();
+        let err = SqsClient::delay_seconds(Duration::from_hours(24)).unwrap_err();
 
         assert!(err.message().contains("900"), "{}", err.message());
         assert!(err.message().contains("86400"), "{}", err.message());
@@ -247,5 +257,14 @@ mod tests {
         assert_eq!(MAX_DELAY_SECONDS, 900, "fifteen minutes");
         assert_eq!(MAX_VISIBILITY_SECONDS, 43_200, "twelve hours");
         assert_eq!(MAX_WAIT_SECONDS, 20);
+    }
+
+    #[test]
+    fn a_duration_too_long_for_an_i32_is_capped_rather_than_negative() {
+        let past_i32 = Duration::from_secs(i32::MAX as u64 + 1);
+
+        assert_eq!(capped_seconds(past_i32, MAX_VISIBILITY_SECONDS), MAX_VISIBILITY_SECONDS);
+        assert_eq!(capped_seconds(Duration::MAX, MAX_WAIT_SECONDS), MAX_WAIT_SECONDS);
+        assert_eq!(capped_seconds(Duration::from_secs(5), MAX_WAIT_SECONDS), 5);
     }
 }

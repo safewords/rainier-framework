@@ -151,7 +151,7 @@ struct Sender {
 
 impl Sender {
     fn of(report: &Report, user_agent: Option<&str>, country: Option<&str>) -> Self {
-        let agent = user_agent.map(crate::client::parse_user_agent).unwrap_or_default();
+        let agent = user_agent.map_or_default(crate::client::parse_user_agent);
         let closed = |value: Option<&str>, set: &[&str]| match value {
             None => UNKNOWN.to_string(),
             Some(v) => set.iter().find(|s| **s == v).map_or(OTHER, |s| s).to_string(),
@@ -165,8 +165,7 @@ impl Sender {
         let country = country
             .map(str::trim)
             .filter(|c| c.len() == 2 && c.bytes().all(|b| b.is_ascii_alphanumeric()))
-            .map(str::to_ascii_uppercase)
-            .unwrap_or_else(|| UNKNOWN.to_string());
+            .map_or_else(|| UNKNOWN.to_string(), str::to_ascii_uppercase);
         Self {
             browser: closed(agent.browser.as_ref().map(|(n, _)| n.as_str()), BROWSERS),
             os: closed(agent.os.as_ref().map(|(n, _)| n.as_str()), SYSTEMS),
@@ -192,6 +191,7 @@ impl Sender {
 /// that is a number, a long hex string or a UUID — or holds anything but a
 /// path's plain characters — is `{id}`; at most eight segments and 120
 /// characters.
+#[must_use]
 pub fn page_route(url: &str) -> String {
     let rest =
         url.split_once("://").map_or(url, |(_, rest)| rest.split_once('/').map_or("", |(_, p)| p));
@@ -266,7 +266,7 @@ pub fn observe(
     let empty = Map::new();
     let vitals = activity.get("vitals").and_then(Value::as_object).unwrap_or(&empty);
 
-    let mut guard = caps.inner.lock().unwrap_or_else(|e| e.into_inner());
+    let mut guard = caps.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let seen: &mut Seen = &mut guard;
     seen.roll(now);
     let view_key = |seen: &mut Seen, page: &str| -> String {
@@ -326,7 +326,7 @@ pub fn observe(
         *tally.view(&here).1.entry(LONG_TASKS_SLOT).or_insert(0) += long_tasks;
     }
 
-    let errors = activity.get("errors").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+    let errors = activity.get("errors").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
     for error in errors.iter().take(MAX_ERRORS).filter_map(Value::as_object) {
         let page =
             error.get("page").and_then(Value::as_str).map_or_else(|| current.clone(), page_route);
@@ -344,8 +344,7 @@ pub fn observe(
         let file: String = error
             .get("source")
             .and_then(Value::as_str)
-            .map(|f| f.split(['?', '#']).next().unwrap_or(f))
-            .unwrap_or("")
+            .map_or("", |f| f.split(['?', '#']).next().unwrap_or(f))
             .chars()
             .filter(|c| !c.is_control())
             .take(300)
@@ -526,6 +525,7 @@ impl Vitals {
 /// The `/api/rum/vitals` rows — grouped by dimension `group` (an index into
 /// [`DIMENSIONS`]), ordered and cut — and the totals over the filtered set.
 #[allow(clippy::too_many_arguments, reason = "the query's parts, each read once")]
+#[must_use]
 pub fn vitals(
     rows: &[Aggregate],
     period_s: u32,
@@ -565,6 +565,7 @@ pub fn vitals(
 
 /// The `/api/rum/errors` rows: one per message, file and line in the filtered
 /// set, most frequent first.
+#[must_use]
 pub fn errors(
     rows: &[Aggregate],
     period_s: u32,

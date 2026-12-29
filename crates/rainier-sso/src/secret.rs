@@ -15,6 +15,7 @@ use subtle::ConstantTimeEq;
 ///
 /// 43 is also the minimum length RFC 7636 allows for a PKCE verifier, so one
 /// generator serves all three values.
+#[must_use]
 pub fn random_token() -> String {
     use rand::Rng as _;
 
@@ -27,6 +28,7 @@ pub fn random_token() -> String {
 ///
 /// `S256` only. RFC 7636 allows `plain`, which sends the verifier itself
 /// through the browser and so protects against nothing PKCE exists for.
+#[must_use]
 pub fn code_challenge(verifier: &str) -> String {
     B64URL.encode(Sha256::digest(verifier.as_bytes()))
 }

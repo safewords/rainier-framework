@@ -23,6 +23,7 @@ pub struct Extensions {
 
 impl Extensions {
     /// An empty bag.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -35,6 +36,7 @@ impl Extensions {
     }
 
     /// Borrow the stored `T`, if there is one.
+    #[must_use]
     pub fn get<T: Send + Sync + 'static>(&self) -> Option<&T> {
         self.map.get(&TypeId::of::<T>()).and_then(|v| v.downcast_ref())
     }
@@ -50,6 +52,7 @@ impl Extensions {
     }
 
     /// Whether a value of type `T` is present.
+    #[must_use]
     pub fn contains<T: Send + Sync + 'static>(&self) -> bool {
         self.map.contains_key(&TypeId::of::<T>())
     }
@@ -68,11 +71,13 @@ impl Extensions {
     }
 
     /// How many values are stored.
+    #[must_use]
     pub fn len(&self) -> usize {
         self.map.len()
     }
 
     /// Whether the bag holds nothing.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.map.is_empty()
     }
