@@ -1079,19 +1079,31 @@ mod tests {
             }
         });
 
+        // Held shut until `create` has returned, so what is seen before then does
+        // not depend on how quickly the bus delivers.
+        let gate = Arc::new(tokio::sync::Semaphore::new(0));
         let sink = Arc::clone(&log);
+        let held = Arc::clone(&gate);
         events.listen(move |event: Arc<Created<Post>>| {
             let sink = Arc::clone(&sink);
+            let held = Arc::clone(&held);
             async move {
+                let _open = held.acquire().await.unwrap();
                 sink.lock().unwrap().push(format!("created:{}", event.id));
                 Ok(())
             }
         });
 
-        posts.create(Post { id: 0, title: "sent".into(), published: false }).await.unwrap();
-        // `Creating` was awaited; `Created` is published, so it is heard once
-        // the bus has delivered it.
+        // `Creating` is awaited. `Created` is published, so `create` returns with
+        // that listener still waiting; had it been awaited, this would time out.
+        let post = Post { id: 0, title: "sent".into(), published: false };
+        tokio::time::timeout(std::time::Duration::from_secs(10), posts.create(post))
+            .await
+            .expect("`create` does not wait for a `Created` listener")
+            .unwrap();
         assert_eq!(*log.lock().unwrap(), vec!["creating:sent"]);
+
+        gate.add_permits(1);
         events.settled().await;
         assert_eq!(*log.lock().unwrap(), vec!["creating:sent", "created:7"]);
     }
