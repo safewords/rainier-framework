@@ -110,6 +110,19 @@ impl SharedRedis {
         self.state().connection.clone()
     }
 
+    /// The connection open now, or one that opens on its first command, which is
+    /// then the shared one.
+    pub(crate) fn current_or_pending(&self) -> RedisConnection {
+        let mut state = self.state();
+        if let Some(connection) = &state.connection {
+            return connection.clone();
+        }
+        let pending = self.inner.connector.connect_later();
+        state.connection = Some(pending.clone());
+        state.opened_at = Some(Instant::now());
+        pending
+    }
+
     /// The connection, opening one if there is none.
     ///
     /// # Errors
