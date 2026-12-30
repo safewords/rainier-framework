@@ -528,6 +528,31 @@ impl SessionStore for ForeignSessionStore {
         })
     }
 
+    fn supersede<'a>(
+        &'a self,
+        id: &'a str,
+        window: std::time::Duration,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            match Self::foreign(id) {
+                Some(php_id) => {
+                    self.inner.supersede(&self.derived_id(php_id), window).await?;
+                    self.destroy(id).await
+                }
+                None => self.inner.supersede(id, window).await,
+            }
+        })
+    }
+
+    fn was_superseded<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(async move {
+            match Self::foreign(id) {
+                Some(php_id) => self.inner.was_superseded(&self.derived_id(php_id)).await,
+                None => self.inner.was_superseded(id).await,
+            }
+        })
+    }
+
     fn gc(&self) -> BoxFuture<'_, Result<u64>> {
         self.inner.gc()
     }

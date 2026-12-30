@@ -195,7 +195,7 @@ mod tests {
         let manager = manager();
         let mut values = serde_json::Map::new();
         values.insert("user_id".into(), 42.into());
-        let data = SessionData { values, flash: Vec::new() };
+        let data = SessionData { values, ..SessionData::default() };
 
         manager.store().write("abc", &data).await.unwrap();
         assert!(manager.read("abc").await.unwrap().is_some());

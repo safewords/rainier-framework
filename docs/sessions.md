@@ -205,8 +205,8 @@ actually been written.
 At the end of a request the session is written back only if something changed
 it: a value put, forgotten or flashed, a regenerated id, or flash data ageing
 out. A session that was only read is **touched** instead — its expiry is
-extended where it is stored, and its cookie renewed — and a touch never brings
-back a session that is no longer stored.
+extended where it is stored — and a touch never brings back a session that is
+no longer stored.
 
 That is what keeps a logout logged out. A signed-in page polls in the
 background; a poll that read the session just before the logout and finishes
@@ -218,17 +218,64 @@ A session that is read on every request is not touched on every request.
 skips the touch until a hundredth of the session's lifetime has passed, and
 never more than a minute: a session that lives two hours is touched at most
 every 72 seconds, one that lives for weeks once a minute. Its expiry ends up at
-most that long earlier than a touch on every request would have put it; the
-cookie is still renewed on every response. A write counts as a touch. When
-sessions must expire to the second after the last request, ask for the old
-behaviour with `StartSession::new(store).touch_every_request()`. The process
-keeps a hash of each session id, never the id, and at most 100,000 of them.
+most that long earlier than a touch on every request would have put it. A write
+counts as a touch. When sessions must expire to the second after the last
+request, ask for a touch and a renewed cookie each time with
+`StartSession::new(store).touch_every_request()`. The process keeps a hash of
+each session id, never the id, and at most 100,000 of them.
 
 A request that *does* write is saved with `SessionStore::write_existing`: the
 store updates the session only if that id is still stored, and creates nothing.
 A write that finishes after a logout therefore cannot put the session back.
 A store of your own should override `write_existing`; the default reads, then
 writes.
+
+### The cookie is sent when it changes, not on every response
+
+A response carries the session cookie when the browser needs a different one —
+a new session, a regenerated id — and otherwise only to renew it: once the
+cookie is a twentieth of the session's lifetime old, and at least once a day. A
+session that lives two hours renews its cookie after six minutes, one that
+lives for weeks once a day. `SessionData::cookie_sent` holds when it was last
+sent. A cookie is only renewed for a session that is still stored.
+
+That is what keeps a login logged in. A page makes requests in the background,
+and one of them can be on its way when a login regenerates the id. The browser
+keeps whichever cookie arrives **last**, so when that request's response
+carried the cookie it was sent with, the browser went back to the id the login
+had just removed, and was logged out the moment it had logged in.
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant S as Server
+  B->>S: GET /notifications (cookie: old)
+  B->>S: POST /login (cookie: old)
+  S-->>B: Set-Cookie: new
+  S-->>B: notifications, with no cookie
+  Note over B: still holds "new"
+```
+
+The opposite order matters as well: a request sent under the old id that
+arrives just **after** the login names a session that no longer exists. For ten
+seconds the store remembers that the id was replaced
+(`SessionStore::supersede`), and such a request gets an empty session that is
+not kept and sends no cookie, instead of a new one that would take the login's
+place. Only a request that itself regenerates the id is saved. What is
+remembered is that the id was replaced, never by which session: the old id is
+exactly the one a session fixation would have planted.
+
+Two things to know when choosing or writing a store:
+
+- **The cookie store** has nowhere to remember a replaced id, and a session
+  that a request *changed* is sent back whole. A background request that writes
+  to the session can still undo a login that finishes before it does.
+- **A store of your own** should override `supersede` and `was_superseded`. By
+  default `supersede` destroys the session and nothing is remembered. `touch`
+  returns whether the session was still there.
+
+A changed cookie setting (`SessionConfig`'s `domain`, `same_site`, …) reaches a
+browser that already has the cookie at its next renewal, so within a day.
 
 ### A failing store does not fail the request
 

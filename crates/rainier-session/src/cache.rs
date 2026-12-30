@@ -14,6 +14,9 @@ use crate::store::SessionStore;
 /// The key prefix, so sessions do not collide with cached values.
 const PREFIX: &str = "session:";
 
+/// The key prefix for the note that a session was replaced.
+const SUPERSEDED: &str = "session-superseded:";
+
 /// Sessions in a cache.
 ///
 /// The usual production choice, because it gets the two things a session needs
@@ -131,10 +134,23 @@ impl SessionStore for CacheSessionStore {
     /// One `PEXPIRE` on a store that can extend in place, rather than the
     /// default read-and-rewrite: one round trip instead of two, and a session
     /// destroyed between the read and the write is not put back.
-    fn touch<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<()>> {
+    fn touch<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(async move { self.cache.touch(&Self::key(id), Some(self.lifetime)).await })
+    }
+
+    /// The note is written before the session is removed, so a request that
+    /// no longer finds the session finds the note.
+    fn supersede<'a>(&'a self, id: &'a str, window: Duration) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
-            self.cache.touch(&Self::key(id), Some(self.lifetime)).await?;
-            Ok(())
+            self.cache.put_json(&format!("{SUPERSEDED}{id}"), &true, Some(window)).await?;
+            self.destroy(id).await
+        })
+    }
+
+    fn was_superseded<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(async move {
+            let note: Option<bool> = self.cache.get_json(&format!("{SUPERSEDED}{id}")).await?;
+            Ok(note.is_some())
         })
     }
 
@@ -177,7 +193,25 @@ mod tests {
     fn data(user: u64) -> SessionData {
         let mut values = serde_json::Map::new();
         values.insert("user_id".into(), user.into());
-        SessionData { values, flash: Vec::new() }
+        SessionData { values, ..SessionData::default() }
+    }
+
+    #[tokio::test]
+    async fn a_replaced_session_is_gone_and_remembered_for_its_window() {
+        let (store, _) = store();
+        let window = std::time::Duration::from_millis(80);
+        store.write("abc", &data(42)).await.unwrap();
+        assert!(store.touch("abc").await.unwrap(), "stored");
+        assert!(!store.was_superseded("abc").await.unwrap());
+
+        store.supersede("abc", window).await.unwrap();
+        assert!(store.read("abc").await.unwrap().is_none(), "the session is removed");
+        assert!(!store.touch("abc").await.unwrap(), "and cannot be extended");
+        assert!(store.was_superseded("abc").await.unwrap());
+        assert!(!store.was_superseded("abd").await.unwrap(), "another id is not");
+
+        tokio::time::sleep(window * 2).await;
+        assert!(!store.was_superseded("abc").await.unwrap(), "forgotten once it is over");
     }
 
     #[tokio::test]

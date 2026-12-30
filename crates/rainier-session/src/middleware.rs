@@ -12,13 +12,33 @@ use crate::session::{Session, SessionData};
 use crate::store::SessionStore;
 use crate::touch::TouchLedger;
 
-/// A loaded session, and whether it is safe to write back.
-struct Loaded {
-    session: Session,
+/// How long a replaced session's id is remembered, so that a request which
+/// was on its way when the browser was given a new one starts no session of
+/// its own. As long as such a request can reasonably take to arrive.
+const SUPERSEDED_FOR: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// The longest a cookie goes without being renewed, however long it lives.
+const MAX_COOKIE_AGE: i64 = 24 * 60 * 60;
+
+/// Whether a loaded session is safe to write back.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Standing {
+    /// Persisted as usual.
+    Attached,
     /// The store could not be read, so this session stands in for one that
     /// very likely still exists. Writing it back would replace the real one
     /// with an empty session under a new id; see `load`.
-    detached: bool,
+    Detached,
+    /// Another session has just taken this one's place in the browser, which
+    /// had not heard when it sent this request. Not written back, and no
+    /// cookie sent: either would undo that. See `load`.
+    Superseded,
+}
+
+/// A loaded session, and whether it is safe to write back.
+struct Loaded {
+    session: Session,
+    standing: Standing,
     /// The id this session was read from the store under, when it was. A
     /// save under that id updates what is stored and never recreates it.
     stored: Option<String>,
@@ -27,12 +47,13 @@ struct Loaded {
 impl Loaded {
     /// A session that may be persisted as usual.
     fn attached(session: Session) -> Self {
-        Self { session, detached: false, stored: None }
+        Self { session, standing: Standing::Attached, stored: None }
     }
 
-    /// A session that must not be persisted.
-    fn detached(session: Session) -> Self {
-        Self { session, detached: true, stored: None }
+    /// An empty session under the id the cookie carries, which must not be
+    /// persisted.
+    fn standing_in(id: String, standing: Standing) -> Self {
+        Self { session: Session::restore(id, SessionData::default()), standing, stored: None }
     }
 }
 
@@ -49,6 +70,9 @@ pub struct StartSession {
     /// read on every request is touched once an interval, not every time. See
     /// [`TouchLedger`].
     touches: TouchLedger,
+    /// How old, in seconds, the browser's cookie may grow before a response
+    /// renews it.
+    cookie_age: i64,
 }
 
 impl StartSession {
@@ -60,17 +84,21 @@ impl StartSession {
     /// Start sessions with explicit cookie settings.
     pub fn with_config(store: Arc<dyn SessionStore>, config: SessionConfig) -> Self {
         let lifetime = config.lifetime.to_std().unwrap_or_default();
-        Self { store, config, touches: TouchLedger::for_lifetime(lifetime) }
+        let cookie_age = (config.lifetime.num_seconds() / 20).clamp(0, MAX_COOKIE_AGE);
+        Self { store, config, touches: TouchLedger::for_lifetime(lifetime), cookie_age }
     }
 
     /// Extend an unchanged session's expiry on every request rather than once
-    /// per touch interval — a hundredth of the lifetime, at most a minute.
+    /// per touch interval — a hundredth of the lifetime, at most a minute —
+    /// and renew its cookie with it, rather than once a twentieth of the
+    /// lifetime, at most a day.
     ///
     /// For a store whose sessions must expire to the second after the last
     /// request; the default suits everything else.
     #[must_use]
     pub fn touch_every_request(mut self) -> Self {
         self.touches = TouchLedger::with_interval(std::time::Duration::ZERO);
+        self.cookie_age = 0;
         self
     }
 
@@ -100,6 +128,35 @@ impl StartSession {
             cookie = cookie.domain(domain);
         }
         cookie
+    }
+
+    /// Whether the browser's cookie for this session is old enough to renew.
+    ///
+    /// Not every response renews it. One that does tells the browser which
+    /// session is its own, and a request can finish after a sign-in on another
+    /// has changed that: the page's own background call, answered last, put
+    /// the old cookie back, and the browser was signed out the moment it had
+    /// signed in.
+    fn cookie_due(&self, session: &Session) -> bool {
+        session.cookie_sent().is_none_or(|sent| {
+            // The distance, so that a replica whose clock is a little behind
+            // the one that sent the cookie does not take it for overdue.
+            (chrono::Utc::now().timestamp() - sent).abs() >= self.cookie_age
+        })
+    }
+
+    /// The response, with the cookie carrying `value`.
+    fn send(&self, response: Response, value: &str) -> Response {
+        response.with_cookie(&self.cookie(value))
+    }
+
+    /// What the cookie of the session stored under `id` holds.
+    fn reference(&self, id: &str) -> Result<String> {
+        self.store.encode_lasting(id, &SessionData::default(), self.lifetime())
+    }
+
+    fn lifetime(&self) -> std::time::Duration {
+        self.config.lifetime.to_std().unwrap_or_default()
     }
 
     /// Load the session the request's cookie names, or start a fresh one.
@@ -164,44 +221,54 @@ impl StartSession {
             Ok(Some(data)) => {
                 Loaded { stored: Some(id.clone()), ..Loaded::attached(Session::restore(id, data)) }
             }
-            // No such session. A fresh one, which may take a new id: there is
-            // nothing on the other end of the old one to lose.
-            Ok(None) => Loaded::attached(Session::new()),
-            Err(e) => {
-                // The store being unreachable must not take the request with
-                // it: the page still renders. Failing here would turn a cache
-                // blip into a total outage.
-                //
-                // But it must not take the *session* with it either, which is
-                // what starting a fresh one used to do. A new session gets a
-                // new id, `save` then writes it and sets it as the cookie, and
-                // the real session — intact in the store, merely unreadable
-                // for this one request — is orphaned. Every signed-in visitor
-                // is silently logged out by a blip, and a Redis Cluster shard
-                // that lost its master logged out every visitor for three
-                // hours and left four thousand abandoned sessions behind.
-                //
-                // So the session is *detached*: the id the cookie already
-                // carries, no data, and `handle` neither writes it back nor
-                // moves the cookie. The request sees an empty session and
-                // anything written to it is lost, which is the honest
-                // consequence of a store that cannot be reached — and when the
-                // store returns, the visitor is still signed in.
-                tracing::error!(
-                    error = %e,
-                    "could not read the session; serving this request without one"
-                );
-                report(SessionFailed::new(e, "load")).await;
-                Loaded::detached(Session::restore(id, SessionData::default()))
-            }
+            // No such session. If one took its place a moment ago, this
+            // request was already on its way, and the browser has a cookie by
+            // now that a session started here would replace. Otherwise a fresh
+            // one, which may take a new id: there is nothing on the other end
+            // of the old one to lose.
+            Ok(None) => match self.store.was_superseded(&id).await {
+                Ok(true) => Loaded::standing_in(id, Standing::Superseded),
+                Ok(false) => Loaded::attached(Session::new()),
+                Err(e) => self.unreadable(id, e).await,
+            },
+            Err(e) => self.unreadable(id, e).await,
         }
+    }
+
+    /// The store could not say what this session holds.
+    async fn unreadable(&self, id: String, e: rainier_support::Error) -> Loaded {
+        // The store being unreachable must not take the request with it: the
+        // page still renders. Failing here would turn a cache blip into a
+        // total outage.
+        //
+        // But it must not take the *session* with it either, which is what
+        // starting a fresh one used to do. A new session gets a new id, `save`
+        // then writes it and sets it as the cookie, and the real session —
+        // intact in the store, merely unreadable for this one request — is
+        // orphaned. Every signed-in visitor is silently logged out by a blip,
+        // and a Redis Cluster shard that lost its master logged out every
+        // visitor for three hours and left four thousand abandoned sessions
+        // behind.
+        //
+        // So the session is *detached*: the id the cookie already carries, no
+        // data, and `handle` neither writes it back nor moves the cookie. The
+        // request sees an empty session and anything written to it is lost,
+        // which is the honest consequence of a store that cannot be reached —
+        // and when the store returns, the visitor is still signed in.
+        tracing::error!(
+            error = %e,
+            "could not read the session; serving this request without one"
+        );
+        report(SessionFailed::new(e, "load")).await;
+        Loaded::standing_in(id, Standing::Detached)
     }
 
     /// Write the session back and clean up any ids it superseded.
     ///
     /// Returns the cookie value to send, which for a client-side store *is* the
-    /// session.
-    async fn save(&self, session: &Session, stored: Option<&str>) -> Result<String> {
+    /// session — or `None` when the session was removed while the request ran,
+    /// and nothing was written.
+    async fn save(&self, session: &Session, stored: Option<&str>) -> Result<Option<String>> {
         let events = crate::events::listening();
         let started = events.as_ref().map(|_| std::time::Instant::now());
 
@@ -237,10 +304,51 @@ impl StartSession {
         saved
     }
 
-    async fn save_untraced(&self, session: &Session, stored: Option<&str>) -> Result<String> {
+    /// End a request that only read its session: extend it where it is
+    /// stored, and renew the cookie if that is due and the session is still
+    /// there.
+    async fn touch(
+        &self,
+        response: Response,
+        id: &str,
+        carried: Option<&str>,
+        due: bool,
+    ) -> Response {
+        // Touched under an interval ago by this process: the expiry is
+        // already about as far out as this touch would put it. Nor is the
+        // cookie renewed, since only the touch says the session still exists.
+        if !self.touches.due(id) {
+            return response;
+        }
+        match self.store.touch(id).await {
+            Ok(true) => match self.reference(id) {
+                Ok(value) if due || Some(value.as_str()) != carried => self.send(response, &value),
+                _ => response,
+            },
+            // Signed out, or replaced, while this request ran.
+            Ok(false) => response,
+            Err(e) => {
+                tracing::error!(error = %e, "could not refresh the session's expiry");
+                report(SessionFailed::new(e, "touch")).await;
+                response
+            }
+        }
+    }
+
+    async fn save_untraced(
+        &self,
+        session: &Session,
+        stored: Option<&str>,
+    ) -> Result<Option<String>> {
         if !self.store.is_client_side() {
             for id in session.superseded_ids() {
-                self.store.destroy(&id).await?;
+                if stored == Some(id.as_str()) {
+                    // The browser held this one, and other requests of its
+                    // may still be on their way under it.
+                    self.store.supersede(&id, SUPERSEDED_FOR).await?;
+                } else {
+                    self.store.destroy(&id).await?;
+                }
             }
         }
 
@@ -255,7 +363,9 @@ impl StartSession {
                 // read it first, must not write it back signed in. An id the
                 // request minted (a new session, or one regenerated) has
                 // nothing to bring back and is created.
-                self.store.write_existing(&id, &data).await?;
+                if !self.store.write_existing(&id, &data).await? {
+                    return Ok(None);
+                }
             } else {
                 self.store.write(&id, &data).await?;
             }
@@ -263,21 +373,23 @@ impl StartSession {
 
         // Encoded after ageing, so the cookie carries what the next request
         // should see rather than what this one did.
-        self.store.encode_lasting(&id, &data, self.config.lifetime.to_std().unwrap_or_default())
+        self.store.encode_lasting(&id, &data, self.lifetime()).map(Some)
     }
 }
 
 #[async_trait::async_trait]
 impl Middleware for StartSession {
     async fn handle(&self, mut request: Request, next: Next) -> Response {
-        let Loaded { session, detached, stored } = self.load(&request).await;
+        let Loaded { session, standing, stored } = self.load(&request).await;
         let started_empty = session.is_empty();
+        let loaded_as = session.id();
+        let carried = request.cookie(&self.config.cookie).map(str::to_string);
 
         request.extensions_mut().insert(session.clone());
         // Say so, so a guard can answer "cannot say right now" instead of
         // reading the empty session as "signed out". See
         // `SessionRequestExt::session_unavailable`.
-        if detached {
+        if standing == Standing::Detached {
             request.extensions_mut().insert(SessionUnavailable);
         }
         let response = next.run(request).await;
@@ -286,7 +398,13 @@ impl Middleware for StartSession {
         // over the real one and move the cookie to it, so the visitor would be
         // logged out by an outage they otherwise rode through. Leave both
         // alone; see `load`.
-        if detached {
+        if standing == Standing::Detached {
+            return response;
+        }
+
+        // Another session has this one's place. Only a request that started
+        // one of its own — a sign-in — has anything to say about the cookie.
+        if standing == Standing::Superseded && session.id() == loaded_as {
             return response;
         }
 
@@ -297,46 +415,47 @@ impl Middleware for StartSession {
             return response;
         }
 
+        let client_side = self.store.is_client_side();
+        let due = self.cookie_due(&session);
+
         // Read and not changed: extend the stored session's life, and nothing
         // more. Writing it back would restore it if another request had
         // logged it out meanwhile — the page's background polling, finishing
         // after the logout, undoing it. A client-side store has nothing
-        // stored to extend; its cookie is the session and is re-sent below.
-        if !session.needs_write() && !self.store.is_client_side() {
-            let id = session.id();
-            // Touched under an interval ago by this process: the expiry is
-            // already about as far out as this touch would put it.
-            if !self.touches.due(&id) {
-                return match self.store.encode_lasting(
-                    &id,
-                    &SessionData::default(),
-                    self.config.lifetime.to_std().unwrap_or_default(),
-                ) {
-                    Ok(value) => response.with_cookie(&self.cookie(&value)),
-                    Err(_) => response,
-                };
+        // stored to extend; its cookie is the session, re-sent when due.
+        if !session.needs_write() {
+            if !client_side {
+                return self.touch(response, &session.id(), carried.as_deref(), due).await;
             }
-            if let Err(e) = self.store.touch(&id).await {
-                tracing::error!(error = %e, "could not refresh the session's expiry");
-                report(SessionFailed::new(e, "touch")).await;
+            if !due {
                 return response;
             }
-            return match self.store.encode_lasting(
-                &id,
-                &SessionData::default(),
-                self.config.lifetime.to_std().unwrap_or_default(),
-            ) {
-                Ok(value) => response.with_cookie(&self.cookie(&value)),
-                Err(_) => response,
-            };
+        }
+
+        // A client-side session is its cookie, so a change is a new one. A
+        // stored one is named by it: the browser needs it when the name is not
+        // the one it sent, and now and then to keep it from expiring.
+        let sends = client_side
+            || due
+            || self.reference(&session.id()).ok().as_deref() != carried.as_deref();
+        if sends {
+            session.mark_cookie_sent(chrono::Utc::now().timestamp());
         }
 
         match self.save(&session, stored.as_deref()).await {
-            Ok(value) => {
+            Ok(Some(value)) => {
                 // A write sets a fresh expiry; no touch is due for an interval.
                 self.touches.record(&session.id());
-                response.with_cookie(&self.cookie(&value))
+                if sends {
+                    self.send(response, &value)
+                } else {
+                    response
+                }
             }
+            // Removed while this request ran: signed out, or replaced by the
+            // session of a sign-in. The cookie names nothing now, and the
+            // browser may already hold the next one.
+            Ok(None) => response,
             Err(e) => {
                 // The response is already built and is very likely correct; the
                 // cost of a failed save is a lost session, not a wrong page.
@@ -664,6 +783,252 @@ mod tests {
         assert!(store.read(&id).await.unwrap().is_none(), "the logged-out session stays gone");
     }
 
+    /// The session cookie a client holds, the way a browser does: whatever the
+    /// last response to **arrive** said.
+    fn receive(jar: &mut Option<String>, response: &Response) {
+        if let Some(value) = session_cookie(response) {
+            *jar = Some(value);
+        }
+    }
+
+    fn carrying(id: &str) -> Request {
+        Request::builder().header("cookie", &format!("rainier_session={id}")).build()
+    }
+
+    /// A visitor with an anonymous session: the id their browser holds.
+    async fn visitor(start: &Arc<StartSession>) -> String {
+        let response = run(start, Request::builder().build(), |request| {
+            Box::pin(async move {
+                request.session().unwrap().put("visitor", "somebody").unwrap();
+                Response::text("ok")
+            })
+        })
+        .await;
+        session_cookie(&response).expect("an anonymous session")
+    }
+
+    async fn sign_in(start: &Arc<StartSession>, id: &str) -> Response {
+        run(start, carrying(id), |request| {
+            Box::pin(async move {
+                let session = request.session().unwrap();
+                session.regenerate();
+                session.put("user_id", 42u64).unwrap();
+                Response::text("signed in")
+            })
+        })
+        .await
+    }
+
+    /// Run `background` under the visitor's cookie so that it reads the
+    /// session before a sign-in replaces it and answers after, and return the
+    /// cookie the browser ends up with, and the one the sign-in issued.
+    async fn answered_after_a_sign_in<F>(
+        start: &Arc<StartSession>,
+        background: F,
+    ) -> (Option<String>, String)
+    where
+        F: Fn(&Request) + Send + Sync + 'static,
+    {
+        let anonymous = visitor(start).await;
+        let mut jar = Some(anonymous.clone());
+
+        let loaded = Arc::new(tokio::sync::Notify::new());
+        let finish = Arc::new(tokio::sync::Notify::new());
+        let background = Arc::new(background);
+        let in_flight = tokio::spawn({
+            let (start, loaded, finish) =
+                (Arc::clone(start), Arc::clone(&loaded), Arc::clone(&finish));
+            let request = carrying(&anonymous);
+            async move {
+                run(&start, request, move |request| {
+                    let (loaded, finish) = (Arc::clone(&loaded), Arc::clone(&finish));
+                    let background = Arc::clone(&background);
+                    Box::pin(async move {
+                        loaded.notify_one();
+                        finish.notified().await;
+                        background(&request);
+                        Response::text("polled")
+                    })
+                })
+                .await
+            }
+        });
+        loaded.notified().await;
+
+        let signed_in = sign_in(start, &anonymous).await;
+        let issued = session_cookie(&signed_in).expect("a sign-in issues a new id");
+        receive(&mut jar, &signed_in);
+
+        finish.notify_one();
+        receive(&mut jar, &in_flight.await.unwrap());
+        (jar, issued)
+    }
+
+    #[tokio::test]
+    async fn a_request_in_flight_during_a_sign_in_does_not_put_the_old_cookie_back() {
+        let (start, store) = middleware();
+        let (jar, issued) = answered_after_a_sign_in(&start, |_| {}).await;
+
+        assert_eq!(jar.as_deref(), Some(issued.as_str()), "the browser lost its sign-in");
+        assert_eq!(store.read(&issued).await.unwrap().unwrap().values["user_id"], 42);
+    }
+
+    #[tokio::test]
+    async fn nor_does_one_that_wrote_to_the_session_it_read() {
+        let (start, _store) = middleware();
+        let (jar, issued) = answered_after_a_sign_in(&start, |request| {
+            request.session().unwrap().put("seen", true).unwrap();
+        })
+        .await;
+
+        assert_eq!(jar.as_deref(), Some(issued.as_str()), "the browser lost its sign-in");
+    }
+
+    /// Sent before the browser had the new cookie, and read after the old
+    /// session was gone. It names nothing, so it used to be given a session of
+    /// its own, whose cookie replaced the one the sign-in had just issued.
+    #[tokio::test]
+    async fn a_request_that_arrives_just_after_a_sign_in_does_not_start_another_session() {
+        let (start, store) = middleware();
+        let anonymous = visitor(&start).await;
+        let mut jar = Some(anonymous.clone());
+
+        let signed_in = sign_in(&start, &anonymous).await;
+        let issued = session_cookie(&signed_in).unwrap();
+        receive(&mut jar, &signed_in);
+        let stored = store.len();
+
+        let late = run(&start, carrying(&anonymous), |request| {
+            Box::pin(async move {
+                request.session().unwrap().put("visitor", "somebody").unwrap();
+                Response::text("ok")
+            })
+        })
+        .await;
+        receive(&mut jar, &late);
+
+        assert_eq!(jar.as_deref(), Some(issued.as_str()), "the browser lost its sign-in");
+        assert_eq!(store.len(), stored, "and a session nobody holds was stored");
+    }
+
+    /// The one request under a replaced id that has something to say about the
+    /// cookie: it starts a session of its own.
+    #[tokio::test]
+    async fn signing_in_under_a_replaced_id_still_works() {
+        let (start, store) = middleware();
+        let anonymous = visitor(&start).await;
+        sign_in(&start, &anonymous).await;
+
+        let again = session_cookie(&sign_in(&start, &anonymous).await).expect("a new cookie");
+        assert_eq!(store.read(&again).await.unwrap().unwrap().values["user_id"], 42);
+    }
+
+    /// What is remembered of a replaced id must never lead to the session that
+    /// replaced it: the id may be one an attacker planted before the sign-in.
+    #[tokio::test]
+    async fn a_replaced_id_reaches_nothing() {
+        let (start, _store) = middleware();
+        let planted = visitor(&start).await;
+        sign_in(&start, &planted).await;
+
+        let response = run(&start, carrying(&planted), |request| {
+            let session = request.session().unwrap().all();
+            Box::pin(async move { Response::text(format!("{session:?}")) })
+        })
+        .await;
+
+        assert!(response.header("set-cookie").is_none());
+        let body = response.into_http().into_body().collect().await.unwrap();
+        assert_eq!(body, "{}", "an old id must not show a signed-in session");
+    }
+
+    /// The same in-flight request, for a session whose cookie is due to be
+    /// renewed: only one that is still stored is.
+    #[tokio::test]
+    async fn a_cookie_is_not_renewed_for_a_session_that_is_gone() {
+        let store = Arc::new(MemorySessionStore::default());
+        let start = Arc::new(
+            StartSession::new(Arc::clone(&store) as Arc<dyn SessionStore>).touch_every_request(),
+        );
+        let (jar, issued) = answered_after_a_sign_in(&start, |_| {}).await;
+
+        assert_eq!(jar.as_deref(), Some(issued.as_str()), "the browser lost its sign-in");
+    }
+
+    async fn read_under(start: &Arc<StartSession>, id: &str) -> Response {
+        run(start, carrying(id), |_| Box::pin(async { Response::text("ok") })).await
+    }
+
+    #[tokio::test]
+    async fn an_unchanged_session_does_not_send_its_cookie_again() {
+        let (start, _store) = middleware();
+        let id = visitor(&start).await;
+        assert!(read_under(&start, &id).await.header("set-cookie").is_none());
+    }
+
+    /// Renewed all the same before the browser would drop it, or somebody
+    /// here every day would be signed out a lifetime after signing in.
+    #[tokio::test]
+    async fn a_cookie_is_renewed_once_it_is_a_twentieth_of_its_life_old() {
+        // Two hours, so six minutes.
+        let now = chrono::Utc::now().timestamp();
+        for (sent, renewed) in [
+            (Some(now - 300), false),
+            (Some(now - 420), true),
+            // From a replica whose clock is ahead.
+            (Some(now + 5), false),
+            // Written before cookies were recorded.
+            (None, true),
+        ] {
+            let (start, store) = middleware();
+            let id = crate::generate_session_id();
+            let mut data = SessionData { cookie_sent: sent, ..SessionData::default() };
+            data.values.insert("visitor".into(), "somebody".into());
+            store.write(&id, &data).await.unwrap();
+
+            let sent_again = session_cookie(&read_under(&start, &id).await);
+            assert_eq!(sent_again, renewed.then_some(id), "sent {sent:?}, now {now}");
+        }
+    }
+
+    /// A write that renews the cookie records it, so the next one need not.
+    #[tokio::test]
+    async fn a_write_renews_a_cookie_that_is_due_and_only_then() {
+        let (start, store) = middleware();
+        let id = crate::generate_session_id();
+        let mut data = SessionData::default();
+        data.values.insert("visitor".into(), "somebody".into());
+        store.write(&id, &data).await.unwrap();
+
+        let write = |request: Request| -> BoxedFuture<Response> {
+            Box::pin(async move {
+                request.session().unwrap().put("page", 2).unwrap();
+                Response::text("ok")
+            })
+        };
+        let first = run(&start, carrying(&id), write).await;
+        assert_eq!(session_cookie(&first), Some(id.clone()));
+        let second = run(&start, carrying(&id), write).await;
+        assert_eq!(session_cookie(&second), None);
+        assert_eq!(store.read(&id).await.unwrap().unwrap().values["page"], 2, "still written");
+    }
+
+    /// A session kept in the cookie has nothing stored to protect it, so the
+    /// old cookie coming back would be the old session itself.
+    #[tokio::test]
+    async fn a_client_side_session_is_not_sent_again_unchanged_either() {
+        use rainier_crypt::{Encryption, Key, KeyRing};
+
+        let store =
+            crate::CookieSessionStore::new(Encryption::from_keys(KeyRing::new(Key::generate())));
+        let start = Arc::new(StartSession::new(Arc::new(store)));
+        let cookie = visitor(&start).await;
+        assert!(read_under(&start, &cookie).await.header("set-cookie").is_none());
+
+        let (jar, issued) = answered_after_a_sign_in(&start, |_| {}).await;
+        assert_eq!(jar, Some(issued), "the browser lost its sign-in");
+    }
+
     #[tokio::test]
     async fn a_session_that_was_only_read_has_its_expiry_extended() {
         let (start, store) = middleware();
@@ -686,7 +1051,7 @@ mod tests {
         )
         .await;
 
-        assert_eq!(session_cookie(&second).as_deref(), Some(id.as_str()), "the cookie is renewed");
+        assert_eq!(session_cookie(&second), None, "the cookie was sent a moment ago");
         assert_eq!(store.read(&id).await.unwrap().unwrap().values["user_id"], 7, "the data stays");
     }
 
@@ -717,15 +1082,20 @@ mod tests {
         fn destroy<'a>(&'a self, id: &'a str) -> rainier_support::BoxFuture<'a, Result<()>> {
             self.inner.destroy(id)
         }
-        fn touch<'a>(&'a self, id: &'a str) -> rainier_support::BoxFuture<'a, Result<()>> {
+        fn touch<'a>(&'a self, id: &'a str) -> rainier_support::BoxFuture<'a, Result<bool>> {
             self.touches.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             self.inner.touch(id)
         }
     }
 
     /// Log in, then make `reads` requests that only read the session. Returns
-    /// how many touches the store was asked for.
-    async fn touches_for(start: StartSession, store: &Arc<CountingStore>, reads: usize) -> usize {
+    /// how many touches the store was asked for, and how many of the responses
+    /// renewed the cookie.
+    async fn touches_for(
+        start: StartSession,
+        store: &Arc<CountingStore>,
+        reads: usize,
+    ) -> (usize, usize) {
         let start = Arc::new(start);
         let first = run(&start, Request::builder().build(), |request| {
             Box::pin(async move {
@@ -735,6 +1105,7 @@ mod tests {
         })
         .await;
         let id = session_cookie(&first).unwrap();
+        let mut renewed = 0;
 
         for _ in 0..reads {
             let response = run(
@@ -746,9 +1117,12 @@ mod tests {
                 },
             )
             .await;
-            assert_eq!(session_cookie(&response).as_deref(), Some(id.as_str()), "still renewed");
+            if let Some(cookie) = session_cookie(&response) {
+                assert_eq!(cookie, id, "renewed as the session it is");
+                renewed += 1;
+            }
         }
-        store.touches.load(std::sync::atomic::Ordering::SeqCst)
+        (store.touches.load(std::sync::atomic::Ordering::SeqCst), renewed)
     }
 
     #[tokio::test]
@@ -758,7 +1132,7 @@ mod tests {
 
         // The login wrote the session, which set its expiry: none of the reads
         // inside the next interval needs to move it.
-        assert_eq!(touches_for(start, &store, 5).await, 0);
+        assert_eq!(touches_for(start, &store, 5).await, (0, 0));
     }
 
     #[tokio::test]
@@ -767,7 +1141,7 @@ mod tests {
         let start =
             StartSession::new(Arc::clone(&store) as Arc<dyn SessionStore>).touch_every_request();
 
-        assert_eq!(touches_for(start, &store, 5).await, 5);
+        assert_eq!(touches_for(start, &store, 5).await, (5, 5));
     }
 
     #[tokio::test]

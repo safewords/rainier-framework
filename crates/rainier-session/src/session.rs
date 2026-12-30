@@ -35,6 +35,14 @@ pub struct SessionData {
     /// readable during the next one and deleted at the end of it.
     #[serde(default)]
     pub flash: Vec<String>,
+
+    /// When the browser was last sent this session's cookie, in Unix seconds.
+    ///
+    /// [`StartSession`](crate::StartSession)'s own note: it is what lets it
+    /// renew the cookie now and then instead of on every response. `None` for
+    /// a session no cookie was recorded for, whose cookie is then due.
+    #[serde(default, rename = "sent", skip_serializing_if = "Option::is_none")]
+    pub cookie_sent: Option<i64>,
 }
 
 #[derive(Debug)]
@@ -47,6 +55,8 @@ struct State {
     /// Flashed by this request: readable in the next one.
     flash_new: Vec<String>,
     dirty: bool,
+    /// See [`SessionData::cookie_sent`].
+    cookie_sent: Option<i64>,
     /// Ids superseded by [`Session::regenerate`] or
     /// [`Session::invalidate`], for the middleware to delete.
     superseded: Vec<String>,
@@ -81,6 +91,7 @@ impl Session {
                 flash_old: data.flash,
                 flash_new: Vec::new(),
                 dirty: false,
+                cookie_sent: data.cookie_sent,
                 superseded: Vec::new(),
             })),
         }
@@ -285,6 +296,17 @@ impl Session {
 
     // --- persistence -------------------------------------------------------
 
+    /// When the browser was last sent this session's cookie.
+    pub(crate) fn cookie_sent(&self) -> Option<i64> {
+        self.lock().cookie_sent
+    }
+
+    /// Record that this response carries the cookie. Not a change to the
+    /// session: it is stored by the write that sends it, and causes none.
+    pub(crate) fn mark_cookie_sent(&self, at: i64) {
+        self.lock().cookie_sent = Some(at);
+    }
+
     /// Ids this session has left behind, for the store to delete.
     #[must_use]
     pub fn superseded_ids(&self) -> Vec<String> {
@@ -310,7 +332,7 @@ impl Session {
         let flash = std::mem::take(&mut state.flash_new);
         state.flash_old.clone_from(&flash);
 
-        SessionData { values: state.values.clone(), flash }
+        SessionData { values: state.values.clone(), flash, cookie_sent: state.cookie_sent }
     }
 }
 

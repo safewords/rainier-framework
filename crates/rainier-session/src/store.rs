@@ -56,9 +56,41 @@ pub trait SessionStore: Send + Sync + 'static {
         })
     }
 
+    /// Remove a session whose place another has taken — a sign-in or a
+    /// sign-out gave the browser a new id — and remember for `window` that
+    /// this id was replaced, for [`was_superseded`](Self::was_superseded).
+    ///
+    /// Only *that* it was replaced, never by what. The old id may be one an
+    /// attacker planted (see [`Session::regenerate`](crate::Session::regenerate)),
+    /// and nothing may lead from it to the signed-in session.
+    ///
+    /// The default removes the session and remembers nothing.
+    fn supersede<'a>(
+        &'a self,
+        id: &'a str,
+        window: std::time::Duration,
+    ) -> BoxFuture<'a, Result<()>> {
+        let _ = window;
+        self.destroy(id)
+    }
+
+    /// Whether [`supersede`](Self::supersede) replaced this id within its
+    /// window. Asked only about an id nothing is stored under.
+    ///
+    /// A request can be on its way when the browser's session is replaced, and
+    /// arrives naming the old one. Answering `true` keeps the middleware from
+    /// starting a new session for it, whose cookie would take the place of the
+    /// one the browser was just given.
+    ///
+    /// The default is `false`, for a store that remembers nothing.
+    fn was_superseded<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<bool>> {
+        let _ = id;
+        Box::pin(async { Ok(false) })
+    }
+
     /// Refresh the expiry of a session that is **still stored**, without
     /// writing its data — what a request that only read its session does
-    /// at the end.
+    /// at the end. `false` when it is no longer there.
     ///
     /// Never creates one. A request that loaded the session before another
     /// request logged it out must not write it back: that is how a logout
@@ -70,12 +102,13 @@ pub trait SessionStore: Send + Sync + 'static {
     /// leaves that race open only between the two calls. A store that can
     /// extend an expiry in place (a database row, a map under a lock)
     /// overrides it to close it.
-    fn touch<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<()>> {
+    fn touch<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<bool>> {
         Box::pin(async move {
-            if let Some(data) = self.read(id).await? {
-                self.write(id, &data).await?;
-            }
-            Ok(())
+            let Some(data) = self.read(id).await? else {
+                return Ok(false);
+            };
+            self.write(id, &data).await?;
+            Ok(true)
         })
     }
 
@@ -148,6 +181,8 @@ pub fn is_well_formed(id: &str) -> bool {
 /// a bug in your login code and is not.
 pub struct MemorySessionStore {
     entries: Mutex<HashMap<String, Entry>>,
+    /// Ids another session replaced, and until when that is remembered.
+    superseded: Mutex<HashMap<String, DateTime<Utc>>>,
     lifetime: Duration,
 }
 
@@ -167,7 +202,11 @@ impl MemorySessionStore {
     /// Sessions expiring after `lifetime`.
     #[must_use]
     pub fn new(lifetime: Duration) -> Self {
-        Self { entries: Mutex::new(HashMap::new()), lifetime }
+        Self {
+            entries: Mutex::new(HashMap::new()),
+            superseded: Mutex::new(HashMap::new()),
+            lifetime,
+        }
     }
 
     /// How many sessions are held, expired ones included.
@@ -239,15 +278,44 @@ impl SessionStore for MemorySessionStore {
         })
     }
 
-    fn touch<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<()>> {
+    fn supersede<'a>(
+        &'a self,
+        id: &'a str,
+        window: std::time::Duration,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            let now = Utc::now();
+            let until = now + Duration::from_std(window).unwrap_or_default();
+            {
+                let mut superseded =
+                    self.superseded.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                superseded.retain(|_, until| *until > now);
+                superseded.insert(id.to_string(), until);
+            }
+            self.destroy(id).await
+        })
+    }
+
+    fn was_superseded<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(async move {
+            let superseded =
+                self.superseded.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            Ok(superseded.get(id).is_some_and(|until| *until > Utc::now()))
+        })
+    }
+
+    fn touch<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<bool>> {
         Box::pin(async move {
             let now = Utc::now();
             let mut entries =
                 self.entries.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            if let Some(entry) = entries.get_mut(id).filter(|entry| entry.expires_at > now) {
-                entry.expires_at = now + self.lifetime;
+            match entries.get_mut(id).filter(|entry| entry.expires_at > now) {
+                Some(entry) => {
+                    entry.expires_at = now + self.lifetime;
+                    Ok(true)
+                }
+                None => Ok(false),
             }
-            Ok(())
         })
     }
 
@@ -276,7 +344,25 @@ mod tests {
     fn data(user: u64) -> SessionData {
         let mut values = serde_json::Map::new();
         values.insert("user_id".into(), user.into());
-        SessionData { values, flash: Vec::new() }
+        SessionData { values, ..SessionData::default() }
+    }
+
+    #[tokio::test]
+    async fn a_replaced_session_is_gone_and_remembered_for_its_window() {
+        let store = MemorySessionStore::default();
+        let window = std::time::Duration::from_millis(80);
+        store.write("abc", &data(42)).await.unwrap();
+        assert!(store.touch("abc").await.unwrap(), "stored");
+        assert!(!store.was_superseded("abc").await.unwrap());
+
+        store.supersede("abc", window).await.unwrap();
+        assert!(store.read("abc").await.unwrap().is_none(), "the session is removed");
+        assert!(!store.touch("abc").await.unwrap(), "and cannot be extended");
+        assert!(store.was_superseded("abc").await.unwrap());
+        assert!(!store.was_superseded("abd").await.unwrap(), "another id is not");
+
+        tokio::time::sleep(window * 2).await;
+        assert!(!store.was_superseded("abc").await.unwrap(), "forgotten once it is over");
     }
 
     #[tokio::test]

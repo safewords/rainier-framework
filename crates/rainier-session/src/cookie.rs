@@ -255,7 +255,7 @@ mod tests {
     fn data(user: u64) -> SessionData {
         let mut values = serde_json::Map::new();
         values.insert("user_id".into(), user.into());
-        SessionData { values, flash: vec!["status".to_string()] }
+        SessionData { values, flash: vec!["status".to_string()], ..SessionData::default() }
     }
 
     #[test]
@@ -379,7 +379,7 @@ mod tests {
         values.insert("cart".into(), serde_json::json!("x".repeat(8000)));
 
         let err = store
-            .encode(&generate_session_id(), &SessionData { values, flash: Vec::new() })
+            .encode(&generate_session_id(), &SessionData { values, ..SessionData::default() })
             .unwrap_err();
 
         assert!(err.message().contains("3500"), "{}", err.message());

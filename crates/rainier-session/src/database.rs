@@ -164,10 +164,11 @@ impl SessionStore for DatabaseSessionStore {
 
     /// One `UPDATE … WHERE id = ?`: a row deleted by a logout matches
     /// nothing, so it cannot come back.
-    fn touch<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<()>> {
+    fn touch<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<bool>> {
         Box::pin(async move {
             let now = Utc::now();
-            self.rows
+            let extended = self
+                .rows
                 .update_matching(
                     Criteria::new().where_eq("id", id).where_gt("expires_at", now),
                     vec![
@@ -176,13 +177,47 @@ impl SessionStore for DatabaseSessionStore {
                     ],
                 )
                 .await?;
-            Ok(())
+            Ok(extended > 0)
+        })
+    }
+
+    /// The note is a row of its own, under a key no session id can take, and
+    /// expires and is pruned like any other. Written before the session is
+    /// removed, so a request that no longer finds the session finds the note.
+    fn supersede<'a>(
+        &'a self,
+        id: &'a str,
+        window: std::time::Duration,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            let now = Utc::now();
+            let note = SessionRow {
+                id: superseded_key(id),
+                payload: "{}".to_string(),
+                expires_at: now + Duration::from_std(window).unwrap_or_default(),
+                updated_at: now,
+            };
+            self.rows.upsert(&note, &["id"], &["expires_at", "updated_at"]).await?;
+            self.destroy(id).await
+        })
+    }
+
+    fn was_superseded<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(async move {
+            let note = self.rows.find(superseded_key(id).into()).await?;
+            Ok(note.is_some_and(|note| note.expires_at > Utc::now()))
         })
     }
 
     fn gc(&self) -> BoxFuture<'_, Result<u64>> {
         Box::pin(async move { self.prune().await })
     }
+}
+
+/// The key the note that `id` was replaced is kept under. A session id is 64
+/// hexadecimal characters, so no cookie can name one of these.
+fn superseded_key(id: &str) -> String {
+    format!("superseded:{id}")
 }
 
 impl std::fmt::Debug for DatabaseSessionStore {
@@ -229,6 +264,33 @@ mod tests {
         let store = DatabaseSessionStore::new(db);
 
         assert!(store.read("nope").await.unwrap().is_none());
+    }
+
+    /// In that order: with the session removed first, a request arriving
+    /// between the two would find neither, and start a session of its own.
+    #[tokio::test]
+    async fn a_replaced_session_is_noted_before_it_is_removed() {
+        let (db, connection) = fake_database(MemoryConnection::new(Dialect::Sqlite));
+        let store = DatabaseSessionStore::new(db);
+        let id = crate::generate_session_id();
+
+        store.supersede(&id, std::time::Duration::from_secs(10)).await.unwrap();
+
+        let statements = connection.statements();
+        assert_eq!(statements.len(), 2, "{statements:?}");
+        assert!(statements[0].to_uppercase().starts_with("INSERT"), "{}", statements[0]);
+        assert!(statements[1].to_uppercase().starts_with("DELETE"), "{}", statements[1]);
+        assert!(!crate::store::is_well_formed(&superseded_key(&id)), "a cookie could name it");
+        assert!(!store.was_superseded(&id).await.unwrap(), "no row, no note");
+    }
+
+    #[tokio::test]
+    async fn a_touch_says_whether_the_row_was_there() {
+        for (rows, stored) in [(0, false), (1, true)] {
+            let (db, _) =
+                fake_database(MemoryConnection::new(Dialect::Sqlite).with_outcome(rows, 0));
+            assert_eq!(DatabaseSessionStore::new(db).touch("abc").await.unwrap(), stored);
+        }
     }
 
     #[tokio::test]
