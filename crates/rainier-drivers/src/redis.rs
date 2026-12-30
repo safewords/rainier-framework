@@ -38,9 +38,61 @@ use std::time::Duration;
 
 use rainier_support::{Error, Result};
 use redis::aio::MultiplexedConnection;
-use redis::{Cmd, FromRedisValue};
+use redis::io::tcp::{socket2::TcpKeepalive, TcpSettings};
+use redis::{Cmd, FromRedisValue, IntoConnectionInfo};
 
 use crate::SharedRedis;
+
+/// How long a socket may be idle before the operating system asks the other
+/// end whether it is still there, and how long it waits between asking again.
+///
+/// A server whose machine or network goes away closes nothing. A command it
+/// had already taken, or a subscriber that only ever reads, then waits on a
+/// socket nobody will write to again, with no error to recover from. This is
+/// what turns that into one. It says nothing about a server that is there and
+/// slow: see [`RedisSettings::response_timeout`] for that.
+const KEEPALIVE_IDLE: Duration = Duration::from_secs(15);
+const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(5);
+
+/// How long sent bytes may go unacknowledged before the socket is given up.
+/// Linux otherwise goes on resending for about a quarter of an hour.
+#[cfg(target_os = "linux")]
+const UNACKNOWLEDGED_FOR: Duration = Duration::from_secs(30);
+
+/// How many times a cluster connection dials a node it lost before leaving it
+/// out: about six seconds, a refusal being immediate.
+///
+/// Without a limit it dials for as long as its slot map names the address, and
+/// a node that came back at another one is named until something makes the
+/// client read the map again. A node left out by mistake is dialled again by
+/// the first command redirected to it, and by the next refresh.
+#[cfg(feature = "redis-cluster")]
+const NODE_REPAIR_ATTEMPTS: std::num::NonZeroUsize = std::num::NonZeroUsize::new(10).unwrap();
+
+/// How long a subscription may hear nothing before it asks the server for a
+/// sign of life, and how long it waits for one.
+const SUBSCRIPTION_QUIET: Duration = Duration::from_secs(15);
+const SUBSCRIPTION_ANSWER: Duration = Duration::from_secs(5);
+
+/// How long opening a subscription may take where no connect timeout was
+/// declared. A subscriber runs in a loop that tries again, and one attempt that
+/// never ends is a loop that has stopped.
+const SUBSCRIBE_WITHIN: Duration = Duration::from_secs(10);
+
+/// The socket options every connection is opened with.
+fn tcp_settings() -> TcpSettings {
+    let settings = TcpSettings::default().set_keepalive(
+        TcpKeepalive::new().with_time(KEEPALIVE_IDLE).with_interval(KEEPALIVE_INTERVAL),
+    );
+    #[cfg(target_os = "linux")]
+    let settings = settings.set_user_timeout(UNACKNOWLEDGED_FOR);
+    settings
+}
+
+/// A client for one server, with [`tcp_settings`].
+fn single_client(url: &str) -> redis::RedisResult<redis::Client> {
+    redis::Client::open(url.into_connection_info()?.set_tcp_settings(tcp_settings()))
+}
 
 /// How the connector reaches Redis.
 #[derive(Clone)]
@@ -657,7 +709,7 @@ impl RedisConnector {
     pub fn open_with(url: &str, settings: RedisSettings) -> Result<Self> {
         settings.validate()?;
 
-        let client = redis::Client::open(url).map_err(|e| {
+        let client = single_client(url).map_err(|e| {
             // The URL frequently contains a password, so it is not echoed.
             Error::internal(format!("could not open a Redis client: {e}"))
         })?;
@@ -719,10 +771,11 @@ impl RedisConnector {
         let count = seeds.len();
         let first_seed = seeds[0].clone();
 
-        // The builder even when nothing is declared: `ClusterClient::new` is
-        // this with no options set, so an application that declares nothing
-        // gets the client it got before.
-        let mut builder = redis::cluster::ClusterClient::builder(seeds);
+        // No timeout is set that was not declared. What is set regardless is
+        // what notices a node that has gone and stops looking for it.
+        let mut builder = redis::cluster::ClusterClient::builder(seeds)
+            .tcp_settings(tcp_settings())
+            .max_connection_attempts(NODE_REPAIR_ATTEMPTS);
         if let Some(timeout) = settings.connect_timeout_period() {
             builder = builder.connection_timeout(timeout);
         }
@@ -770,13 +823,33 @@ impl RedisConnector {
     /// `SPUBLISH` — so a subscriber attached to any single node receives what
     /// every node publishes.
     ///
+    /// # A server that goes away
+    ///
+    /// A subscriber only reads, so it would never find out about a server that
+    /// vanished without closing the socket. One that has heard nothing for 15
+    /// seconds therefore sends a `PING`, and ends if that is not answered
+    /// within five.
+    ///
     /// # Errors
     ///
-    /// When the connection cannot be opened or the subscribe is refused.
+    /// When the connection cannot be opened or the subscribe is refused, or
+    /// both are not done within the
+    /// [connect timeout](RedisSettings::connect_timeout), ten seconds where none
+    /// is declared.
     pub async fn subscribe(&self, pattern: &str) -> Result<RedisSubscription> {
+        let within = self.settings.connect_timeout_period().unwrap_or(SUBSCRIBE_WITHIN);
+        tokio::time::timeout(within, self.open_subscription(pattern)).await.unwrap_or_else(|_| {
+            Err(Error::service_unavailable(format!(
+                "could not subscribe to `{pattern}`: Redis did not answer within {}ms",
+                within.as_millis()
+            )))
+        })
+    }
+
+    async fn open_subscription(&self, pattern: &str) -> Result<RedisSubscription> {
         // Built here rather than reusing `backend`: a cluster client cannot
         // hand out a plain pub/sub connection, and this needs a plain one.
-        let client = redis::Client::open(self.pubsub_url.as_str()).map_err(|e| {
+        let client = single_client(&self.pubsub_url).map_err(|e| {
             // Never echoed — a Redis URL routinely carries a password.
             Error::internal(format!("could not open a Redis subscriber: {e}"))
         })?;
@@ -789,7 +862,14 @@ impl RedisConnector {
             Error::service_unavailable(format!("could not subscribe to `{pattern}`: {e}"))
         })?;
 
-        Ok(RedisSubscription { stream: pubsub.into_on_message() })
+        let (sink, stream) = pubsub.split();
+        Ok(RedisSubscription {
+            sink,
+            stream,
+            quiet: SUBSCRIPTION_QUIET,
+            answer: SUBSCRIPTION_ANSWER,
+            ended: false,
+        })
     }
 
     /// Where [`subscribe`](Self::subscribe) connects.
@@ -855,6 +935,34 @@ impl RedisConnector {
                 .await
                 .map(RedisConnection::Cluster)
                 .map_err(redis_error),
+        }
+    }
+
+    /// A connection that opens on its first command, and re-opens itself.
+    ///
+    /// Has to be called inside a Tokio runtime.
+    pub(crate) fn connect_later(&self) -> RedisConnection {
+        match &self.backend {
+            Backend::Single(client) => {
+                let config =
+                    self.settings.manager_config(self.settings.reconnection().unwrap_or_default());
+                RedisConnection::Reconnecting(
+                    redis::aio::ConnectionManager::new_lazy_with_config(client.clone(), config)
+                        .expect("only resubscribing without a push sender is refused"),
+                )
+            }
+            #[cfg(feature = "redis-cluster")]
+            Backend::Cluster(client) => {
+                // The timeouts again: a configuration replaces the client's.
+                let mut config = redis::cluster::ClusterConfig::new();
+                if let Some(timeout) = self.settings.connect_timeout_period() {
+                    config = config.set_connection_timeout(timeout);
+                }
+                if let Some(timeout) = self.settings.response_timeout_period() {
+                    config = config.set_response_timeout(timeout);
+                }
+                RedisConnection::Cluster(client.get_pending_async_connection_with_config(config))
+            }
         }
     }
 
@@ -1490,9 +1598,10 @@ enum Source {
     /// One handed in by the caller, used as it is for the client's life.
     Fixed(RedisConnection),
     /// Opened through a connector, and replaced after a failure that was the
-    /// connection's — see [`SharedRedis`]. `initial` is only what
-    /// [`RedisClient::connection`] falls back to while no connection is open.
-    Healing { shared: SharedRedis, initial: RedisConnection },
+    /// connection's — see [`SharedRedis`]. Nothing here keeps a connection of
+    /// its own: one that has been replaced has to close, and a cluster
+    /// connection somebody still holds goes on dialling the nodes it lost.
+    Healing(SharedRedis),
 }
 
 impl RedisClient {
@@ -1520,8 +1629,8 @@ impl RedisClient {
             return Ok(Self::new(connector.connect().await?));
         }
         let shared = SharedRedis::new(connector.clone());
-        let initial = shared.connection().await?;
-        Ok(Self { source: Source::Healing { shared, initial } })
+        shared.connection().await?;
+        Ok(Self { source: Source::Healing(shared) })
     }
 
     /// Use a connection you already have — the point of sharing one connector
@@ -1540,7 +1649,7 @@ impl RedisClient {
     pub fn is_cluster(&self) -> bool {
         match &self.source {
             Source::Fixed(connection) => connection.is_cluster(),
-            Source::Healing { shared, .. } => shared.is_cluster(),
+            Source::Healing(shared) => shared.is_cluster(),
         }
     }
 
@@ -1556,7 +1665,7 @@ impl RedisClient {
     pub fn reconnects(&self) -> bool {
         match &self.source {
             Source::Fixed(connection) => connection.reconnects(),
-            Source::Healing { .. } => true,
+            Source::Healing(_) => true,
         }
     }
 
@@ -1575,7 +1684,7 @@ impl RedisClient {
     pub(crate) async fn send<T: FromRedisValue>(&self, command: &Cmd) -> Result<T> {
         match &self.source {
             Source::Fixed(connection) => connection.clone().query(command).await,
-            Source::Healing { shared, .. } => shared.query(command).await,
+            Source::Healing(shared) => shared.query(command).await,
         }
     }
 
@@ -1586,17 +1695,16 @@ impl RedisClient {
 
     /// The connection, for a command this does not wrap.
     ///
-    /// A snapshot: the one open now, or, while none is, the first one this
-    /// client opened. A command sent on it is not bounded by the command
-    /// deadline and does not replace it when it fails, so prefer this client's
-    /// own methods where one exists.
+    /// A snapshot: the one open now, or, while none is, one that opens on its
+    /// first command and that this client then uses too. A command sent on it is
+    /// not bounded by the command deadline and does not replace it when it
+    /// fails, so prefer this client's own methods where one exists, and do not
+    /// keep it: a connection that is held is not closed when it is replaced.
     #[must_use]
     pub fn connection(&self) -> RedisConnection {
         match &self.source {
             Source::Fixed(connection) => connection.clone(),
-            Source::Healing { shared, initial } => {
-                shared.current().unwrap_or_else(|| initial.clone())
-            }
+            Source::Healing(shared) => shared.current_or_pending(),
         }
     }
 
@@ -1870,19 +1978,40 @@ mod client_tests {
 /// cancel token, because the useful lifetime of a subscriber is the lifetime of
 /// whatever is reading from it.
 pub struct RedisSubscription {
+    sink: redis::aio::PubSubSink,
     stream: redis::aio::PubSubStream,
+    quiet: Duration,
+    answer: Duration,
+    ended: bool,
 }
 
 impl RedisSubscription {
     /// The next message, or `None` when the connection has ended.
     ///
     /// `None` is not "nothing has been published" — this waits for that. It
-    /// means the socket is gone, and a long-lived reader should treat it as the
-    /// signal to resubscribe rather than as the end of the work.
+    /// means the socket is gone or the server behind it no longer answers, and
+    /// a long-lived reader should treat it as the signal to resubscribe rather
+    /// than as the end of the work.
     pub async fn next_message(&mut self) -> Option<PublishedMessage> {
         use futures_util::StreamExt;
 
-        let message = self.stream.next().await?;
+        if self.ended {
+            return None;
+        }
+        let message = loop {
+            if let Ok(next) = tokio::time::timeout(self.quiet, self.stream.next()).await {
+                break next;
+            }
+            // Quiet is what an idle channel sounds like, and a dead server.
+            let answered =
+                tokio::time::timeout(self.answer, self.sink.ping::<redis::Value>()).await;
+            if !matches!(answered, Ok(Ok(_))) {
+                tracing::warn!("a Redis subscription ended: the server no longer answers");
+                break None;
+            }
+        };
+        self.ended = message.is_none();
+        let message = message?;
         Some(PublishedMessage {
             channel: message.get_channel_name().to_string(),
             payload: message.get_payload_bytes().to_vec(),
@@ -1912,5 +2041,104 @@ impl PublishedMessage {
     #[must_use]
     pub fn text(&self) -> Option<&str> {
         std::str::from_utf8(&self.payload).ok()
+    }
+}
+
+#[cfg(test)]
+mod subscription_tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    use super::*;
+
+    /// A server that accepts a subscription and answers `PING`, until it is
+    /// told to say nothing more. Its sockets stay open either way, as they do
+    /// for a client whose server lost its network.
+    async fn server() -> (String, Arc<AtomicBool>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("redis://{}/", listener.local_addr().unwrap());
+        let silent = Arc::new(AtomicBool::new(false));
+        let says_nothing = Arc::clone(&silent);
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let says_nothing = Arc::clone(&says_nothing);
+                tokio::spawn(async move {
+                    let mut buffer = [0; 1024];
+                    while let Ok(read @ 1..) = socket.read(&mut buffer).await {
+                        if says_nothing.load(Ordering::SeqCst) {
+                            continue;
+                        }
+                        let sent = String::from_utf8_lossy(&buffer[..read]).to_uppercase();
+                        let reply = if sent.contains("PSUBSCRIBE") {
+                            "*3\r\n$10\r\npsubscribe\r\n$1\r\n*\r\n:1\r\n".to_string()
+                        } else if sent.contains("PING") {
+                            "*2\r\n$4\r\npong\r\n$0\r\n\r\n".to_string()
+                        } else {
+                            // The handshake: one `OK` for each command in it.
+                            "+OK\r\n".repeat(sent.matches('*').count())
+                        };
+                        let _ = socket.write_all(reply.as_bytes()).await;
+                    }
+                });
+            }
+        });
+        (url, silent)
+    }
+
+    #[tokio::test]
+    async fn a_subscription_ends_when_its_server_falls_silent() {
+        let (url, silent) = server().await;
+        let mut subscription = RedisConnector::open(&url).unwrap().subscribe("*").await.unwrap();
+        subscription.quiet = Duration::from_millis(100);
+        subscription.answer = Duration::from_millis(200);
+
+        // Nothing published is not a reason to end, however long it lasts.
+        tokio::time::timeout(Duration::from_millis(700), subscription.next_message())
+            .await
+            .expect_err("a quiet server that answers keeps its subscribers");
+
+        silent.store(true, Ordering::SeqCst);
+        let ended = tokio::time::timeout(Duration::from_secs(5), subscription.next_message())
+            .await
+            .expect("a silent server must not be waited on for ever");
+        assert!(ended.is_none());
+        assert!(subscription.next_message().await.is_none(), "it stays ended");
+    }
+
+    #[tokio::test]
+    async fn subscribing_to_a_silent_server_fails() {
+        let (url, silent) = server().await;
+        silent.store(true, Ordering::SeqCst);
+        let settings = RedisSettings::new().connect_timeout(Duration::from_millis(200));
+        let connector = RedisConnector::open_with(&url, settings).unwrap();
+        let refused = tokio::time::timeout(Duration::from_secs(5), connector.subscribe("*"))
+            .await
+            .expect("one attempt must end, so that the next can be made")
+            .unwrap_err();
+        assert_eq!(refused.status(), 503, "{}", refused.message());
+    }
+
+    /// A real server, quiet for several pings, then heard.
+    #[tokio::test]
+    async fn a_quiet_subscription_still_hears_what_is_published() {
+        let test = "a_quiet_subscription_still_hears_what_is_published";
+        for (server, connector) in live_servers(test).await {
+            let channel = "rainier-drivers-test:quiet";
+            let mut subscription = connector.subscribe(channel).await.unwrap();
+            subscription.quiet = Duration::from_millis(50);
+            let publisher = RedisClient::connect(&connector).await.unwrap();
+            let publishing = tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(400)).await;
+                publisher.publish(channel, b"hello").await.unwrap();
+            });
+            let heard = tokio::time::timeout(Duration::from_secs(5), subscription.next_message())
+                .await
+                .expect("the message arrives")
+                .expect("the subscription is open");
+            assert_eq!(heard.text(), Some("hello"), "{server}");
+            publishing.await.unwrap();
+        }
     }
 }
