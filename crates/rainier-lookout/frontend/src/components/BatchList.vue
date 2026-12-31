@@ -7,17 +7,16 @@ import { time, itemRoute } from '../format.js'
 
 defineProps({
   batches: { type: Array, required: true },
-  filterable: Boolean,
   loading: Boolean,
   empty: { type: String, default: 'Nothing recorded yet.' },
-  label: { type: String, default: 'Batches' },
+  label: { type: String, required: true },
 })
 
 function total(counts) {
-  return Object.values(counts || {}).reduce((sum, n) => sum + n, 0)
+  return Object.values(counts).reduce((sum, n) => sum + n, 0)
 }
 function breakdown(counts) {
-  return Object.entries(counts || {})
+  return Object.entries(counts)
     .map(([type, n]) => `${n} ${type}`)
     .join(' · ')
 }
@@ -25,7 +24,7 @@ function flags(batch) {
   const out = []
   if (batch.has_exception) out.push('exception')
   if (batch.has_slow) out.push('slow')
-  return out.concat(batch.tags || []).join(' ')
+  return out.concat(batch.tags).join(' ')
 }
 
 const columns = [
@@ -56,9 +55,7 @@ const columns = [
     :columns="columns"
     :rows="batches"
     :row-key="(b) => b.id"
-    :to="(b) => (itemRoute(b))"
-    :filterable="filterable"
-    filter-placeholder="Filter these batches…"
+    :to="itemRoute"
     :loading="loading"
     :empty="empty"
     :label="label"
@@ -74,7 +71,7 @@ const columns = [
       <template v-if="row.user_id">user {{ row.user_id }}</template>
       <span v-else class="text-zinc-500 dark:text-zinc-400">guest</span>
     </template>
-    <template #cell-flags="{ row }"><Flags :exception="row.has_exception" :slow="row.has_slow" :tags="row.tags || []" /></template>
+    <template #cell-flags="{ row }"><Flags :exception="row.has_exception" :slow="row.has_slow" :tags="row.tags" /></template>
     <template #cell-when="{ row }"><span class="text-zinc-500 dark:text-zinc-400"><TimeAgo :at="row.started_at" /></span></template>
   </DataTable>
 </template>

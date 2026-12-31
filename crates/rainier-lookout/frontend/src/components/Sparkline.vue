@@ -1,6 +1,8 @@
 <script setup>
 import { computed } from 'vue'
 
+import { count } from '../format.js'
+
 const props = defineProps({
   points: { type: Array, default: () => [] },
   color: { type: String, default: 'indigo' },
@@ -14,28 +16,25 @@ const PAD = 2.5
 const COLORS = {
   indigo: ['stroke-indigo-500 dark:stroke-indigo-400', 'fill-indigo-500 dark:fill-indigo-400'],
   rose: ['stroke-rose-500 dark:stroke-rose-400', 'fill-rose-500 dark:fill-rose-400'],
-  emerald: ['stroke-emerald-500 dark:stroke-emerald-400', 'fill-emerald-500 dark:fill-emerald-400'],
   amber: ['stroke-amber-500 dark:stroke-amber-400', 'fill-amber-500 dark:fill-amber-400'],
-  zinc: ['stroke-zinc-400 dark:stroke-zinc-500', 'fill-zinc-400 dark:fill-zinc-500'],
 }
-const tone = computed(() => COLORS[props.color] || COLORS.indigo)
+const tone = computed(() => COLORS[props.color])
 
 const coords = computed(() => {
-  const values = props.points.map((v) => (Number.isFinite(v) ? v : 0))
+  const values = props.points
   if (!values.length) return []
   const max = Math.max(...values)
-  const min = Math.min(0, ...values)
-  const span = max - min || 1
+  const span = max || 1
   const step = values.length > 1 ? (W - PAD * 2) / (values.length - 1) : 0
   return values.map((v, i) => [
     values.length > 1 ? PAD + i * step : W / 2,
-    H - PAD - ((v - min) / span) * (H - PAD * 2),
+    H - PAD - (v / span) * (H - PAD * 2),
   ])
 })
 const line = computed(() => coords.value.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' '))
-const last = computed(() => coords.value[coords.value.length - 1])
+const last = computed(() => coords.value.at(-1))
 const label = computed(() =>
-  props.points.length ? `Trend of ${props.points.length} points, latest ${props.points[props.points.length - 1]}` : 'No data',
+  props.points.length ? `Trend: highest ${count(Math.max(...props.points))}, latest ${count(props.points.at(-1))}` : 'No data',
 )
 </script>
 

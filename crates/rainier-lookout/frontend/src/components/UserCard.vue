@@ -9,17 +9,14 @@ const props = defineProps({
   guard: { type: String, default: null },
 })
 
-const id = computed(() => (props.user && props.user.id) || props.userId)
-const name = computed(() => (props.user && props.user.name) || null)
+const id = computed(() => props.user?.id || props.userId)
+const name = computed(() => props.user?.name)
 const initials = computed(() => {
-  const source = name.value || (props.user && props.user.email) || id.value || '?'
-  const words = String(source).split(/[\s@._-]+/).filter(Boolean)
-  return (words.length > 1 ? words[0][0] + words[1][0] : String(source).slice(0, 2)).toUpperCase()
+  const source = String(name.value || props.user?.email || id.value || '?')
+  const words = source.split(/[\s@._-]+/).filter(Boolean)
+  return (words.length > 1 ? words[0][0] + words[1][0] : source.slice(0, 2)).toUpperCase()
 })
-const extra = computed(() => {
-  const e = props.user && props.user.extra
-  return e && typeof e === 'object' ? Object.entries(e) : []
-})
+const extra = computed(() => Object.entries(props.user?.extra ?? {}))
 const show = (v) => (v === null || v === undefined ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v))
 </script>
 
@@ -47,7 +44,7 @@ const show = (v) => (v === null || v === undefined ? '—' : typeof v === 'objec
         </div>
         <div class="min-w-0">
           <dt class="lk-th">Email</dt>
-          <dd class="mt-0.5 text-sm break-words">{{ show(user && user.email) }}</dd>
+          <dd class="mt-0.5 text-sm break-words">{{ show(user?.email) }}</dd>
         </div>
         <div class="min-w-0">
           <dt class="lk-th">Id</dt>
@@ -57,10 +54,10 @@ const show = (v) => (v === null || v === undefined ? '—' : typeof v === 'objec
           <dt class="lk-th">Guard</dt>
           <dd class="mt-0.5 text-sm">{{ guard }}</dd>
         </div>
-        <div v-if="user && user.avatar_url" class="min-w-0">
+        <div v-if="user?.avatar_url" class="min-w-0">
           <dt class="lk-th">Avatar</dt>
           <dd class="mt-0.5 truncate text-sm">
-            <a :href="user.avatar_url" target="_blank" rel="noopener noreferrer" class="text-indigo-600 hover:underline dark:text-indigo-400">open</a>
+            <a :href="user.avatar_url" target="_blank" rel="noopener noreferrer" class="text-indigo-600 hover:underline dark:text-indigo-400">open it in a new tab</a>
           </dd>
         </div>
         <div v-for="[key, value] in extra" :key="key" class="min-w-0">

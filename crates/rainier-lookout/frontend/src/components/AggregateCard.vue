@@ -11,7 +11,7 @@ const props = defineProps({
   timed: { type: Boolean, default: true },
   // (row) => route: the primary click, normally the issue page.
   link: { type: Function, default: null },
-  // (row) => { to, label } | null: a second, smaller link on the row.
+  // (row) => { to, label }: a second, smaller link on the row.
   secondary: { type: Function, default: null },
   keyLabel: { type: String, default: 'Name' },
   loading: Boolean,
@@ -75,10 +75,9 @@ const sort = computed(() => ({ key: barKey.value, dir: 'desc' }))
       </template>
       <template #cell-more="{ row }">
         <RouterLink
-          v-if="secondary && secondary(row)"
           :to="secondary(row).to"
           class="text-xs font-medium text-indigo-600 hover:underline dark:text-indigo-400"
-        >{{ secondary(row).label }}</RouterLink>
+        >{{ secondary(row).label }}<span class="sr-only"> for {{ row.key }}</span></RouterLink>
       </template>
     </DataTable>
   </section>
