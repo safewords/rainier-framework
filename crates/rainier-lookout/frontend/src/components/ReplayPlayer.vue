@@ -65,7 +65,7 @@ async function some(promises) {
 }
 const fetchBatches = () => (props.batch ? [props.batch] : some((props.ids || [props.id]).map(async (id) => (await api.batch(id)).data)))
 
-async function load() {
+async function load({ from = 0, play = false } = {}) {
   stop()
   const mine = ++latest
   state.value = 'loading'
@@ -88,6 +88,9 @@ async function load() {
   if (mine !== latest) return
   state.value = next
   fit()
+  if (next !== 'ready') return
+  if (from) seek(from)
+  if (play) toggle()
 }
 
 function start(events) {
@@ -165,7 +168,10 @@ onBeforeUnmount(() => {
   clearInterval(ticker)
   stop()
 })
-watch(() => [props.id, props.batch, props.ids?.join()], load)
+watch(() => [props.id, props.batch], () => load())
+// A session still going on: its next piece joins the end, and what was playing
+// carries on.
+watch(() => props.ids?.join(), () => load({ from: at.value, play: playing.value }))
 </script>
 
 <template>
@@ -190,7 +196,7 @@ watch(() => [props.id, props.batch, props.ids?.join()], load)
         />
         <div v-if="state !== 'ready'" class="absolute inset-0 flex flex-col items-center justify-center gap-3 text-sm text-zinc-600" role="status">
           <p>{{ MESSAGE[state] }}</p>
-          <button v-if="state === 'unreachable'" type="button" class="lk-btn" @click="load">Try again</button>
+          <button v-if="state === 'unreachable'" type="button" class="lk-btn" @click="load()">Try again</button>
         </div>
       </div>
       <div v-if="state === 'ready'" class="flex items-center gap-3">
