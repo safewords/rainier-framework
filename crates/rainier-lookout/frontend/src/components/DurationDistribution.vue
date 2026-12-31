@@ -25,10 +25,10 @@ const props = defineProps({
   histogram: { type: Object, default: null },
   // The slowest occurrence, exactly — caps a histogram's percentiles.
   max: { type: Number, default: null },
-  height: { type: Number, default: 120 },
 })
 
 const W = 640
+const H = 120
 const SAMPLES = 200
 const TOP = 14 // room above the curve for the percentile labels
 const MARKS = [
@@ -68,14 +68,9 @@ const total = computed(() => points.value.reduce((t, p) => t + p.w, 0))
 /** The log10 at which `p` percent of the weight lies at or below. */
 function quantile(p) {
   const pts = points.value
-  if (!pts.length) return 0
   const rank = (p / 100) * total.value
   let seen = 0
-  for (const point of pts) {
-    seen += point.w
-    if (seen >= rank) return point.log
-  }
-  return pts[pts.length - 1].log
+  return pts.find((point) => (seen += point.w) >= rank).log
 }
 
 /**
@@ -99,17 +94,15 @@ const bandwidth = computed(() => {
 /** The x range: the data, plus room for the tails to come down. */
 const domain = computed(() => {
   const pts = points.value
-  if (!pts.length) return [0, 1]
   const pad = 2.5 * bandwidth.value
   return [pts[0].log - pad, pts[pts.length - 1].log + pad]
 })
 
-const xOf = (log) => ((log - domain.value[0]) / (domain.value[1] - domain.value[0] || 1)) * W
+const xOf = (log) => ((log - domain.value[0]) / (domain.value[1] - domain.value[0])) * W
 
 /** The curve: density at evenly spaced points across the domain. */
 const curve = computed(() => {
   const pts = points.value
-  if (!pts.length) return []
   const h = bandwidth.value
   const norm = 1 / (total.value * h * Math.sqrt(2 * Math.PI))
   const [lo, hi] = domain.value
@@ -127,29 +120,23 @@ const curve = computed(() => {
 })
 
 const peak = computed(() => Math.max(1e-12, ...curve.value.map((c) => c.density)))
-const yOf = (density) => props.height - 1 - (density / peak.value) * (props.height - TOP - 2)
+const yOf = (density) => H - 1 - (density / peak.value) * (H - TOP - 2)
 
 const line = computed(() =>
   curve.value.map((c, i) => `${i ? 'L' : 'M'}${xOf(c.log).toFixed(1)},${yOf(c.density).toFixed(1)}`).join(''),
 )
-const area = computed(() =>
-  curve.value.length ? `${line.value}L${W},${props.height}L0,${props.height}Z` : '',
-)
+const area = computed(() => `${line.value}L${W},${H}L0,${H}Z`)
 
 /**
  * The percentiles, from the durations rather than the curve — and from a
  * histogram the same way the page's percentile tiles read it, so the two agree.
  */
-const marks = computed(() => {
-  if (!points.value.length) return []
-  return MARKS.map((m) => {
-    const us = fromHistogram.value
-      ? Math.max(1, histogramPercentile(props.histogram, m.p, props.max ?? undefined) ?? 1)
-      : Math.round(10 ** quantile(m.p))
-    const log = Math.log10(Math.max(1, us))
-    return { ...m, log, x: xOf(log), us }
-  })
-})
+const marks = computed(() =>
+  MARKS.map((m) => {
+    const us = Math.max(1, fromHistogram.value ? histogramPercentile(props.histogram, m.p, props.max) : Math.round(10 ** quantile(m.p)))
+    return { ...m, x: xOf(Math.log10(us)), us }
+  }),
+)
 
 /**
  * Where each percentile's label sits, in percent of the width: at its line,
@@ -170,9 +157,8 @@ const labels = computed(() => {
 const ticks = computed(() => {
   const [lo, hi] = domain.value
   const out = []
-  const UNITS = ['1µs', '10µs', '100µs', '1ms', '10ms', '100ms', '1s', '10s', '100s']
   for (let k = Math.ceil(lo); k <= Math.floor(hi); k++) {
-    out.push({ x: xOf(k), label: UNITS[k] || duration(10 ** k) })
+    if (k >= 0) out.push({ x: xOf(k), label: duration(10 ** k).replace(/\.0+(?=\D)/, '') })
   }
   return out
 })
@@ -183,7 +169,6 @@ const ticks = computed(() => {
  * scale at all.
  */
 const edges = computed(() => {
-  if (!points.value.length) return []
   const [lo, hi] = domain.value
   const near = (x) => ticks.value.some((t) => Math.abs(t.x - x) < W * 0.1)
   const out = []
@@ -192,42 +177,58 @@ const edges = computed(() => {
   return out
 })
 
-// Hover: the time under the pointer, and how many occurrences were at most that.
-const svg = ref(null)
-const hover = ref(null)
+// Reading it: the time under the pointer, or under the line the arrow keys
+// move, and how many occurrences took at most that. In percent of the width.
+const at = ref(null)
 function move(event) {
-  const box = svg.value && svg.value.getBoundingClientRect()
-  if (!box || !box.width || !points.value.length) return
-  const x = ((event.clientX - box.left) / box.width) * W
-  const log = domain.value[0] + (x / W) * (domain.value[1] - domain.value[0])
-  const below = points.value.filter((p) => p.log <= log).reduce((t, p) => t + p.w, 0)
-  hover.value = { x, us: Math.max(1, Math.round(10 ** log)), share: below / total.value }
+  const box = event.currentTarget.getBoundingClientRect()
+  at.value = Math.max(0, Math.min(100, ((event.clientX - box.left) / box.width) * 100))
 }
-const readout = computed(() =>
-  hover.value
-    ? `${duration(hover.value.us)}: ${Math.round(hover.value.share * 100)}% of occurrences took this long or less`
-    : null,
-)
+function key(event) {
+  focus()
+  const from = at.value
+  const to = {
+    ArrowRight: from + 1,
+    ArrowUp: from + 1,
+    ArrowLeft: from - 1,
+    ArrowDown: from - 1,
+    PageUp: from + 10,
+    PageDown: from - 10,
+    Home: 0,
+    End: 100,
+  }[event.key]
+  if (to === undefined) return
+  event.preventDefault()
+  at.value = Math.max(0, Math.min(100, to))
+}
+// Start at the median, which is what the curve is read for.
+function focus() {
+  if (at.value === null) at.value = Math.round((marks.value[0].x / W) * 100)
+}
+const readout = computed(() => {
+  if (at.value === null) return ''
+  const log = domain.value[0] + (at.value / 100) * (domain.value[1] - domain.value[0])
+  const below = points.value.filter((p) => p.log <= log).reduce((t, p) => t + p.w, 0)
+  return `${duration(Math.max(1, Math.round(10 ** log)))}: ${Math.round((below / total.value) * 100)}% of occurrences took this long or less`
+})
 
 const summary = computed(() => {
-  if (!marks.value.length) return 'No durations.'
   const [p50, p90, , p99] = marks.value
   return `Distribution of ${total.value} durations on a log scale: median ${duration(p50.us)}, p90 ${duration(p90.us)}, p99 ${duration(p99.us)}.`
 })
 </script>
 
 <template>
-  <div>
+  <p v-if="!points.length" class="py-6 text-center text-sm text-zinc-500 dark:text-zinc-400">No durations to draw.</p>
+  <div v-else>
+    <div class="relative">
     <svg
-      ref="svg"
-      :viewBox="`0 0 ${W} ${height}`"
+      :viewBox="`0 0 ${W} ${H}`"
       preserveAspectRatio="none"
       class="block w-full"
-      :style="{ height: `${height}px` }"
+      :style="{ height: `${H}px` }"
       role="img"
       :aria-label="summary"
-      @pointermove="move"
-      @pointerleave="hover = null"
     >
       <line
         v-for="t in ticks"
@@ -235,7 +236,7 @@ const summary = computed(() => {
         :x1="t.x"
         :x2="t.x"
         :y1="TOP"
-        :y2="height"
+        :y2="H"
         class="stroke-zinc-100 dark:stroke-zinc-800"
         vector-effect="non-scaling-stroke"
       />
@@ -246,25 +247,42 @@ const summary = computed(() => {
           :x1="m.x"
           :x2="m.x"
           :y1="TOP - 2"
-          :y2="height"
+          :y2="H"
           stroke-dasharray="3 3"
           class="stroke-zinc-400 dark:stroke-zinc-500"
           vector-effect="non-scaling-stroke"
         />
       </g>
       <line
-        v-if="hover"
-        :x1="hover.x"
-        :x2="hover.x"
+        v-if="at !== null"
+        :x1="(at / 100) * W"
+        :x2="(at / 100) * W"
         y1="0"
-        :y2="height"
+        :y2="H"
         class="stroke-zinc-700 dark:stroke-zinc-200"
         vector-effect="non-scaling-stroke"
       />
-      <line :x1="0" :x2="W" :y1="height - 0.5" :y2="height - 0.5" class="stroke-zinc-200 dark:stroke-zinc-800" vector-effect="non-scaling-stroke" />
+      <line :x1="0" :x2="W" :y1="H - 0.5" :y2="H - 0.5" class="stroke-zinc-200 dark:stroke-zinc-800" vector-effect="non-scaling-stroke" />
     </svg>
+      <div
+        role="slider"
+        tabindex="0"
+        aria-label="Durations: read the spread"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        :aria-valuenow="Math.round(at ?? 0)"
+        :aria-valuetext="readout"
+        class="absolute inset-0 touch-pan-y rounded outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+        @pointermove="move"
+        @pointerdown="move"
+        @pointerleave="at = null"
+        @keydown="key"
+        @focus="focus"
+        @blur="at = null"
+      />
+    </div>
     <!-- Labels outside the stretched SVG, so the text is never squashed. -->
-    <div class="relative h-4 text-[10px] font-medium text-zinc-600 tabular-nums dark:text-zinc-300">
+    <div class="relative h-4 text-xs font-medium text-zinc-600 tabular-nums dark:text-zinc-300">
       <span
         v-for="m in labels"
         :key="m.name"
@@ -273,7 +291,7 @@ const summary = computed(() => {
         :title="`${m.name}: ${duration(m.us)}`"
       >{{ m.name }}</span>
     </div>
-    <div class="relative h-4 text-[10px] text-zinc-500 tabular-nums dark:text-zinc-400">
+    <div class="relative h-4 text-xs text-zinc-500 tabular-nums dark:text-zinc-400">
       <span
         v-for="t in ticks"
         :key="`l${t.x}`"
@@ -288,7 +306,7 @@ const summary = computed(() => {
         :style="{ left: `${e.left}%` }"
       >{{ e.label }}</span>
     </div>
-    <div class="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-[11px] text-zinc-500 tabular-nums dark:text-zinc-400">
+    <div class="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-xs text-zinc-500 tabular-nums dark:text-zinc-400">
       <span v-if="readout" class="font-semibold text-zinc-800 dark:text-zinc-200">{{ readout }}</span>
       <template v-else>
         <span v-for="m in marks" :key="m.name">{{ m.name }} <b class="font-semibold text-zinc-800 dark:text-zinc-200">{{ duration(m.us) }}</b></span>
