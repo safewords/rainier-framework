@@ -167,4 +167,10 @@ export const RelatedFailed = {
     await expect(await named(canvas, 'The request on the server')).toBeVisible()
   },
 }
-export const Phone = { globals: { viewport: { value: 'mobile1' } } }
+export const Phone = {
+  globals: { viewport: { value: 'mobile1' } },
+  async play({ canvas }) {
+    const related = await canvas.findByRole('link', { name: /SendDigest/ })
+    await expect(within(related).getByText('SendDigest').getBoundingClientRect().width).toBeGreaterThan(150)
+  },
+}

@@ -78,9 +78,9 @@ const ticks = computed(() => [0, 1, 2, 3, 4].map((q) => duration(Math.round((tot
           @click="emit('select', row.entry.id)"
         >
           <span class="min-w-0 truncate text-[13px]" :class="INDENT[Math.min(row.depth, 8)]" :title="row.entry.summary">
-            <span class="mr-1.5 inline-block w-28 text-xs font-bold tracking-wide text-zinc-500 uppercase dark:text-zinc-400">{{ row.entry.type }}</span>
+            <span class="mr-1.5 inline-block text-xs md:w-28 font-bold tracking-wide text-zinc-500 uppercase dark:text-zinc-400">{{ row.entry.type }}</span>
             <Pill v-for="p in pillsFor(row.entry)" :key="p.tag" :tone="p.tone" class="mr-1.5 align-middle">{{ p.label }}</Pill>
-            <span class="font-mono text-zinc-800 dark:text-zinc-200">{{ row.entry.summary }}</span>
+            <span data-summary class="font-mono text-zinc-800 dark:text-zinc-200">{{ row.entry.summary }}</span>
           </span>
           <span aria-hidden="true" class="relative col-span-2 row-start-2 h-3 overflow-hidden rounded bg-zinc-100 md:col-span-1 md:row-start-auto dark:bg-zinc-800">
             <span class="absolute inset-y-0 left-1/4 w-px bg-zinc-200 dark:bg-zinc-700" />

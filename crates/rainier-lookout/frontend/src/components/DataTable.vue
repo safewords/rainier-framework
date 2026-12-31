@@ -156,7 +156,7 @@ const alignClass = (col) => (col.align === 'right' ? 'text-right' : 'text-left')
         v-if="filterable"
         v-model="filter"
         type="search"
-        class="lk-input min-w-0 flex-1 sm:max-w-xs"
+        class="lk-input min-w-40 flex-1 sm:max-w-xs"
         :placeholder="filterPlaceholder"
         :aria-label="label ? `Filter ${label}` : 'Filter'"
         :aria-controls="`${id}-rows`"
@@ -164,7 +164,7 @@ const alignClass = (col) => (col.align === 'right' ? 'text-right' : 'text-left')
       <select
         v-if="!wide && sortable.length > 1 && rows.length > 1"
         v-model="sortChoice"
-        class="lk-input w-auto max-w-44"
+        class="lk-input w-auto max-w-full"
         aria-label="Sort by"
       >
         <option value="">Sort: default</option>

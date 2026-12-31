@@ -35,4 +35,13 @@ const nested = (depth) => {
 }
 /** Deeper than eight levels the indent stops, so the text keeps its room. */
 export const Deep = { args: { batch: nested(11) } }
-export const Phone = { globals: { viewport: { value: 'mobile1' } } }
+/** On the narrowest phone each row still says what it was, not only what kind of thing. */
+export const Phone = {
+  globals: { viewport: { value: 'mobile1' } },
+  async play({ canvasElement }) {
+    for (const summary of canvasElement.querySelectorAll('[data-summary]')) {
+      const room = summary.parentElement.getBoundingClientRect().right - summary.getBoundingClientRect().left
+      await expect(room).toBeGreaterThan(80)
+    }
+  },
+}

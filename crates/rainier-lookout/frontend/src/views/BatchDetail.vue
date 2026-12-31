@@ -243,7 +243,7 @@ function close() {
               class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 hover:bg-zinc-50 dark:hover:bg-zinc-800/50"
             >
               <Pill tone="accent">{{ KIND_NAME[other.kind] }}</Pill>
-              <span class="min-w-0 flex-1 truncate font-mono text-[13px]">{{ other.summary }}</span>
+              <span class="order-last min-w-0 basis-full truncate font-mono text-[13px] sm:order-none sm:flex-1">{{ other.summary }}</span>
               <BatchStatus :batch="other" />
               <span class="text-xs text-zinc-500 tabular-nums dark:text-zinc-400">{{ duration(other.duration_us) }}</span>
               <span class="text-xs text-zinc-500 dark:text-zinc-400"><TimeAgo :at="other.started_at" /></span>
