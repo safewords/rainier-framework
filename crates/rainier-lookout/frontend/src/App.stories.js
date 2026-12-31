@@ -3,6 +3,8 @@ import { never, ok, raw, requests } from '../.storybook/kit/mockApi.js'
 import { sockets } from '../.storybook/kit/mockSocket.js'
 import { realUser } from '../.storybook/kit/user.js'
 import App from './App.vue'
+import { command, summary } from './test/fixtures/batches.js'
+import { before } from './test/fixtures/time.js'
 import { current, where } from './test/router.js'
 
 /** Lookout as a whole: the header with its window, Live and Clear, the menu, and the page inside. */
@@ -24,6 +26,16 @@ export const Default = {
     await expect(document.title).toBe('Commands · Lookout')
     const menu = within(canvas.getByRole('navigation', { name: 'Lookout' }))
     await expect(menu.getByRole('link', { current: 'page' })).toHaveTextContent('Commands')
+  },
+}
+/** How long ago something was keeps counting while the page is open. */
+export const AgesCount = {
+  parameters: { route: '/batches?kind=command', api: { 'GET /_lookout/api/batches': () => ok({ data: [{ ...summary(command()), started_at: before(20) }], next: null }) } },
+  async play({ canvas }) {
+    const age = await canvas.findByText(/^2\ds ago$/)
+    const first = age.textContent
+    await waitFor(() => expect(age).not.toHaveTextContent(first), within5s)
+    await expect(age).toHaveTextContent(/^[23]\ds ago$/)
   },
 }
 /** Links shared before pages had an address of their own still open, and one family after another in the same page is a new page. */
