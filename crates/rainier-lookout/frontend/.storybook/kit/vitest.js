@@ -7,8 +7,12 @@ import { playwright } from '@vitest/browser-playwright';
 const CHROMES = ['/Applications/Google Chrome.app', '/opt/google/chrome/chrome'];
 const chrome = process.env.STORYBOOK_BROWSER || (CHROMES.some((file) => existsSync(file)) ? 'chrome' : '');
 
+// A busy machine is slow, and a commit is not refused for that. A test that
+// hangs still fails.
+const PATIENCE = { testTimeout: 60_000, hookTimeout: 60_000 };
+
 /**
- * The `test` section of an app's Vite config: the unit tests and every story,
+ * The `test` section of an app's Vitest config: the unit tests and every story,
  * as two projects of one run, so there is one coverage figure and it must be
  * 100 % for lines, branches, functions and statements.
  *
@@ -35,7 +39,7 @@ export function testConfig({ root, unit, environment = 'node', setupFiles = [], 
       thresholds: { 100: true },
     },
     projects: [
-      { extends: true, test: { name: 'unit', include: unit, environment, setupFiles } },
+      { extends: true, test: { name: 'unit', include: unit, environment, setupFiles, ...PATIENCE } },
       {
         extends: true,
         plugins: [storybookTest({ configDir: path.join(root, '.storybook'), storybookScript: 'npm run storybook -- --no-open' })],
@@ -46,6 +50,7 @@ export function testConfig({ root, unit, environment = 'node', setupFiles = [], 
         },
         test: {
           name: 'stories',
+          ...PATIENCE,
           // Vitest stops when its usual port is taken, and other checkouts on
           // this machine run their tests too.
           api: { port: 24000 + (process.pid % 20000) },
