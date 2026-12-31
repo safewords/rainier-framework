@@ -1,15 +1,36 @@
-/** `850µs`, `12.3ms`, `1.24s`, `2m 05s`. */
-export function duration(us) {
-  if (us === null || us === undefined) return '—'
-  if (us < 1000) return `${us}µs`
-  if (us < 1_000_000) {
-    const ms = us / 1000
-    return ms < 10 ? `${ms.toFixed(2)}ms` : ms < 100 ? `${ms.toFixed(1)}ms` : `${Math.round(ms)}ms`
-  }
-  if (us < 60_000_000) return `${(us / 1_000_000).toFixed(2)}s`
-  const s = Math.floor(us / 1_000_000)
-  return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`
+const two = (n) => String(n).padStart(2, '0')
+
+/** Three figures or so: `1.24`, `12.4`, `124`. */
+const figures = (n) => (n < 9.995 ? n.toFixed(2) : n < 99.95 ? n.toFixed(1) : String(Math.round(n)))
+
+/**
+ * Microseconds as numbers with their units, each unit taken over by the next
+ * where rounding would reach it: `1.00 s`, never `1000 ms`.
+ */
+function measure(us) {
+  if (us < 9.95) return [[Math.round(us * 10) / 10, 'µs']]
+  if (us < 999.5) return [[Math.round(us), 'µs']]
+  if (us < 999_500) return [[figures(us / 1000), 'ms']]
+  if (us < 59_950_000) return [[figures(us / 1_000_000), 's']]
+  const s = Math.round(us / 1_000_000)
+  if (s < 3600) return [[Math.floor(s / 60), 'min'], [two(s % 60), 's']]
+  return [[Math.floor(s / 3600), 'h'], [two(Math.floor((s % 3600) / 60)), 'min']]
 }
+
+/** `850 µs`, `189 ms`, `1.24 s`, `2 min 05 s`: microseconds, units spelled apart. */
+export function time(us) {
+  if (!Number.isFinite(us)) return '—'
+  return measure(us).map((part) => part.join(' ')).join(' ')
+}
+
+/** `850µs`, `12.3ms`, `1.24s`, `2m 05s`: the same, where there is less room. */
+export function duration(us) {
+  if (!Number.isFinite(us)) return '—'
+  return measure(us).map(([n, unit]) => `${n}${unit === 'min' ? 'm' : unit}`).join(' ')
+}
+
+/** How long a point of a chart covers: `10 min`, `1 h`. */
+export const bucket = (seconds) => (seconds < 3600 ? `${seconds / 60} min` : `${seconds / 3600} h`)
 
 /** "12s ago". */
 export function ago(iso, now = Date.now()) {
@@ -41,6 +62,9 @@ export const KINDS = [
   { key: 'browser', label: 'API calls (browser)' },
 ]
 
+/** A case's severities, the least first. */
+export const SEVERITIES = ['low', 'medium', 'high', 'critical']
+
 export const TYPES = {
   request: 'Requests',
   query: 'Queries',
@@ -64,12 +88,8 @@ export const TYPES = {
   custom: 'Custom',
 }
 
-export function hasTag(tags, tag) {
-  return Array.isArray(tags) && tags.includes(tag)
-}
-
 export function isNPlusOne(tags) {
-  return hasTag(tags, 'n_plus_one') || hasTag(tags, 'n+1')
+  return tags.includes('n_plus_one') || tags.includes('n+1')
 }
 
 /** The colour family for an HTTP status. */
@@ -84,7 +104,7 @@ export function statusTone(status) {
 export function caseId(key) {
   const MASK = (1n << 64n) - 1n
   let hash = 0xcbf29ce484222325n
-  for (const byte of new TextEncoder().encode(String(key ?? ''))) {
+  for (const byte of new TextEncoder().encode(key)) {
     hash ^= BigInt(byte)
     hash = (hash * 0x100000001b3n) & MASK
   }
@@ -93,15 +113,14 @@ export function caseId(key) {
 
 /** The `p`th percentile (0–100) of a list of numbers, nearest-rank; null when empty. */
 export function percentile(values, p) {
-  const sorted = values.filter((v) => typeof v === 'number' && Number.isFinite(v)).sort((a, b) => a - b)
+  const sorted = values.toSorted((a, b) => a - b)
   if (!sorted.length) return null
-  const rank = Math.ceil((p / 100) * sorted.length)
-  return sorted[Math.min(sorted.length - 1, Math.max(0, rank - 1))]
+  return sorted[Math.max(1, Math.ceil((p / 100) * sorted.length)) - 1]
 }
 
 /** `1,234`. */
 export function count(n) {
-  return n === null || n === undefined ? '—' : Number(n).toLocaleString()
+  return n === null || n === undefined ? '—' : Math.round(n).toLocaleString()
 }
 
 /** The time ranges the header offers, with the bucket length each reads. */
@@ -112,36 +131,31 @@ export const RANGES = [
   { key: '7d', name: 'last 7 days', period: 3600, hours: 168 },
 ]
 
-/** The start of a range ending now, as RFC 3339. */
-export function since(hours, now = Date.now()) {
-  return new Date(now - hours * 3600 * 1000).toISOString()
-}
-
-/** `0.42`, `4.2`, `42` — a rate with as many decimals as it needs. */
+/** `0.42`, `4.20`, `42.0`, `420`: a rate with as many decimals as it needs, and never `0` for a little. */
 export function rate(n) {
-  if (n === null || n === undefined || !Number.isFinite(n)) return '—'
   if (n === 0) return '0'
-  if (n < 10) return n.toFixed(2)
-  if (n < 100) return n.toFixed(1)
-  return Math.round(n).toLocaleString()
+  if (n < 0.005) return '<0.01'
+  return n < 99.95 ? figures(n) : Math.round(n).toLocaleString()
 }
 
-/** `45%`, `+45%` with `signed`. */
-export function percent(n, signed = false) {
-  if (n === null || n === undefined || !Number.isFinite(n)) return '—'
-  const rounded = Math.abs(n) < 10 ? Math.round(n * 10) / 10 : Math.round(n)
-  return `${signed && rounded > 0 ? '+' : ''}${rounded}%`
+/** `45%`, `4.5%`, and never `0%` for a little. */
+export function percent(n) {
+  if (n > 0 && n < 0.05) return '<0.1%'
+  return `${Math.abs(n) < 9.95 ? Math.round(n * 10) / 10 : Math.round(n)}%`
 }
+
+/** `1 job`, `2 jobs`. */
+export const plural = (n, one, many = `${one}s`) => `${count(n)} ${n === 1 ? one : many}`
 
 /** Totals over series points: `{ count, sum_us, max_us, average_us }`. */
 export function totals(points) {
   let n = 0
   let sum = 0
   let max = 0
-  for (const p of points || []) {
-    n += p.count || 0
-    sum += p.sum_us || 0
-    max = Math.max(max, p.max_us || 0)
+  for (const p of points) {
+    n += p.count
+    sum += p.sum_us
+    max = Math.max(max, p.max_us)
   }
   return { count: n, sum_us: sum, max_us: max, average_us: n ? Math.floor(sum / n) : 0 }
 }
@@ -152,7 +166,7 @@ export function totals(points) {
  * for a query is its SQL.
  */
 export function familyId(type, key) {
-  return caseId(`${type}\n${key ?? ''}`)
+  return caseId(`${type}\n${key}`)
 }
 
 /** The drill-down page for one family of one type, by id. */
@@ -163,33 +177,6 @@ export function issueRoute(type, key) {
 /** An entry's family key: its fingerprint, or its summary when it has none. */
 export function familyKey(entry) {
   return entry.family_hash || entry.summary
-}
-
-/** `850 µs`, `189 ms`, `1.2 s`, `2 min 05 s` — a duration in microseconds, units spelled apart. */
-export function time(us) {
-  if (us === null || us === undefined || !Number.isFinite(us)) return '—'
-  if (us < 1000) return `${Math.round(us)} µs`
-  if (us < 1_000_000) {
-    const ms = us / 1000
-    return `${ms < 10 ? ms.toFixed(2) : ms < 100 ? ms.toFixed(1) : Math.round(ms)} ms`
-  }
-  if (us < 60_000_000) {
-    const s = us / 1_000_000
-    return `${s < 10 ? s.toFixed(2) : s.toFixed(1)} s`
-  }
-  const s = Math.floor(us / 1_000_000)
-  if (s < 3600) return `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s`
-  return `${Math.floor(s / 3600)} h ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')} min`
-}
-
-/** A value from an entry's content: the first of `keys` present, dotted names looked up as-is. */
-export function field(content, ...keys) {
-  if (!content || typeof content !== 'object') return null
-  for (const key of keys) {
-    const v = content[key]
-    if (v !== undefined && v !== null && v !== '') return v
-  }
-  return null
 }
 
 /**
@@ -213,20 +200,14 @@ export function mergeHistograms(histograms) {
  * slowest, known exactly). `null` when empty.
  */
 export function histogramPercentile(histogram, p, max) {
-  const slots = Object.entries(histogram || {}).map(([s, n]) => [Number(s), n]).sort((a, b) => a[0] - b[0])
+  const slots = Object.entries(histogram).map(([s, n]) => [Number(s), n]).sort((a, b) => a[0] - b[0])
   const total = slots.reduce((t, [, n]) => t + n, 0)
   if (!total) return null
   const rank = Math.max(1, Math.ceil((p / 100) * total))
   let seen = 0
-  for (const [slot, n] of slots) {
-    if (seen + n >= rank) {
-      if (slot === 0) return 0
-      const value = Math.round(2 ** ((slot - 1 + (rank - seen) / n) / 4))
-      return typeof max === 'number' ? Math.min(value, max) : value
-    }
-    seen += n
-  }
-  return max ?? null
+  const [slot, n] = slots.find(([, n]) => (seen += n) >= rank)
+  if (slot === 0) return 0
+  return Math.min(Math.round(2 ** ((slot - 1 + (rank - seen + n) / n) / 4)), max ?? Infinity)
 }
 
 /**
@@ -254,8 +235,11 @@ const KIND_PATH = {
   browser: 'api-calls',
 }
 
+/** The kind a path's first part stands for: `page-views` is `page`. */
+export const kindAt = (segment) => Object.keys(KIND_PATH).find((kind) => KIND_PATH[kind] === segment)
+
 /** The page of one request, job, page view or API call: `/requests/<id>`, and so on. */
 export function itemRoute(b) {
-  const segment = b && KIND_PATH[b.kind]
+  const segment = KIND_PATH[b.kind]
   return segment ? { name: 'item', params: { kind: segment, id: b.id } } : { name: 'batch', params: { id: b.id } }
 }
