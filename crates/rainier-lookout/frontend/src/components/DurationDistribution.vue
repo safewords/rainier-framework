@@ -273,7 +273,7 @@ const summary = computed(() => {
         :title="`${m.name}: ${duration(m.us)}`"
       >{{ m.name }}</span>
     </div>
-    <div class="relative h-4 text-[10px] text-zinc-400 tabular-nums dark:text-zinc-500">
+    <div class="relative h-4 text-[10px] text-zinc-500 tabular-nums dark:text-zinc-400">
       <span
         v-for="t in ticks"
         :key="`l${t.x}`"

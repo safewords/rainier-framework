@@ -267,7 +267,7 @@ const bucketLabel = computed(() => {
         </template>
         <template #cell-trend="{ row }">
           <Sparkline v-if="trend(row.key)" :points="trend(row.key)" color="amber" />
-          <span v-else class="text-xs text-zinc-400" title="Only the 50 busiest carry a trend">—</span>
+          <span v-else class="text-xs text-zinc-500 dark:text-zinc-400" title="Only the 50 busiest carry a trend">—</span>
         </template>
       </DataTable>
     </section>

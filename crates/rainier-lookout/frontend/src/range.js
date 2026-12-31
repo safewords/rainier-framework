@@ -1,3 +1,6 @@
+import { computed } from 'vue'
+import { useRoute } from 'vue-router'
+
 import { RANGES } from './format.js'
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/
@@ -80,4 +83,23 @@ export function rangeQuery(query) {
     if (typeof query.to === 'string') out.to = query.to
   }
   return out
+}
+
+/**
+ * The header's window, for a page.
+ *
+ * - `range`: what the header shows, and what labels are written from.
+ * - `rangeId`: changes only when the viewer picks another window, for a watch.
+ * - `currentRange()`: the window as of now. A preset ends now, so a page left
+ *   open must ask again before each load; `range` was worked out when the
+ *   window was picked, and an hour later "1h" would cover two.
+ */
+export function useRange() {
+  const route = useRoute()
+  const range = computed(() => parseRange(route.query))
+  return {
+    range,
+    rangeId: computed(() => [range.value.key, route.query.from, route.query.to].join('|')),
+    currentRange: () => parseRange(route.query),
+  }
 }

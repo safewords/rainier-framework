@@ -1,7 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 
-const props = defineProps({ value: { default: null } })
+const props = defineProps({ value: { type: [Object, Array, String, Number, Boolean], default: null } })
 const LIMIT = 64 * 1024
 const text = computed(() => {
   let out

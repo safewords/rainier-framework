@@ -88,7 +88,7 @@ const failed = (b) => (b.status && b.status >= 400) || b.has_exception
     <div>
       <RouterLink :to="{ name: 'sessions' }" class="text-sm text-indigo-600 hover:underline dark:text-indigo-400">Sessions</RouterLink>
       <h1 class="mt-1 text-xl font-semibold tracking-tight">
-        Session <span class="font-mono text-base text-zinc-500">{{ id.slice(0, 12) }}</span>
+        Session <span class="font-mono text-base text-zinc-500 dark:text-zinc-400">{{ id.slice(0, 12) }}</span>
       </h1>
       <p class="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
         <template v-if="users.length">
@@ -126,13 +126,13 @@ const failed = (b) => (b.status && b.status >= 400) || b.has_exception
             <RouterLink :to="itemRoute(row.batch)" class="min-w-0 flex-1 truncate text-sm font-medium hover:underline">{{ row.text }}</RouterLink>
           </template>
           <template v-else-if="row.kind === 'route'">
-            <span class="w-12 text-xs text-zinc-500">→</span>
+            <span class="w-12 text-xs text-zinc-500 dark:text-zinc-400">→</span>
             <span class="min-w-0 flex-1 truncate font-mono text-[12.5px]">{{ row.text }}</span>
           </template>
           <template v-else-if="row.kind === 'error'">
             <Pill tone="bad">error</Pill>
             <span class="min-w-0 flex-1 text-sm text-rose-700 dark:text-rose-300">{{ row.text }}</span>
-            <span class="truncate font-mono text-[11px] text-zinc-500">{{ row.where }}</span>
+            <span class="truncate font-mono text-[11px] text-zinc-500 dark:text-zinc-400">{{ row.where }}</span>
           </template>
           <template v-else-if="row.kind === 'call'">
             <Pill :tone="failed(row.batch) ? 'bad' : row.batch.has_slow ? 'warn' : 'neutral'">api</Pill>

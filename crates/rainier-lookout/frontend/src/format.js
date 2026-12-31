@@ -106,10 +106,10 @@ export function count(n) {
 
 /** The time ranges the header offers, with the bucket length each reads. */
 export const RANGES = [
-  { key: '1h', period: 60, hours: 1 },
-  { key: '6h', period: 600, hours: 6 },
-  { key: '24h', period: 600, hours: 24 },
-  { key: '7d', period: 3600, hours: 168 },
+  { key: '1h', name: 'last hour', period: 60, hours: 1 },
+  { key: '6h', name: 'last 6 hours', period: 600, hours: 6 },
+  { key: '24h', name: 'last 24 hours', period: 600, hours: 24 },
+  { key: '7d', name: 'last 7 days', period: 3600, hours: 168 },
 ]
 
 /** The start of a range ending now, as RFC 3339. */

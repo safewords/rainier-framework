@@ -1,1 +1,4 @@
 node_modules/
+coverage/
+storybook-static/
+*storybook.log

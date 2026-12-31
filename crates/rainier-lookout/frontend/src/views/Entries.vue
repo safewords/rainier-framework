@@ -436,28 +436,28 @@ usePolling(refresh)
         <template #cell-count="{ row }"><b class="font-semibold">{{ nPlusOne(row).count ?? '—' }}</b></template>
         <template #cell-hit="{ row }">
           <Pill v-if="cacheOutcome(row) !== null" :tone="cacheOutcome(row) ? 'ok' : 'warn'">{{ cacheOutcome(row) ? 'hit' : 'miss' }}</Pill>
-          <span v-else class="text-zinc-400">—</span>
+          <span v-else class="text-zinc-500 dark:text-zinc-400">—</span>
         </template>
         <template #cell-status="{ row }">
           <Pill v-if="typeof httpParts(row).status === 'number'" :tone="statusTone(httpParts(row).status)">{{ httpParts(row).status }}</Pill>
           <Pill v-else-if="httpParts(row).status" tone="bad">{{ httpParts(row).status }}</Pill>
-          <span v-else class="text-zinc-400">—</span>
+          <span v-else class="text-zinc-500 dark:text-zinc-400">—</span>
         </template>
         <template #cell-level="{ row }">
           <Pill v-if="extra(row)" :tone="extra(row).tone">{{ extra(row).text }}</Pill>
-          <span v-else class="text-zinc-400">—</span>
+          <span v-else class="text-zinc-500 dark:text-zinc-400">—</span>
         </template>
         <template #cell-outcome="{ row }">
           <Pill v-if="jobParts(row).outcome" :tone="outcomeTone(jobParts(row).outcome)">{{ jobParts(row).outcome }}</Pill>
-          <span v-else class="text-zinc-400">—</span>
+          <span v-else class="text-zinc-500 dark:text-zinc-400">—</span>
         </template>
         <template #cell-kind="{ row }">
           <Pill v-if="exceptionParts(row).kind" tone="bad">{{ exceptionParts(row).kind }}</Pill>
-          <span v-else class="text-zinc-400">—</span>
+          <span v-else class="text-zinc-500 dark:text-zinc-400">—</span>
         </template>
         <template #cell-detail="{ row }">
           <Pill v-if="extra(row)" :tone="extra(row).tone"><span class="max-w-48 truncate">{{ extra(row).text }}</span></Pill>
-          <span v-else class="text-zinc-400">—</span>
+          <span v-else class="text-zinc-500 dark:text-zinc-400">—</span>
         </template>
         <template #cell-when="{ row }"><span class="text-zinc-500 dark:text-zinc-400"><TimeAgo :at="row.occurred_at" /></span></template>
       </DataTable>

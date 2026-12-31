@@ -63,7 +63,7 @@ const hasAny = computed(() => list.value.length > 0 || lines.value.length > 0)
           class="flex min-w-0 flex-col gap-0.5 border-b border-zinc-100 px-3 py-2 last:border-b-0 sm:flex-row sm:items-baseline sm:gap-3 dark:border-zinc-800"
           :class="i === 0 ? 'bg-rose-50/70 dark:bg-rose-500/10' : ''"
         >
-          <span class="w-5 shrink-0 text-[11px] text-zinc-400 tabular-nums dark:text-zinc-500">{{ i }}</span>
+          <span class="w-5 shrink-0 text-[11px] text-zinc-500 tabular-nums dark:text-zinc-400">{{ i }}</span>
           <span
             class="min-w-0 font-mono text-[12.5px] break-all"
             :class="i === 0 ? 'font-semibold text-rose-800 dark:text-rose-300' : 'text-zinc-800 dark:text-zinc-200'"
@@ -86,7 +86,7 @@ const hasAny = computed(() => list.value.length > 0 || lines.value.length > 0)
           v-for="(l, i) in lines"
           :key="i"
           class="block"
-          :class="l.app ? (l.at ? 'text-indigo-300' : 'font-semibold text-zinc-50') : 'text-zinc-500'"
+          :class="l.app ? (l.at ? 'text-indigo-300' : 'font-semibold text-zinc-50') : 'text-zinc-400'"
         >{{ l.text || ' ' }}</span></pre>
       </div>
     </template>

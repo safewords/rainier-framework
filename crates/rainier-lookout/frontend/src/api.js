@@ -36,14 +36,10 @@ async function request(method, path, params, headers, payload) {
     throw new ApiError(0, 'Lookout could not be reached.')
   }
   if (response.status === 204) return null
-  let body = null
-  try {
-    body = await response.json()
-  } catch {
-    body = null
-  }
+  // A refusal can be the application's own 404 page, which is not JSON.
+  const body = await response.json().catch(() => null)
   if (!response.ok) {
-    const message = (body && body.message) || `Request failed (${response.status}).`
+    const message = (body && body.message) || `Lookout answered with an error (${response.status}).`
     throw new ApiError(response.status, message, body && body.errors)
   }
   return body

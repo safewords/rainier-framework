@@ -151,7 +151,7 @@ const traceRoute = (traceId) => ({ name: 'batches', query: { trace: traceId } })
           >{{ row.model }}</span>
         </template>
         <template v-for="action in ACTIONS" :key="action" #[`cell-${action}`]="{ row }">
-          <span class="tabular-nums" :class="row.actions[action] ? '' : 'text-zinc-400 dark:text-zinc-600'">{{ count(row.actions[action] || 0) }}</span>
+          <span class="tabular-nums" :class="row.actions[action] ? '' : 'text-zinc-500 dark:text-zinc-400'">{{ count(row.actions[action] || 0) }}</span>
         </template>
         <template #cell-total="{ row }"><span class="tabular-nums font-medium">{{ count(row.total) }}</span></template>
         <template #cell-last_bucket="{ row }">

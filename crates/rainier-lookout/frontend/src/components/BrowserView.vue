@@ -140,7 +140,7 @@ const pageFacts = computed(() => {
       <h2 class="text-sm font-semibold">In the browser</h2>
       <span class="ml-auto text-xs text-zinc-500 dark:text-zinc-400">reported by the visitor's browser — shown, not verified</span>
     </header>
-    <p v-if="failed" class="p-4 text-sm text-zinc-500">This report could not be loaded.</p>
+    <p v-if="failed" class="p-4 text-sm text-zinc-500 dark:text-zinc-400">This report could not be loaded.</p>
     <div v-else-if="loaded" class="space-y-5 p-4">
       <div v-if="phases.length">
         <div class="flex h-3 w-full overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800" role="img" :aria-label="phases.map((p) => `${p.label} ${Math.round(p.ms)} ms`).join(', ')">
@@ -184,6 +184,6 @@ const pageFacts = computed(() => {
         </dl>
       </div>
     </div>
-    <p v-else class="p-4 text-sm text-zinc-500">Loading…</p>
+    <p v-else class="p-4 text-sm text-zinc-500 dark:text-zinc-400">Loading…</p>
   </section>
 </template>

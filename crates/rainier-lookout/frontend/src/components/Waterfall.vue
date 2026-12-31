@@ -93,12 +93,12 @@ const ticks = computed(() => [0, 1, 2, 3, 4].map((q) => duration(Math.round((tot
 
 <template>
   <div class="py-2">
-    <div class="hidden grid-cols-[minmax(12rem,34%)_minmax(0,1fr)_4.5rem] gap-3 px-4 pb-2 text-[11px] text-zinc-400 md:grid dark:text-zinc-500">
+    <div class="hidden grid-cols-[minmax(12rem,34%)_minmax(0,1fr)_4.5rem] gap-3 px-4 pb-2 text-[11px] text-zinc-500 md:grid dark:text-zinc-400">
       <span class="lk-th">Entry</span>
       <span class="flex justify-between tabular-nums"><span v-for="(t, i) in ticks" :key="i">{{ t }}</span></span>
       <span />
     </div>
-    <div class="flex justify-between px-4 pb-2 text-[11px] text-zinc-400 tabular-nums md:hidden dark:text-zinc-500">
+    <div class="flex justify-between px-4 pb-2 text-[11px] text-zinc-500 tabular-nums md:hidden dark:text-zinc-400">
       <span>{{ ticks[0] }}</span><span>{{ ticks[4] }}</span>
     </div>
     <ul>
@@ -111,7 +111,7 @@ const ticks = computed(() => [0, 1, 2, 3, 4].map((q) => duration(Math.round((tot
           @click="emit('select', row.entry.id)"
         >
           <span class="min-w-0 truncate text-[13px]" :class="INDENT[Math.min(row.depth, 8)]" :title="row.entry.summary">
-            <span class="mr-1.5 inline-block w-20 text-[10px] font-bold tracking-wide text-zinc-400 uppercase dark:text-zinc-500">{{ row.entry.type }}</span>
+            <span class="mr-1.5 inline-block w-20 text-[10px] font-bold tracking-wide text-zinc-500 uppercase dark:text-zinc-400">{{ row.entry.type }}</span>
             <Pill v-for="p in pillsFor(row.entry)" :key="p.tag" :tone="p.tone" class="mr-1.5 align-middle">{{ p.label }}</Pill>
             <span class="font-mono text-zinc-800 dark:text-zinc-200">{{ row.entry.summary }}</span>
           </span>

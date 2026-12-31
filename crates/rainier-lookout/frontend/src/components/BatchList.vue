@@ -72,7 +72,7 @@ const columns = [
     <template #cell-entries="{ row }"><span :title="breakdown(row.counts)">{{ total(row.counts) }}</span></template>
     <template #cell-user="{ row }">
       <template v-if="row.user_id">user {{ row.user_id }}</template>
-      <span v-else class="text-zinc-400 dark:text-zinc-500">guest</span>
+      <span v-else class="text-zinc-500 dark:text-zinc-400">guest</span>
     </template>
     <template #cell-flags="{ row }"><Flags :exception="row.has_exception" :slow="row.has_slow" :tags="row.tags || []" /></template>
     <template #cell-when="{ row }"><span class="text-zinc-500 dark:text-zinc-400"><TimeAgo :at="row.started_at" /></span></template>

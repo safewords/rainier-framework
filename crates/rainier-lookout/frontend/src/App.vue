@@ -2,11 +2,12 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
+import ConfirmDialog from './components/ConfirmDialog.vue'
 import RangePicker from './components/RangePicker.vue'
 import { api } from './api.js'
 import { config } from './config.js'
 import { createLive, createStream } from './live.js'
-import { parseRange } from './range.js'
+import { useRange } from './range.js'
 import { RANGES } from './format.js'
 
 const live = createLive()
@@ -22,7 +23,7 @@ provide('now', now)
 const generation = ref(0)
 
 const route = useRoute()
-const range = computed(() => parseRange(route.query))
+const { range } = useRange()
 function setRange(key) {
   const query = { ...route.query }
   delete query.from
@@ -34,9 +35,15 @@ function applyCustom({ from, to }) {
   router.replace({ query: { ...route.query, range: 'custom', from, to } })
 }
 const menu = ref(false)
+const menuButton = ref(null)
+function closeMenu() {
+  menu.value = false
+  menuButton.value.focus()
+}
 watch(() => route.fullPath, () => {
   menu.value = false
   searchOpen.value = false
+  notice.value = null
 })
 
 const sections = [
@@ -109,20 +116,24 @@ const sections = [
   },
 ]
 
+const asking = ref(false)
 const clearing = ref(false)
 const notice = ref(null)
-async function clear() {
-  if (!window.confirm('Delete everything Lookout has recorded? This cannot be undone.')) return
-  clearing.value = true
+function askToClear() {
   notice.value = null
+  asking.value = true
+}
+async function clear() {
+  clearing.value = true
   try {
     await api.clear()
-    notice.value = { tone: 'ok', text: 'Cleared.' }
+    notice.value = { tone: 'ok', text: 'Everything recorded was deleted.' }
     generation.value += 1
   } catch (error) {
-    notice.value = { tone: 'bad', text: error.message }
+    notice.value = { tone: 'bad', text: `Nothing was deleted. ${error.message}` }
   } finally {
     clearing.value = false
+    asking.value = false
   }
 }
 
@@ -134,6 +145,7 @@ const search = ref(typeof route.query.q === 'string' && route.name === 'search' 
 const searchOpen = ref(false)
 const searchInput = ref(null)
 const mobileSearchInput = ref(null)
+const searchButton = ref(null)
 watch(
   () => [route.name, route.query.q],
   ([name, q]) => {
@@ -146,21 +158,23 @@ function submitSearch() {
   searchOpen.value = false
   router.push({ name: 'search', query: { q } })
 }
-const wideHeader = () => !window.matchMedia || window.matchMedia('(min-width: 40rem)').matches
+const wideHeader = () => window.matchMedia('(min-width: 40rem)').matches
 async function focusSearch() {
   if (wideHeader()) {
-    searchInput.value && searchInput.value.focus()
+    searchInput.value.focus()
     return
   }
   searchOpen.value = true
   await nextTick()
-  mobileSearchInput.value && mobileSearchInput.value.focus()
+  mobileSearchInput.value.focus()
+}
+function closeSearch() {
+  searchOpen.value = false
+  searchButton.value.focus()
 }
 function onKey(event) {
   if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return
-  const target = event.target
-  const tag = target && target.tagName
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (target && target.isContentEditable)) return
+  if (asking.value || event.target.closest?.('input, textarea, select, [contenteditable]')) return
   event.preventDefault()
   focusSearch()
 }
@@ -174,6 +188,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       class="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-zinc-200 bg-white/90 px-4 backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/90"
     >
       <button
+        ref="menuButton"
         type="button"
         class="lk-btn -ml-1 px-2 lg:hidden"
         :aria-expanded="menu"
@@ -200,7 +215,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       >{{ environment }}</span>
       <span class="flex-1" />
       <form role="search" class="relative hidden w-full max-w-xs sm:block" @submit.prevent="submitSearch">
-        <svg viewBox="0 0 20 20" class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-zinc-400" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <svg viewBox="0 0 20 20" class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-zinc-500 dark:text-zinc-400" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
           <circle cx="9" cy="9" r="5.5" /><path d="M13 13l4 4" />
         </svg>
         <input
@@ -213,12 +228,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           aria-keyshortcuts="/"
           @keydown.esc="$event.target.blur()"
         />
-        <kbd class="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded border border-zinc-300 px-1 text-[10px] text-zinc-400 dark:border-zinc-700">/</kbd>
+        <kbd class="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded border border-zinc-300 px-1 text-[10px] text-zinc-500 dark:text-zinc-400 dark:border-zinc-700">/</kbd>
       </form>
       <button
         type="button"
         class="lk-btn px-2 sm:hidden"
         :aria-expanded="searchOpen"
+        ref="searchButton"
         aria-controls="lookout-mobile-search"
         aria-label="Search"
         @click="searchOpen ? (searchOpen = false) : focusSearch()"
@@ -227,11 +243,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           <circle cx="9" cy="9" r="5.5" /><path d="M13 13l4 4" />
         </svg>
       </button>
-      <span
-        v-if="notice"
-        class="hidden text-xs sm:inline"
-        :class="notice.tone === 'ok' ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'"
-      >{{ notice.text }}</span>
       <button
         type="button"
         class="lk-btn"
@@ -244,10 +255,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       </button>
       <button
         type="button"
-        class="lk-btn text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/10"
-        :disabled="clearing"
-        @click="clear"
-      >Clear      </button>
+        class="lk-btn text-rose-700 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/10"
+        title="Delete everything Lookout has recorded"
+        @click="askToClear"
+      >Clear</button>
     </header>
     <div
       class="sticky top-14 z-30 flex h-11 items-center gap-2 border-b border-zinc-200 bg-white/90 px-4 backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/90"
@@ -261,6 +272,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           :class="item.key === range.key
             ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300'
             : 'bg-white text-zinc-600 hover:bg-zinc-50 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800'"
+          :aria-label="`${item.key}: ${item.name}`"
           :aria-pressed="item.key === range.key"
           @click="setRange(item.key)"
         >{{ item.key }}</button>
@@ -288,7 +300,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         class="lk-input min-w-0 flex-1"
         placeholder="Search Lookout…"
         aria-label="Search Lookout"
-        @keydown.esc="searchOpen = false"
+        @keydown.esc="closeSearch"
       />
       <button type="submit" class="lk-btn">Go</button>
     </form>
@@ -298,13 +310,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       <nav
         id="lookout-nav"
         aria-label="Lookout"
-        class="fixed inset-y-0 top-[6.25rem] left-0 z-20 w-64 overflow-y-auto border-r border-zinc-200 bg-white px-3 py-4 transition-transform lg:sticky lg:z-0 lg:h-[calc(100dvh-6.25rem)] lg:w-auto lg:translate-x-0 dark:border-zinc-800 dark:bg-zinc-900"
-        :class="menu ? 'translate-x-0' : '-translate-x-full'"
+        class="fixed inset-y-0 top-[6.25rem] left-0 z-20 w-64 overflow-y-auto border-r border-zinc-200 bg-white px-3 py-4 transition-transform lg:sticky lg:z-0 lg:h-[calc(100dvh-6.25rem)] lg:visible lg:w-auto lg:translate-x-0 dark:border-zinc-800 dark:bg-zinc-900"
+        :class="menu ? 'translate-x-0' : 'invisible -translate-x-full'"
+        @keydown.esc="closeMenu"
       >
         <div v-for="(section, s) in sections" :key="s" class="mb-4">
-          <h3 v-if="section.title" class="mb-1 px-2 text-[11px] font-semibold tracking-wider text-zinc-400 uppercase dark:text-zinc-500">
+          <h2 v-if="section.title" class="mb-1 px-2 text-[11px] font-semibold tracking-wider text-zinc-500 uppercase dark:text-zinc-400">
             {{ section.title }}
-          </h3>
+          </h2>
           <RouterLink
             v-for="item in section.items"
             :key="item.label"
@@ -319,11 +332,28 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       </nav>
 
       <main class="min-w-0 px-4 py-6 sm:px-6 lg:px-8">
+        <p
+          role="status"
+          class="text-sm"
+          :class="[notice ? 'mb-4' : '', notice && notice.tone === 'bad' ? 'text-rose-700 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400']"
+        >{{ notice ? notice.text : '' }}</p>
         <RouterView :key="`${generation}:${route.fullPath}`" />
-        <p class="mt-8 text-xs text-zinc-400 dark:text-zinc-500">
+        <p class="mt-8 text-xs text-zinc-500 dark:text-zinc-400">
           Lookout<template v-if="config.store"> · store: {{ config.store }}</template>
         </p>
       </main>
     </div>
+
+    <ConfirmDialog
+      v-if="asking"
+      title="Delete everything Lookout has recorded?"
+      action="Delete everything"
+      busy-action="Deleting…"
+      :busy="clearing"
+      @confirm="clear"
+      @cancel="asking = false"
+    >
+      Every request, job, exception and case goes, with the measurements behind the charts. This cannot be undone.
+    </ConfirmDialog>
   </div>
 </template>

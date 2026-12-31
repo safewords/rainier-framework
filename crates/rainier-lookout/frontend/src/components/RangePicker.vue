@@ -167,7 +167,7 @@ const summary = computed(() => {
           <svg viewBox="0 0 20 20" class="size-3.5" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 4l6 6-6 6" /></svg>
         </button>
       </div>
-      <div class="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold tracking-wide text-zinc-400 uppercase">
+      <div class="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold tracking-wide text-zinc-500 uppercase dark:text-zinc-400">
         <span v-for="name in WEEKDAYS" :key="name">{{ name }}</span>
       </div>
       <div class="mt-1 grid grid-cols-7 gap-1">
