@@ -1,8 +1,8 @@
 //! The JSON API under `{path}/api`.
 //!
 //! Lists answer `{"data": [...], "next": {"before": "<RFC 3339>"} | null}`;
-//! `next` is the cursor for the following page, present when the page was
-//! full. Single objects answer `{"data": {...}}`.
+//! `next` is the cursor for the following page, present when there is one. A
+//! page can hold fewer than `limit`: see [`cut`]. Single objects answer `{"data": {...}}`.
 
 use std::sync::Arc;
 
@@ -22,16 +22,44 @@ use crate::config::StoreKind;
 use crate::entry::{family_id, Aggregate, Entry, EntryType};
 use crate::trends;
 
-fn page<T: serde::Serialize>(
-    items: &[T],
+/// How many to ask a store for to fill a page of `limit`: one more, which says
+/// whether another page follows, up to the most a store answers.
+pub(super) fn asked(limit: usize) -> usize {
+    (limit + 1).min(params::MAX_LIMIT)
+}
+
+/// The first `limit` of `items` (newest first, `asked` asked for), and the time
+/// to read on from.
+///
+/// The next page is everything before that time, so a page never ends between
+/// two items of the same instant: the second would be on no page. It ends before
+/// both. Only when a whole page is one instant is the rest of it passed over.
+pub(super) fn cut<T>(
+    mut items: Vec<T>,
     limit: usize,
-    started: impl Fn(&T) -> DateTime<Utc>,
-) -> Value {
-    let next = match items.last() {
-        Some(last) if items.len() >= limit => json!({ "before": started(last).to_rfc3339() }),
-        _ => Value::Null,
+    asked: usize,
+    at: impl Fn(&T) -> DateTime<Utc>,
+) -> (Vec<T>, Option<DateTime<Utc>>) {
+    let Some(beyond) = items.last().filter(|_| items.len() >= asked).map(&at) else {
+        return (items, None);
     };
-    json!({ "data": items, "next": next })
+    let whole = items.iter().take(limit).position(|item| at(item) == beyond);
+    items.truncate(whole.filter(|kept| *kept > 0).unwrap_or(limit));
+    let next = items.last().map(at);
+    (items, next)
+}
+
+pub(super) fn before(next: Option<DateTime<Utc>>) -> Value {
+    next.map_or(Value::Null, |next| json!({ "before": next.to_rfc3339() }))
+}
+
+fn page<T: serde::Serialize>(
+    items: Vec<T>,
+    limit: usize,
+    at: impl Fn(&T) -> DateTime<Utc>,
+) -> Value {
+    let (items, next) = cut(items, limit, asked(limit), at);
+    json!({ "data": items, "next": before(next) })
 }
 
 /// `GET /api/batches`.
@@ -41,11 +69,12 @@ pub(crate) async fn batches(state: Arc<Shared>, request: Req) -> Result<Response
 
 pub(crate) async fn batches_value(state: &Shared, query: &Value) -> Result<Value> {
     let mut params = Params::new(query);
-    let query = params::batch_query(&mut params);
+    let mut query = params::batch_query(&mut params);
     params.finish()?;
     let limit = query.limit.unwrap_or(params::DEFAULT_LIMIT);
+    query.limit = Some(asked(limit));
     let found = state.store.batches(query).await?;
-    Ok(page(&found, limit, |b| b.started_at))
+    Ok(page(found, limit, |b| b.started_at))
 }
 
 /// `GET /api/batches/{id}`.
@@ -85,10 +114,12 @@ pub(crate) async fn entries_value(
     let limit = query.limit;
     let Some(search) = query.search.map(|q| q.to_lowercase()) else {
         let found = match &query.key {
-            Some(key) => state.store.family_entries(entry_type, key, query.before, limit).await?,
-            None => state.store.entries(entry_type, query.before, limit).await?,
+            Some(key) => {
+                state.store.family_entries(entry_type, key, query.before, asked(limit)).await?
+            }
+            None => state.store.entries(entry_type, query.before, asked(limit)).await?,
         };
-        return Ok(page(&found, limit, |e| e.occurred_at));
+        return Ok(page(found, limit, |e| e.occurred_at));
     };
 
     // A text search reads at most this many pages, so it is bounded however
@@ -100,7 +131,6 @@ pub(crate) async fn entries_value(
     };
     let mut found = Vec::new();
     let mut cursor = query.before;
-    let mut exhausted = false;
     for _ in 0..PAGES {
         let page = match &query.key {
             Some(key) => {
@@ -108,24 +138,22 @@ pub(crate) async fn entries_value(
             }
             None => state.store.entries(entry_type, cursor, params::MAX_LIMIT).await?,
         };
-        exhausted = page.len() < params::MAX_LIMIT;
-        cursor = page.last().map(|e| e.occurred_at);
+        let (page, next) = cut(page, params::MAX_LIMIT, params::MAX_LIMIT, |e| e.occurred_at);
+        cursor = next;
         found.extend(page.into_iter().filter(|e| matches(e)));
-        if exhausted || found.len() >= limit {
+        if cursor.is_none() || found.len() >= limit {
             break;
         }
     }
-    found.truncate(limit);
-    let next = match (exhausted, found.len() >= limit, found.last(), cursor) {
-        (_, true, Some(last), _) => json!({ "before": last.occurred_at.to_rfc3339() }),
-        (false, false, _, Some(cursor)) => json!({ "before": cursor.to_rfc3339() }),
-        _ => Value::Null,
-    };
-    Ok(json!({ "data": found, "next": next }))
+    if found.len() > limit {
+        found.truncate(limit + 1);
+        (found, cursor) = cut(found, limit, limit + 1, |e| e.occurred_at);
+    }
+    Ok(json!({ "data": found, "next": before(cursor) }))
 }
 
 /// `GET /api/models`: every model written since `since` (24 hours by
-/// default), most written first, with its writes per action — from the
+/// default) and before `until` (now by default), most written first, with its writes per action — from the
 /// aggregates, so every write is counted, in kept batches or not. `period`
 /// picks the buckets read (600 by default; 3600 for a window past a day).
 pub(crate) async fn models(state: Arc<Shared>, request: Req) -> Result<Response> {
@@ -136,11 +164,17 @@ pub(crate) async fn models_value(state: &Shared, query: &Value) -> Result<Value>
     let mut params = Params::new(query);
     let now = Utc::now();
     let since = params.time("since").unwrap_or(now - chrono::Duration::hours(24));
+    let until = params.time("until");
+    if until.is_some_and(|until| until < since) {
+        params.fail("until", "The until must not be before since.");
+    }
     let period = params::period(&mut params);
     params.finish()?;
-    let period =
-        period.unwrap_or(if now - since > chrono::Duration::hours(24) { 3600 } else { 600 });
-    let rows = state.store.aggregate_rows(EntryType::Model, period, since).await?;
+    // The hour is for a caller whose "a day ago" was a moment before our `now`.
+    let day = chrono::Duration::hours(25);
+    let period = period.unwrap_or(if until.unwrap_or(now) - since > day { 3600 } else { 600 });
+    let mut rows = state.store.aggregate_rows(EntryType::Model, period, since).await?;
+    rows.retain(|row| until.is_none_or(|until| row.bucket_start < until));
     let models = crate::watchers::models::summarize(&rows);
     Ok(json!({ "data": models, "since": since.to_rfc3339(), "period_s": period }))
 }
@@ -158,8 +192,8 @@ pub(crate) async fn model_value(state: &Shared, model: &str, query: &Value) -> R
     let before = params.time("before");
     let limit = params.limit(params::MAX_LIMIT, params::DEFAULT_LIMIT);
     params.finish()?;
-    let found = state.store.model_changes(model, before, limit).await?;
-    Ok(page(&found, limit, |e| e.occurred_at))
+    let found = state.store.model_changes(model, before, asked(limit)).await?;
+    Ok(page(found, limit, |e| e.occurred_at))
 }
 
 /// One aggregate row as the API shows it: the stored fields plus the average

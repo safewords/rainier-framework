@@ -29,6 +29,7 @@ use rainier_routing::Req;
 use rainier_support::{Error, Result};
 use serde_json::{json, Value};
 
+use super::api;
 use super::params::Params;
 use super::Shared;
 use crate::entry::{Batch, BatchSummary, Entry, EntryType};
@@ -66,16 +67,13 @@ pub(crate) async fn list_value(state: &Shared, query: &Value) -> Result<Value> {
         .batches(BatchQuery {
             tag: Some(if kept { KEPT } else { DISTRIBUTED }.to_string()),
             before,
-            limit: Some(limit),
+            limit: Some(api::asked(limit)),
             ..BatchQuery::default()
         })
         .await?;
-    let next = match found.last() {
-        Some(last) if found.len() >= limit => json!({ "before": last.started_at.to_rfc3339() }),
-        _ => Value::Null,
-    };
+    let (found, next) = api::cut(found, limit, api::asked(limit), |b| b.started_at);
     let data: Vec<Value> = found.iter().map(listed).collect();
-    Ok(json!({ "service": service(state), "data": data, "next": next }))
+    Ok(json!({ "service": service(state), "data": data, "next": api::before(next) }))
 }
 
 /// `GET /api/traces/{trace}`: every batch this service kept in one trace,

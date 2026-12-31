@@ -59,8 +59,10 @@ export const OneUser = {
     await expect(requests.filter((r) => r.query.user === '9')).toHaveLength(0)
     await expect(where().query.user).toBe('99')
     // Back, and the box says so too.
-    current.router.replace('/sessions')
-    await waitFor(() => expect(box).toHaveValue(''))
+    current.router.replace('/sessions?user=42')
+    await waitFor(() => expect(box).toHaveValue('42'))
+    await userEvent.clear(box)
+    await waitFor(() => expect(where().query).not.toHaveProperty('user'))
     await expect(await canvas.findByRole('link')).toBeVisible()
   },
 }

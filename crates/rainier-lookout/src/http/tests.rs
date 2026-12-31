@@ -398,7 +398,7 @@ async fn lists_batches_with_filters_mapped_onto_the_query() {
     assert_eq!(query.has_exception, Some(true));
     assert_eq!(query.has_slow, Some(false));
     assert_eq!(query.before.unwrap().to_rfc3339(), "2030-01-01T00:00:00+00:00");
-    assert_eq!(query.limit, Some(1));
+    assert_eq!(query.limit, Some(2), "one more, to know whether a page follows");
 
     get(&router, "/_lookout/api/batches?trace=trace-b2").await;
     let query = store.last_query.lock().unwrap().clone().unwrap();
@@ -1598,4 +1598,49 @@ async fn a_reader_reads_the_rollups_as_aggregates() {
         let answer = send(&router, Method::GET, &uri, &auth).await;
         assert_eq!(answer.status, StatusCode::OK, "{rollup}: {}", answer.text);
     }
+}
+
+#[test]
+fn a_page_never_ends_between_two_items_of_the_same_instant() {
+    use super::api::{asked, cut};
+    let at = |s: &i64| chrono::DateTime::from_timestamp(*s, 0).unwrap();
+    let read = |all: &[i64], limit: usize| {
+        let (mut seen, mut pages, mut from) = (Vec::new(), 0, None);
+        loop {
+            let found: Vec<i64> = all
+                .iter()
+                .copied()
+                .filter(|s| from.is_none_or(|from| at(s) < from))
+                .take(asked(limit))
+                .collect();
+            let (page, next) = cut(found, limit, asked(limit), at);
+            assert!(page.len() <= limit);
+            seen.extend(page);
+            pages += 1;
+            from = next;
+            if from.is_none() {
+                return (seen, pages);
+            }
+        }
+    };
+
+    let shared = [9, 8, 7, 7, 7, 6, 5];
+    assert_eq!(read(&shared, 3).0, shared, "7 is on both sides of the third place");
+    assert_eq!(read(&[3, 2, 1], 3), (vec![3, 2, 1], 1), "a full last page is the last");
+
+    // As many as a store answers at once: nothing more can be asked for.
+    let many: Vec<i64> = (0..500).rev().map(|n| n / 2).collect();
+    assert_eq!(read(&many, 200).0, many);
+}
+
+#[tokio::test]
+async fn models_are_counted_inside_the_window_asked_for() {
+    let router = app(sample());
+    let past = "/_lookout/api/models?since=2020-01-01T00:00:00Z&until=2020-01-02T00:00:00Z";
+    let body = get(&router, past).await.json();
+    assert_eq!(body["data"], serde_json::json!([]), "nothing was written that day");
+    assert_eq!(body["period_s"], 600);
+
+    let wrong = "/_lookout/api/models?since=2020-01-02T00:00:00Z&until=2020-01-01T00:00:00Z";
+    assert_eq!(get(&router, wrong).await.status, StatusCode::UNPROCESSABLE_ENTITY);
 }

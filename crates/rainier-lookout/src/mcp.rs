@@ -648,6 +648,7 @@ fn tools(state: &Arc<Shared>) -> Vec<Tool> {
                 "type": "object",
                 "properties": {
                     "since": time_schema("Since (default 24h ago)"),
+                    "until": time_schema("Until (default now)"),
                     "period": period_schema(),
                 },
             }),

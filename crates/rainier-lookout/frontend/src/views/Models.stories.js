@@ -62,12 +62,15 @@ export const OlderOnes = {
     await expect(canvas.getByText('#4897')).toBeVisible()
   },
 }
-/** The server counts models up to now, so a range that ended is described as what it answers. */
+/** A range that ended is counted up to its end, not up to now. */
 export const PastRange = {
   parameters: { route: '/models?range=custom&from=2026-03-02&to=2026-03-04' },
   async play({ canvas }) {
     await table(canvas, 'models')
-    await expect(canvas.getByText(/written in the time since 3\/2\/2026/)).toBeVisible()
+    await expect(canvas.queryByText(/written in the last/)).toBeNull()
+    const { since, until } = requests.find(({ path }) => path.endsWith('/models')).query
+    await expect(Date.parse(until) - Date.parse(since)).toBeGreaterThan(2 * 86_400_000)
+    await expect(Date.parse(until)).toBeLessThan(Date.parse('2026-03-06'))
   },
 }
 export const AnotherWindow = {

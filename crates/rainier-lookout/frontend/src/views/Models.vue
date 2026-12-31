@@ -17,9 +17,7 @@ import { useLoad, usePages } from '../load.js'
 import { useRange } from '../range.js'
 
 const props = defineProps({ model: { type: String, default: '' } })
-const { range, rangeId, currentRange } = useRange()
-// The API counts models up to now, whichever day a custom range ends on.
-const overWindow = computed(() => (range.value.preset ? `the last ${range.value.label}` : `the time since ${new Date(range.value.since).toLocaleDateString()}`))
+const { rangeId, inWindow, currentRange } = useRange()
 
 const ACTIONS = ['created', 'updated', 'upserted', 'deleted']
 const TONE = { created: 'ok', updated: 'info', upserted: 'accent', deleted: 'bad' }
@@ -28,9 +26,9 @@ const models = ref([])
 const period = ref(600)
 const { loading: loadingModels, error: modelsError, load } = useLoad()
 const loadModels = () => {
-  const { since, period: wanted } = currentRange()
+  const { since, until, period: wanted } = currentRange()
   return load(
-    () => api.models({ since, period: wanted }),
+    () => api.models({ since, until, period: wanted }),
     (answer) => {
       models.value = answer.data
       period.value = answer.period_s
@@ -101,7 +99,7 @@ const changeColumns = [
     <div>
       <h1 class="text-xl font-semibold tracking-tight">Models</h1>
       <p class="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-        Every model written in {{ overWindow }}: each committed write through any repository or builder. Open one to see its
+        Every model written {{ inWindow }}: each committed write through any repository or builder. Open one to see its
         changes and what made them.
       </p>
     </div>
@@ -109,7 +107,7 @@ const changeColumns = [
     <section v-if="model" class="lk-card">
       <header class="lk-card-header">
         <h2 class="font-mono text-sm font-semibold">{{ model }}</h2>
-        <span v-if="picked" class="text-xs text-zinc-500 dark:text-zinc-400">{{ count(picked.total) }} writes in {{ overWindow }}</span>
+        <span v-if="picked" class="text-xs text-zinc-500 dark:text-zinc-400">{{ count(picked.total) }} writes {{ inWindow }}</span>
         <RouterLink
           :to="{ name: 'models' }"
           class="ml-auto text-xs text-zinc-500 hover:text-indigo-600 dark:text-zinc-400 dark:hover:text-indigo-400"
@@ -169,7 +167,7 @@ const changeColumns = [
         :loading="loadingModels"
         filterable
         filter-placeholder="Filter models…"
-        :empty="`No model was written in ${overWindow}.`"
+        :empty="`No model was written ${inWindow}.`"
         label="models"
       >
         <template #cell-model="{ row }">

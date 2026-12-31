@@ -58,7 +58,7 @@ export const api = {
   // params: since, until?, period?, family? (16 hex; preferred over key), key?, keys, forecast
   // -> { data: [{bucket_start,count,sum_us,max_us,average_us}], forecast: [{bucket_start,count,average_us}], period, keys: {key: points} }
   series: (type, params) => request('GET', `/series/${path(type)}`, params),
-  // params: since (RFC 3339), period? (60|600|3600)
+  // params: since (RFC 3339), until?, period? (60|600|3600)
   // -> { data: [{model,total,actions:{created,updated,upserted,deleted},last_bucket}], since, period_s }
   models: (params) => request('GET', '/models', params),
   // params: before, limit -> entries, newest first; content.batch = {kind,summary,trace_id}
