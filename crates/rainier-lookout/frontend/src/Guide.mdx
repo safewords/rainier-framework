@@ -3,6 +3,8 @@ import * as BoxStories from './components/ErrorBox.stories.js'
 
 <Meta title="Guide" />
 
+<style>{`.sbdocs ol { list-style: decimal }`}</style>
+
 # The Lookout dashboard
 
 Lookout records what a Rainier application does: requests, queries, jobs, exceptions and more. This is the dashboard that shows it. The application serves it itself, at `/_lookout`.
@@ -66,15 +68,13 @@ Find things by their role and name. If a story cannot find a button that way, ne
 
 A story can set these:
 
-| | |
-|---|---|
-| `parameters.api` | what the API answers |
-| `parameters.route` | the address the story is at. Default `/` |
-| `parameters.page` | `true` draws it inside the page's `<main>`, as a page is |
-| `parameters.live` | `true` turns Live on |
-| `parameters.config` | what the server wrote into the page: `environment`, `store`, `stream`, `mcp` |
-| `parameters.insights` | the insight thresholds the server wrote |
-| `globals: { viewport: { value: 'mobile1' } }` | a phone |
+- `parameters.api`: what the API answers.
+- `parameters.route`: the address the story is at. It is `/` unless you say.
+- `parameters.page`: `true` draws it inside the page's `<main>`, as a page is.
+- `parameters.live`: `true` turns Live on.
+- `parameters.config`: what the server wrote into the page, `environment`, `store`, `stream` and `mcp`.
+- `parameters.insights`: the insight thresholds the server wrote.
+- `globals: { viewport: { value: 'mobile1' } }`: a phone.
 
 ## The mock API
 
