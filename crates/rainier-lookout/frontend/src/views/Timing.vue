@@ -9,10 +9,12 @@ import LineChart from '../components/LineChart.vue'
 import Sparkline from '../components/Sparkline.vue'
 import StatTile from '../components/StatTile.vue'
 import { api } from '../api.js'
+import { countLines, timeLines } from '../charts.js'
 import { config } from '../config.js'
-import { count, histogramPercentile, issueRoute, mergeHistograms, percent, rate, time } from '../format.js'
+import { average, bucket, count, histogramPercentile, issueRoute, mergeHistograms, percent, rate, time, totals } from '../format.js'
 import { usePolling } from '../live.js'
-import { followsNow, parseRange } from '../range.js'
+import { useLoad } from '../load.js'
+import { followsNow, useRange } from '../range.js'
 
 // One page per measured kind of work: every distinct job class, or every
 // route, with its timing over the whole range — percentiles included, read
@@ -24,168 +26,112 @@ const props = defineProps({
 const KINDS = {
   job: {
     title: 'Jobs',
-    blurb: 'Every job class: how often it ran, how long its runs took — percentiles over every run in the range — and where the time went.',
+    blurb: 'Every job class: how often it ran, how long its runs took (percentiles over every run in the range), and where the time went.',
     unit: 'Runs',
     units: 'runs',
     thing: 'Job',
     things: 'job classes',
-    batchKind: 'job',
   },
   request: {
     title: 'Requests',
-    blurb: 'Every route: how often it was hit, how long its responses took — percentiles over every request in the range — and where the time went.',
+    blurb: 'Every route: how often it was hit, how long its responses took (percentiles over every request in the range), and where the time went.',
     unit: 'Requests',
     units: 'requests',
     thing: 'Route',
     things: 'routes',
-    batchKind: 'request',
   },
 }
-const kind = computed(() => KINDS[props.type] || KINDS.request)
+const kind = computed(() => KINDS[props.type])
 
 const route = useRoute()
 const router = useRouter()
-const range = computed(() => parseRange(route.query))
-const minutes = computed(() => range.value.ms / 60_000)
-const windowLabel = computed(() => (range.value.preset ? `the last ${range.value.label}` : range.value.label))
+const { range, rangeId, inWindow, overWindow, currentRange } = useRange()
+const minutes = computed(() => range.value.minutes)
 
 // Publishing a job is recorded as a job entry too (`dispatch:<name>`); its
 // time is the enqueue, not the work, so it stays out unless asked for.
 const dispatches = computed(() => route.query.dispatches === '1')
-const isDispatch = (key) => typeof key === 'string' && key.startsWith('dispatch:')
+const isDispatch = (key) => key.startsWith('dispatch:')
 
+// The most routes or job classes the API answers with, busiest first.
+const LIMIT = 100
 const aggregates = ref([])
 const series = ref(null)
 const batches = ref([])
-const loading = ref(true)
-const error = ref(null)
+const { loading, error, load: loadAnswer } = useLoad()
 
-async function load() {
-  const since = range.value.since
-  const until = range.value.until || undefined
-  const type = props.type
-  try {
-    const [rows, points, recent] = await Promise.all([
-      api.aggregates(type, { period: range.value.period, since, until, order: 'count', limit: 100 }),
-      api.series(type, { since, until, period: range.value.period, keys: 50, forecast: config.insights.enabled && followsNow(range.value) ? undefined : 0 }),
-      api.batches({ kind: kind.value.batchKind, limit: 50 }),
-    ])
-    if (type !== props.type) return
-    aggregates.value = rows.data || []
-    series.value = points
-    batches.value = recent.data || []
-    error.value = null
-  } catch (e) {
-    error.value = e
-  } finally {
-    loading.value = false
-  }
+function load() {
+  const { since, until, period } = currentRange()
+  const { type } = props
+  const forecast = config.insights.enabled && followsNow(range.value) ? undefined : 0
+  return loadAnswer(
+    () =>
+      Promise.all([
+        api.aggregates(type, { period, since, until, order: 'count', limit: LIMIT }),
+        api.series(type, { since, until, period, keys: 50, forecast }),
+        api.batches({ kind: type, limit: 50 }),
+      ]),
+    ([found, points, recent]) => {
+      aggregates.value = found.data
+      series.value = points
+      batches.value = recent.data
+    },
+  )
 }
-watch([() => props.type, () => range.value.key, () => range.value.since, () => range.value.until], () => {
+function start() {
   loading.value = true
   aggregates.value = []
   series.value = null
-  batches.value = []
   load()
-}, { immediate: true })
+}
+watch(rangeId, start, { immediate: true })
 usePolling(load, 10_000, { on: 'counts' })
+const nothing = computed(() => error.value && !series.value)
 
-function setQuery(patch) {
-  router.replace({ query: { ...route.query, ...patch } })
+function toggleDispatches() {
+  router.replace({ query: { ...route.query, dispatches: dispatches.value ? undefined : '1' } })
 }
 
 // --- Every class, and the totals over them.
 
 const rows = computed(() => aggregates.value.filter((r) => props.type !== 'job' || dispatches.value || !isDispatch(r.key)))
-const totals = computed(() => {
-  let n = 0
-  let spent = 0
-  let worst = 0
-  for (const r of rows.value) {
-    n += r.count
-    spent += r.sum_us
-    worst = Math.max(worst, r.max_us)
-  }
+const capped = computed(() => aggregates.value.length >= LIMIT)
+// The series counts everything, the rows only the busiest hundred, so the
+// totals come from the series unless something is left out of the rows.
+const everything = computed(() => rows.value.length === aggregates.value.length)
+const overall = computed(() => {
+  if (everything.value && series.value) return { ...totals(series.value.data), ...series.value.percentiles }
+  const sum = totals(rows.value)
   const histogram = mergeHistograms(rows.value.map((r) => r.histogram))
-  const p = (q) => histogramPercentile(histogram, q, worst)
-  return { n, spent, worst, average: n ? spent / n : null, p50: p(50), p90: p(90), p95: p(95), p99: p(99) }
+  return { ...sum, ...Object.fromEntries([50, 90, 95, 99].map((p) => [`p${p}_us`, histogramPercentile(histogram, p, sum.max_us)])) }
 })
 
-const trend = (key) => {
-  const own = series.value && series.value.keys ? series.value.keys[key] : null
-  return own ? own.map((p) => p.count) : null
-}
-const avg = (r) => (r.count ? r.sum_us / r.count : 0)
-const share = (r) => (totals.value.spent ? (r.sum_us * 100) / totals.value.spent : 0)
+const trend = (key) => series.value?.keys[key]?.map((p) => p.count)
+const share = (r) => (overall.value.sum_us ? (r.sum_us * 100) / overall.value.sum_us : 0)
 const pct = (name, hint) => ({
   key: name,
   label: name,
-  title: `${hint} (over every one in ${windowLabel.value}; to within ~9%)`,
+  title: `${hint} (over every one in ${overWindow.value}; to within about 9%)`,
   align: 'right',
   sortable: true,
-  value: (r) => r[`${name}_us`] ?? -1,
+  value: (r) => r[`${name}_us`],
   text: (r) => time(r[`${name}_us`]),
 })
 
+// What tells routes apart, in the room there is beside the latest ones. The
+// rest is on each one's own page.
 const columns = computed(() => [
   { key: 'key', label: kind.value.thing, sortable: true, value: (r) => r.key, text: (r) => r.key, class: 'font-mono text-[12.5px]' },
-  { key: 'count', label: kind.value.unit, title: `How many in ${windowLabel.value}`, align: 'right', sortable: true, value: (r) => r.count, text: (r) => count(r.count) },
-  { key: 'rate', label: 'Per min', title: `Per minute, averaged over ${windowLabel.value}`, align: 'right', sortable: true, value: (r) => r.count / minutes.value, text: (r) => rate(r.count / minutes.value) },
-  { key: 'average', label: 'Avg', title: 'Mean time', align: 'right', sortable: true, value: avg, text: (r) => time(avg(r)) },
-  pct('p50', 'Half took less'),
-  pct('p90', '1 in 10 took longer'),
+  { key: 'count', label: kind.value.unit, title: `How many in ${overWindow.value}`, align: 'right', sortable: true, value: (r) => r.count, text: (r) => count(r.count) },
+  { key: 'average', label: 'Avg', title: 'Mean time', align: 'right', sortable: true, value: average, text: (r) => time(average(r)) },
   pct('p95', '1 in 20 took longer'),
   pct('p99', '1 in 100 took longer'),
-  { key: 'max', label: 'Max', title: 'The single slowest', align: 'right', sortable: true, value: (r) => r.max_us, text: (r) => time(r.max_us) },
-  { key: 'total', label: 'Total time', title: 'Count × average: all the time spent here', align: 'right', sortable: true, value: (r) => r.sum_us, text: (r) => time(r.sum_us) },
   { key: 'share', label: 'Share', title: 'Its part of all the time spent in what is shown', sortable: true, value: share, text: (r) => percent(share(r)) },
-  { key: 'trend', label: 'Trend', title: `Count per bucket over ${windowLabel.value} (the 50 busiest)`, text: () => '' },
+  { key: 'trend', label: 'Trend', title: `Count per bucket over ${overWindow.value} (the 50 busiest)`, text: () => '' },
 ])
-// Beside the latest list there is room for what tells routes apart; every
-// column is on the route's own page.
-const COMPACT = ['key', 'count', 'average', 'p95', 'p99', 'share', 'trend']
-const compactColumns = computed(() => columns.value.filter((c) => COMPACT.includes(c.key)))
-
-// --- Chart: count, and time (average and percentiles), with the forecast.
-
-function chartParts() {
-  const s = series.value
-  const data = (s && s.data) || []
-  const tail = data[data.length - 1]
-  const forecast = (s && s.forecast) || []
-  const join = (pick) => (tail && forecast.length ? [{ t: tail.bucket_start, v: pick(tail) }] : [])
-  return { data, forecast, join }
-}
-const countChart = computed(() => {
-  const { data, forecast, join } = chartParts()
-  return [
-    { label: kind.value.unit, color: 'amber', points: data.map((p) => ({ t: p.bucket_start, v: p.count })) },
-    { label: 'Forecast', color: 'amber', dashed: true, points: join((p) => p.count).concat(forecast.map((p) => ({ t: p.bucket_start, v: p.count }))) },
-  ]
-})
-// Each bucket's own percentiles, from its histogram. A bucket recorded before
-// histograms were kept has none, so a line starts where the data does.
-const percentileLine = (label, color, field) => ({
-  label,
-  color,
-  points: chartParts()
-    .data.filter((p) => p.count > 0 && p[field] != null)
-    .map((p) => ({ t: p.bucket_start, v: p[field] })),
-})
-const timeChart = computed(() => {
-  const { data, forecast, join } = chartParts()
-  return [
-    { label: 'Avg', color: 'indigo', points: data.filter((p) => p.count > 0).map((p) => ({ t: p.bucket_start, v: p.average_us })) },
-    percentileLine('p90', 'emerald', 'p90_us'),
-    percentileLine('p95', 'amber', 'p95_us'),
-    percentileLine('p99', 'rose', 'p99_us'),
-    { label: 'Forecast', color: 'indigo', dashed: true, points: join((p) => p.average_us).concat(forecast.map((p) => ({ t: p.bucket_start, v: p.average_us }))) },
-  ]
-})
-const bucketLabel = computed(() => {
-  const p = (series.value && series.value.period) || range.value.period
-  return p >= 3600 ? `${p / 3600} h` : `${p / 60} min`
-})
+const countChart = computed(() => countLines(series.value, { label: kind.value.unit, color: 'amber' }))
+const timeChart = computed(() => timeLines(series.value, { label: 'Avg' }))
+const bucketLabel = computed(() => bucket(range.value.period))
 </script>
 
 <template>
@@ -196,25 +142,27 @@ const bucketLabel = computed(() => {
         <p class="mt-1 max-w-3xl text-sm text-zinc-500 dark:text-zinc-400">{{ kind.blurb }}</p>
       </div>
       <label v-if="type === 'job'" class="flex items-center gap-2 text-sm text-zinc-600 dark:text-zinc-300">
-        <input type="checkbox" class="size-4 accent-indigo-600" :checked="dispatches" @change="setQuery({ dispatches: dispatches ? undefined : '1' })" /> Include dispatches
+        <input type="checkbox" class="size-4 accent-indigo-600" :checked="dispatches" @change="toggleDispatches" /> Include dispatches
       </label>
     </div>
 
-    <ErrorBox :error="error" />
+    <ErrorBox :error="error" :what="`Could not load the ${kind.units}.`" :retry="load" />
+
+    <template v-if="!nothing">
 
     <section class="space-y-3" aria-label="Over everything">
       <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
-        <StatTile :label="kind.unit" :value="count(totals.n)" :hint="range.preset ? `in the last ${range.label}` : range.label" :loading="loading" />
-        <StatTile label="Throughput" :value="`${rate(totals.n / minutes)}/min`" :hint="`${kind.units} per minute, averaged`" :loading="loading" />
-        <StatTile label="Avg" :value="time(totals.average)" hint="mean time" :loading="loading" />
-        <StatTile label="Max" :value="time(totals.n ? totals.worst : null)" hint="the single slowest" :loading="loading" />
-        <StatTile label="Time spent" :value="time(totals.spent)" :hint="`all ${kind.units} together`" :loading="loading" />
+        <StatTile :label="kind.unit" :value="count(overall.count)" :hint="inWindow" :loading="loading" />
+        <StatTile label="Throughput" :value="`${rate(overall.count / minutes)}/min`" :hint="`${kind.units} per minute, averaged`" :loading="loading" />
+        <StatTile label="Avg" :value="time(overall.count ? overall.average_us : null)" hint="mean time" :loading="loading" />
+        <StatTile label="Max" :value="time(overall.count ? overall.max_us : null)" hint="the single slowest" :loading="loading" />
+        <StatTile label="Time spent" :value="time(overall.sum_us)" :hint="`all ${kind.units} together`" :loading="loading" />
       </div>
       <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatTile label="p50" :value="time(totals.p50)" :hint="`half the ${kind.units} took less`" :loading="loading" />
-        <StatTile label="p90" :value="time(totals.p90)" hint="1 in 10 took longer" :loading="loading" />
-        <StatTile label="p95" :value="time(totals.p95)" hint="1 in 20 took longer" :loading="loading" />
-        <StatTile label="p99" :value="time(totals.p99)" hint="1 in 100 took longer" :loading="loading" />
+        <StatTile label="p50" :value="time(overall.p50_us)" :hint="`half the ${kind.units} took less`" :loading="loading" />
+        <StatTile label="p90" :value="time(overall.p90_us)" hint="1 in 10 took longer" :loading="loading" />
+        <StatTile label="p95" :value="time(overall.p95_us)" hint="1 in 20 took longer" :loading="loading" />
+        <StatTile label="p99" :value="time(overall.p99_us)" hint="1 in 100 took longer" :loading="loading" />
       </div>
     </section>
 
@@ -228,11 +176,11 @@ const bucketLabel = computed(() => {
       <div class="space-y-3 p-4">
         <div>
           <h3 class="lk-th mb-1">{{ kind.unit }}</h3>
-          <LineChart :series="countChart" :format="(v) => count(v)" :height="140" />
+          <LineChart :label="kind.unit" :series="countChart" :format="count" :height="140" />
         </div>
         <div>
           <h3 class="lk-th mb-1">Time: average, p90, p95 and p99</h3>
-          <LineChart :series="timeChart" :format="time" :height="140" />
+          <LineChart label="Time" :series="timeChart" :format="time" :height="140" />
         </div>
       </div>
     </section>
@@ -242,11 +190,11 @@ const bucketLabel = computed(() => {
     <div class="grid items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
     <section class="lk-card min-w-0">
       <header class="lk-card-header">
-        <h2 class="text-sm font-semibold">Every {{ kind.thing.toLowerCase() }}</h2>
-        <span class="ml-auto text-xs text-zinc-500 dark:text-zinc-400">busiest in {{ windowLabel }} · opens its page</span>
+        <h2 class="text-sm font-semibold">{{ capped ? `The ${LIMIT} busiest ${kind.things}` : `Every ${kind.thing.toLowerCase()}` }}</h2>
+        <span class="ml-auto text-xs text-zinc-500 dark:text-zinc-400">over {{ overWindow }} · opens its page</span>
       </header>
       <DataTable
-        :columns="compactColumns"
+        :columns="columns"
         :rows="rows"
         :row-key="(r) => r.key"
         :to="(r) => issueRoute(type, r.key)"
@@ -254,7 +202,7 @@ const bucketLabel = computed(() => {
         filterable
         :filter-placeholder="`Filter ${kind.things}…`"
         :loading="loading"
-        :empty="`Nothing in ${windowLabel}.`"
+        :empty="`Nothing in ${overWindow}.`"
         :label="kind.title"
       >
         <template #cell-share="{ row }">
@@ -276,12 +224,13 @@ const bucketLabel = computed(() => {
       <header class="lk-card-header">
         <h2 class="text-sm font-semibold">Latest {{ kind.units }}</h2>
         <router-link
-          :to="{ name: 'batches', query: { kind: kind.batchKind } }"
+          :to="{ name: 'batches', query: { kind: type } }"
           class="ml-auto text-xs text-indigo-600 hover:underline dark:text-indigo-400"
         >all, with filters →</router-link>
       </header>
       <BatchList :batches="batches" :loading="loading" :label="`Latest ${kind.units}`" :empty="`No ${kind.units} recorded.`" />
     </section>
     </div>
+    </template>
   </div>
 </template>
