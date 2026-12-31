@@ -6,9 +6,23 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-# The dashboard's source ships; its dependencies never do. `assets/dist` is
-# what the crate compiles in.
-exclude = ["frontend/node_modules"]
+# The dashboard's source ships; its dependencies, stories and tests never do.
+# `assets/dist` is what the crate compiles in.
+exclude = [
+    "frontend/node_modules",
+    "frontend/coverage",
+    "frontend/storybook-static",
+    "frontend/.storybook",
+    "frontend/docs",
+    "frontend/eslint.config.js",
+    "frontend/vitest.config.js",
+    "frontend/scripts/*.test.js",
+    "frontend/scripts/checkDist.mjs",
+    "frontend/src/Guide.mdx",
+    "frontend/src/test",
+    "frontend/src/**/*.stories.js",
+    "frontend/src/**/*.test.js",
+]
 
 [dependencies]
 rainier-support = { workspace = true }
