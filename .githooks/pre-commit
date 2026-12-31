@@ -20,6 +20,15 @@ step() { echo; echo "${BOLD}${BLUE}==> $*${RESET}"; }
 ok()   { echo "${GREEN}✓${RESET} $*"; }
 die()  { echo "${RED}✗${RESET} $*" >&2; exit 1; }
 
+# The Lookout dashboard: lint, tests, stories, coverage, and the build that is
+# committed. It leaves at once when nothing there is staged, and does not depend
+# on any Rust being staged.
+frontend="crates/rainier-lookout/frontend"
+if ! git diff --cached --quiet -- "$frontend" crates/rainier-lookout/assets/dist; then
+	step "$frontend"
+	BUILD_CMD="npm run --silent check-dist" "$(git rev-parse --show-toplevel)/$frontend/.storybook/kit/pre-commit.sh" "$frontend"
+fi
+
 files=()
 diff_out="$(git diff --cached --name-only --diff-filter=ACM -- '*.rs' 'Cargo.toml' 'Cargo.lock' 'rustfmt.toml')"
 while IFS= read -r line; do
