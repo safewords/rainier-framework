@@ -4,7 +4,8 @@
 // columns, so a phone never scrolls sideways.
 //
 // columns: [{ key, label, sortable?, align?: 'left'|'right', value?: (row) => sort value,
-//             text?: (row) => display/filter text, title?: header tooltip, class?, primary? }]
+//             text?: (row) => display/filter text, title?: header tooltip, class?, primary?,
+//             hiddenLabel?: the label is for screen readers only }]
 // Every value sits under a labelled column — nothing floats unlabelled.
 // The first column (or the one marked `primary`) takes the spare width and
 // truncates; it is the row's title on a card. A `#cell-<key>="{ row }"` slot
@@ -32,26 +33,20 @@ const router = useRouter()
 const id = useId()
 
 // One layout at a time, so slots render once and ids stay unique.
-const query = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(min-width: 48rem)') : null
-const wide = ref(query ? query.matches : true)
+const query = window.matchMedia('(min-width: 48rem)')
+const wide = ref(query.matches)
 const onMedia = (event) => (wide.value = event.matches)
-if (query) {
-  if (query.addEventListener) query.addEventListener('change', onMedia)
-  else if (query.addListener) query.addListener(onMedia)
-}
-onBeforeUnmount(() => {
-  if (!query) return
-  if (query.removeEventListener) query.removeEventListener('change', onMedia)
-  else if (query.removeListener) query.removeListener(onMedia)
-})
+query.addEventListener('change', onMedia)
+onBeforeUnmount(() => query.removeEventListener('change', onMedia))
 
-const primary = computed(() => (props.columns.find((c) => c.primary) || props.columns[0] || {}).key)
+const primary = computed(() => (props.columns.find((c) => c.primary) || props.columns[0]).key)
 const rest = computed(() => props.columns.filter((c) => c.key !== primary.value))
 
 const raw = (col, row) => (col.value ? col.value(row) : row[col.key])
+const blank = (v) => v === null || v === undefined || v === ''
 function display(col, row) {
   const v = col.text ? col.text(row) : row[col.key]
-  return v === null || v === undefined || v === '' ? '—' : v
+  return blank(v) ? '—' : v
 }
 
 // Filtering: any column's text contains every word typed.
@@ -63,7 +58,7 @@ const filtered = computed(() => {
     const hay = props.columns
       .map((c) => {
         const v = c.text ? c.text(row) : c.value ? c.value(row) : row[c.key]
-        return v === null || v === undefined ? '' : String(v)
+        return blank(v) ? '' : String(v)
       })
       .join(' \u0000 ')
       .toLowerCase()
@@ -77,11 +72,7 @@ const sortDir = ref(props.initialSort && props.initialSort.dir === 'asc' ? 'asc'
 const sortable = computed(() => props.columns.filter((c) => c.sortable))
 
 function compare(a, b) {
-  const blankA = a === null || a === undefined || a === ''
-  const blankB = b === null || b === undefined || b === ''
-  if (blankA || blankB) return blankA === blankB ? 0 : blankA ? 1 : -1
   if (typeof a === 'number' && typeof b === 'number') return a - b
-  if (typeof a === 'boolean' && typeof b === 'boolean') return Number(a) - Number(b)
   return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' })
 }
 
@@ -92,16 +83,14 @@ const sorted = computed(() => {
   return filtered.value
     .map((row, i) => ({ row, i, v: raw(col, row) }))
     .sort((x, y) => {
-      const blank = (v) => v === null || v === undefined || v === ''
       // Blanks always last, whichever way.
       if (blank(x.v) !== blank(y.v)) return blank(x.v) ? 1 : -1
-      return sign * compare(x.v, y.v) || x.i - y.i
+      return (blank(x.v) ? 0 : sign * compare(x.v, y.v)) || x.i - y.i
     })
     .map((x) => x.row)
 })
 
 function sortBy(col) {
-  if (!col.sortable) return
   if (sortKey.value === col.key) sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc'
   else {
     sortKey.value = col.key
@@ -115,7 +104,15 @@ function ariaSort(col) {
   return sortDir.value === 'asc' ? 'ascending' : 'descending'
 }
 
-// The card layout's sort control: one select of "column, direction".
+// The card layout's sort control: one select of "column, direction", in the
+// words that fit what the column holds.
+const DATE = /^\d{4}-\d{2}-\d{2}T/
+function directions(col) {
+  const sample = props.rows.map((row) => raw(col, row)).find((v) => !blank(v))
+  if (typeof sample === 'number') return { desc: 'highest first', asc: 'lowest first' }
+  if (DATE.test(sample)) return { desc: 'newest first', asc: 'oldest first' }
+  return { desc: 'Z to A', asc: 'A to Z' }
+}
 const sortChoice = computed({
   get: () => (sortKey.value ? `${sortKey.value}:${sortDir.value}` : ''),
   set: (value) => {
@@ -134,10 +131,9 @@ const sortChoice = computed({
 // unless it landed on something interactive of its own.
 function onRowClick(event, row) {
   if (!props.to) return
-  if (event.defaultPrevented || event.button !== 0) return
-  const target = event.target
-  if (target && target.closest && target.closest('a, button, input, select, textarea, label, summary')) return
-  if (window.getSelection && String(window.getSelection()).length) return
+  if (event.target.closest('a, button, input, select, textarea, label, summary')) return
+  // Text was being selected, not a row opened.
+  if (String(window.getSelection())) return
   const destination = props.to(row)
   if (event.metaKey || event.ctrlKey || event.shiftKey) {
     window.open(router.resolve(destination).href, '_blank', 'noopener')
@@ -153,7 +149,7 @@ const alignClass = (col) => (col.align === 'right' ? 'text-right' : 'text-left')
 <template>
   <div class="min-w-0">
     <div
-      v-if="filterable || $slots.toolbar || (!wide && sortable.length > 1 && rows.length > 1)"
+      v-if="filterable || (!wide && sortable.length > 1 && rows.length > 1)"
       class="flex flex-wrap items-center gap-2 border-b border-zinc-200 px-4 py-2.5 dark:border-zinc-800"
     >
       <input
@@ -173,25 +169,25 @@ const alignClass = (col) => (col.align === 'right' ? 'text-right' : 'text-left')
       >
         <option value="">Sort: default</option>
         <template v-for="col in sortable" :key="col.key">
-          <option :value="`${col.key}:desc`">{{ col.label }} {{ col.align === 'right' ? '↓ high' : '↓ Z–A' }}</option>
-          <option :value="`${col.key}:asc`">{{ col.label }} {{ col.align === 'right' ? '↑ low' : '↑ A–Z' }}</option>
+          <option :value="`${col.key}:desc`">{{ col.label }}: {{ directions(col).desc }}</option>
+          <option :value="`${col.key}:asc`">{{ col.label }}: {{ directions(col).asc }}</option>
         </template>
       </select>
-      <slot name="toolbar" />
       <span
-        v-if="filterable && filter.trim()"
+        v-if="filterable"
         class="ml-auto text-xs text-zinc-500 tabular-nums dark:text-zinc-400"
-        aria-live="polite"
-      >{{ sorted.length }} of {{ rows.length }}</span>
+        role="status"
+      >{{ filter.trim() ? `${sorted.length} of ${rows.length}` : '' }}</span>
     </div>
 
+    <div :id="`${id}-rows`">
     <Empty v-if="!sorted.length">
       {{ loading && !rows.length ? 'Loading…' : rows.length ? 'Nothing matches that filter.' : empty }}
     </Empty>
 
     <!-- md and up: a real table. -->
     <div v-else-if="wide" class="overflow-x-auto">
-      <table :id="`${id}-rows`" class="w-full border-collapse text-sm" :aria-label="label || undefined">
+      <table class="w-full border-collapse text-sm" :aria-label="label || undefined">
         <thead>
           <tr class="border-b border-zinc-200 dark:border-zinc-800">
             <th
@@ -206,7 +202,7 @@ const alignClass = (col) => (col.align === 'right' ? 'text-right' : 'text-left')
               <button
                 v-if="col.sortable"
                 type="button"
-                class="lk-th inline-flex items-center gap-1 rounded hover:text-zinc-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 dark:hover:text-zinc-200"
+                class="lk-th inline-flex min-h-6 items-center gap-1 rounded hover:text-zinc-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 dark:hover:text-zinc-200"
                 :class="[col.align === 'right' ? 'flex-row-reverse' : '', sortKey === col.key ? 'text-zinc-800 dark:text-zinc-200' : '']"
                 @click="sortBy(col)"
               >
@@ -217,7 +213,7 @@ const alignClass = (col) => (col.align === 'right' ? 'text-right' : 'text-left')
                   <path v-else d="M5 8L1 3h8z" />
                 </svg>
               </button>
-              <template v-else>{{ col.label }}</template>
+              <span v-else :class="col.hiddenLabel ? 'sr-only' : ''">{{ col.label }}</span>
             </th>
           </tr>
         </thead>
@@ -244,14 +240,14 @@ const alignClass = (col) => (col.align === 'right' ? 'text-right' : 'text-left')
                 <RouterLink
                   :to="to(row)"
                   class="block min-w-0 truncate rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500"
-                  :title="typeof display(col, row) === 'string' ? display(col, row) : undefined"
+                  :title="display(col, row)"
                 >
                   <slot v-if="hasSlot(col.key)" :name="`cell-${col.key}`" :row="row" />
                   <template v-else>{{ display(col, row) }}</template>
                 </RouterLink>
               </template>
               <template v-else-if="col.key === primary">
-                <div class="min-w-0 truncate" :title="typeof display(col, row) === 'string' ? display(col, row) : undefined">
+                <div class="min-w-0 truncate" :title="display(col, row)">
                   <slot v-if="hasSlot(col.key)" :name="`cell-${col.key}`" :row="row" />
                   <template v-else>{{ display(col, row) }}</template>
                 </div>
@@ -267,7 +263,7 @@ const alignClass = (col) => (col.align === 'right' ? 'text-right' : 'text-left')
     </div>
 
     <!-- Below md: one card per row, label beside value. -->
-    <ul v-else :id="`${id}-rows`" class="divide-y divide-zinc-200 dark:divide-zinc-800" :aria-label="label || undefined">
+    <ul v-else class="divide-y divide-zinc-200 dark:divide-zinc-800" :aria-label="label || undefined">
       <li
         v-for="row in sorted"
         :key="rowKey(row)"
@@ -298,5 +294,6 @@ const alignClass = (col) => (col.align === 'right' ? 'text-right' : 'text-left')
         </dl>
       </li>
     </ul>
+    </div>
   </div>
 </template>
