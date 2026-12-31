@@ -6,6 +6,7 @@
 import { computed, onMounted, ref } from 'vue'
 
 import BatchStatus from './BatchStatus.vue'
+import ErrorBox from './ErrorBox.vue'
 import ReplayPlayer from './ReplayPlayer.vue'
 import Pill from './Pill.vue'
 import TimeAgo from './TimeAgo.vue'
@@ -14,19 +15,16 @@ import { duration, itemRoute } from '../format.js'
 
 const props = defineProps({ batch: { type: Object, required: true } })
 
-const content = computed(() => {
-  const e = props.batch.entries && props.batch.entries[0]
-  return e && e.content && typeof e.content === 'object' ? e.content : {}
-})
+const content = computed(() => props.batch.entries[0]?.content ?? {})
 const activity = computed(() => content.value.activity || {})
 const device = computed(() => content.value.device || {})
 const page = computed(() => content.value.page || {})
 const view = computed(() => {
-  const tag = (props.batch.tags || []).find((t) => t.startsWith('pageview:'))
+  const tag = props.batch.tags.find((t) => t.startsWith('pageview:'))
   return tag ? tag.slice('pageview:'.length) : null
 })
 
-const us = (ms) => (typeof ms === 'number' && isFinite(ms) ? Math.round(ms * 1000) : null)
+const us = (ms) => (typeof ms === 'number' ? Math.round(ms * 1000) : null)
 const when = (ms) => (us(ms) === null ? '—' : duration(us(ms)))
 
 const load = computed(() => activity.value.load || null)
@@ -52,8 +50,8 @@ const vitals = computed(() => {
     ['Slowest input', v.inp !== undefined ? when(v.inp) : null],
   ].filter(([, v]) => v !== null)
 })
-const navigations = computed(() => (Array.isArray(activity.value.navigations) ? activity.value.navigations : []))
-const errors = computed(() => (Array.isArray(activity.value.errors) ? activity.value.errors : []))
+const navigations = computed(() => (activity.value.navigations || []))
+const errors = computed(() => (activity.value.errors || []))
 const longTasks = computed(() => activity.value.long_tasks || null)
 
 const versioned = (o) => (o && o.name ? [o.name, o.version].filter(Boolean).join(' ') : null)
@@ -73,7 +71,7 @@ const deviceFacts = computed(() => {
 })
 
 const session = computed(() => {
-  const tag = (props.batch.tags || []).find((t) => t.startsWith('session:'))
+  const tag = props.batch.tags.find((t) => t.startsWith('session:'))
   return tag ? tag.slice('session:'.length) : null
 })
 
@@ -82,19 +80,24 @@ const session = computed(() => {
 const calls = ref([])
 const replays = ref([])
 const callsLoaded = ref(false)
-onMounted(async () => {
-  if (!view.value) return
+const callsError = ref(null)
+async function loadCalls() {
+  callsError.value = null
+  if (!view.value) {
+    callsLoaded.value = true
+    return
+  }
   try {
     const answer = await api.batches({ kind: 'browser', tag: `pageview:${view.value}`, limit: 200 })
-    const isReplay = (b) => (b.tags || []).includes('replay')
+    const isReplay = (b) => b.tags.includes('replay')
     calls.value = answer.data.filter((b) => !isReplay(b))
     replays.value = answer.data.filter(isReplay).sort((a, b) => (a.started_at < b.started_at ? -1 : 1))
-  } catch {
-    calls.value = []
-  } finally {
     callsLoaded.value = true
+  } catch (e) {
+    callsError.value = e
   }
-})
+}
+onMounted(loadCalls)
 </script>
 
 <template>
@@ -106,11 +109,11 @@ onMounted(async () => {
         v-if="session"
         :to="{ name: 'session', params: { id: session } }"
         class="text-xs text-indigo-600 hover:underline dark:text-indigo-400"
-      >its session</RouterLink>
-      <span class="ml-auto text-xs text-zinc-500 dark:text-zinc-400">what the page did in the visitor's browser — reported by it, not verified</span>
+      >Its session →</RouterLink>
+      <span class="ml-auto text-xs text-zinc-500 dark:text-zinc-400">reported by the visitor's browser, not verified</span>
     </header>
     <div class="space-y-5 p-4">
-      <p class="truncate font-mono text-[12.5px]">{{ content.url || batch.host }}</p>
+      <p class="font-mono text-[12.5px] break-all">{{ content.url || batch.host }}</p>
 
       <div v-if="loadFacts.length">
         <h3 class="lk-th mb-1.5">Load</h3>
@@ -150,7 +153,7 @@ onMounted(async () => {
             <p class="mt-0.5 font-mono text-[11.5px] text-zinc-500 dark:text-zinc-400">
               <template v-if="e.source">{{ e.source }}<template v-if="e.line">:{{ e.line }}<template v-if="e.col">:{{ e.col }}</template></template></template>
               <template v-if="e.page"> · on {{ e.page }}</template>
-              · {{ when(e.at) }} after the page opened
+              <template v-if="us(e.at) !== null"> · {{ when(e.at) }} after the page opened</template>
             </p>
           </li>
         </ul>
@@ -159,7 +162,7 @@ onMounted(async () => {
       <div v-if="longTasks">
         <h3 class="lk-th mb-1.5">Long tasks</h3>
         <p class="text-sm">
-          {{ longTasks.count }} time{{ longTasks.count === 1 ? '' : 's' }} the page froze for 50 ms or more —
+          {{ longTasks.count }} time{{ longTasks.count === 1 ? '' : 's' }} the page froze for 50 ms or more:
           {{ when(longTasks.total) }} in all, the longest {{ when(longTasks.longest) }}.
         </p>
       </div>
@@ -177,8 +180,10 @@ onMounted(async () => {
 
     <div class="border-t border-zinc-100 dark:border-zinc-800">
       <h3 class="lk-th px-4 pt-3">API calls this page made</h3>
-      <p v-if="callsLoaded && !calls.length" class="px-4 py-3 text-sm text-zinc-500 dark:text-zinc-400">
-        None reported — only a sampled page view reports its calls, and a slow call from any.
+      <div v-if="callsError" class="p-4"><ErrorBox :error="callsError" what="Could not load the API calls." :retry="loadCalls" /></div>
+      <p v-else-if="!callsLoaded" class="px-4 py-3 text-sm text-zinc-500 dark:text-zinc-400">Loading…</p>
+      <p v-else-if="!calls.length" class="px-4 py-3 text-sm text-zinc-500 dark:text-zinc-400">
+        None reported. A page view reports its calls when it is sampled; a slow call is always reported.
       </p>
       <ul class="divide-y divide-zinc-100 dark:divide-zinc-800">
         <li v-for="c in calls" :key="c.id">
