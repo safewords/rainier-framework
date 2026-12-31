@@ -1,8 +1,13 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
+// Lines over time, on one or two axes. What a pointer reads by hovering, the
+// arrow keys read from the slider over the plot.
+
 const props = defineProps({
-  // [{ label, color?, points: [{ t: ISO, v: number }], dashed?, axis?: 'left'|'right' }]
+  // What the chart is of, for a screen reader: "Requests per minute".
+  label: { type: String, required: true },
+  // [{ label, color, points: [{ t: ISO, v: number }], dashed?, axis?: 'left'|'right' }]
   series: { type: Array, default: () => [] },
   format: { type: Function, default: (v) => String(Math.round(v * 100) / 100) },
   formatRight: { type: Function, default: null },
@@ -21,37 +26,25 @@ const COLORS = {
   amber: ['stroke-amber-500 dark:stroke-amber-400', 'fill-amber-500/15 dark:fill-amber-400/15', 'bg-amber-500 dark:bg-amber-400'],
   zinc: ['stroke-zinc-400 dark:stroke-zinc-500', 'fill-zinc-400/15 dark:fill-zinc-500/15', 'bg-zinc-400 dark:bg-zinc-500'],
 }
-// Fixed order for series that name no colour: by position, never cycled past five.
-const ORDER = ['indigo', 'emerald', 'amber', 'rose', 'zinc']
 
 const root = ref(null)
 const width = ref(0)
 let observer = null
 onMounted(() => {
-  if (!root.value) return
   width.value = root.value.clientWidth
-  if (typeof ResizeObserver !== 'undefined') {
-    observer = new ResizeObserver((entries) => {
-      const w = entries[0] ? entries[0].contentRect.width : root.value.clientWidth
-      if (Math.abs(w - width.value) >= 1) width.value = w
-    })
-    observer.observe(root.value)
-  }
+  observer = new ResizeObserver(([entry]) => (width.value = Math.round(entry.contentRect.width)))
+  observer.observe(root.value)
 })
-onBeforeUnmount(() => observer && observer.disconnect())
+onBeforeUnmount(() => observer.disconnect())
 
 const rightFormat = computed(() => props.formatRight || props.format)
 
-/** The series, parsed: times as epoch ms, sorted, bad points dropped. */
+/** The series, parsed: times as epoch ms. They come oldest first. */
 const parsed = computed(() =>
-  (props.series || []).map((s, i) => {
-    const color = COLORS[s.color] ? s.color : ORDER[Math.min(i, ORDER.length - 1)]
-    const points = (s.points || [])
-      .map((p) => ({ t: Date.parse(p.t), v: Number(p.v) }))
-      .filter((p) => Number.isFinite(p.t) && Number.isFinite(p.v))
-      .sort((a, b) => a.t - b.t)
+  props.series.map((s, i) => {
+    const points = s.points.map((p) => ({ t: Date.parse(p.t), v: p.v }))
     const byTime = new Map(points.map((p) => [p.t, p.v]))
-    return { label: s.label, color, dashed: !!s.dashed, axis: s.axis === 'right' ? 'right' : 'left', points, byTime, index: i }
+    return { label: s.label, color: s.color, dashed: !!s.dashed, axis: s.axis || 'left', points, byTime, index: i }
   }),
 )
 
@@ -84,7 +77,7 @@ const rightTicks = computed(() =>
 )
 
 // Room for the tick labels, estimated from their length.
-const CHAR = 6.2
+const CHAR = 7
 const margin = computed(() => {
   const leftLabel = Math.max(...leftTicks.value.map((v) => props.format(v).length))
   const rightLabel = hasRight.value ? Math.max(...rightTicks.value.map((v) => rightFormat.value(v).length)) : 0
@@ -99,20 +92,15 @@ const plotW = computed(() => Math.max(10, width.value - margin.value.left - marg
 const plotH = computed(() => Math.max(10, props.height - margin.value.top - margin.value.bottom))
 
 const domain = computed(() => {
-  if (Array.isArray(props.xDomain) && props.xDomain.length === 2) {
-    const from = Date.parse(props.xDomain[0])
-    const to = Date.parse(props.xDomain[1])
-    if (Number.isFinite(from) && Number.isFinite(to) && to > from) return [from, to]
-  }
+  if (props.xDomain) return props.xDomain.map((t) => Date.parse(t))
   const t = times.value
-  if (!t.length) return [0, 1]
   if (t.length === 1) return [t[0] - 60_000, t[0] + 60_000]
   return [t[0], t[t.length - 1]]
 })
 const x = (t) => margin.value.left + ((t - domain.value[0]) / (domain.value[1] - domain.value[0])) * plotW.value
 const yFor = (axis) => {
   const ticks = axis === 'right' ? rightTicks.value : leftTicks.value
-  const top = ticks[ticks.length - 1] || 1
+  const top = ticks[ticks.length - 1]
   return (v) => margin.value.top + plotH.value - (v / top) * plotH.value
 }
 const baseline = computed(() => margin.value.top + plotH.value)
@@ -136,7 +124,6 @@ const DAY = 24 * HOUR
 const STEPS = [MINUTE, 5 * MINUTE, 15 * MINUTE, 30 * MINUTE, HOUR, 3 * HOUR, 6 * HOUR, 12 * HOUR, DAY, 2 * DAY, 7 * DAY, 14 * DAY, 30 * DAY]
 
 const timeTicks = computed(() => {
-  if (empty.value) return []
   const [from, to] = domain.value
   const span = to - from
   const room = Math.max(2, Math.floor(plotW.value / 80))
@@ -164,46 +151,43 @@ function stamp(t) {
     : { hour: '2-digit', minute: '2-digit' })
 }
 
-// Hover and keyboard: the crosshair snaps to the nearest recorded time.
+// Reading the values: the crosshair snaps to the nearest recorded time, under
+// the pointer or moved with the arrow keys. It is kept as a time, not as a
+// place in the list, because live points arrive at one end and leave at the
+// other.
 const active = ref(null)
-function nearest(px) {
-  const t = times.value
-  if (!t.length) return null
-  let best = 0
-  let dist = Infinity
-  for (let i = 0; i < t.length; i++) {
-    const d = Math.abs(x(t[i]) - px)
-    if (d < dist) {
-      dist = d
-      best = i
-    }
-  }
-  return best
-}
+const at = computed(() => times.value.indexOf(active.value))
 function move(event) {
-  const svg = event.currentTarget.ownerSVGElement || event.currentTarget
-  const box = svg.getBoundingClientRect()
-  active.value = nearest(event.clientX - box.left)
+  const px = event.clientX - root.value.getBoundingClientRect().left
+  active.value = times.value.reduce((best, t) => (Math.abs(x(t) - px) < Math.abs(x(best) - px) ? t : best))
 }
+const PAGE = 10
 function key(event) {
-  const n = times.value.length
-  if (!n) return
-  if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
-    event.preventDefault()
-    const at = active.value === null ? (event.key === 'ArrowRight' ? -1 : n) : active.value
-    active.value = Math.max(0, Math.min(n - 1, at + (event.key === 'ArrowRight' ? 1 : -1)))
-  } else if (event.key === 'Home') {
-    active.value = 0
-  } else if (event.key === 'End') {
-    active.value = n - 1
-  } else if (event.key === 'Escape') {
-    active.value = null
-  }
+  focus()
+  const last = times.value.length - 1
+  const from = at.value
+  const to = {
+    ArrowRight: from + 1,
+    ArrowUp: from + 1,
+    ArrowLeft: from - 1,
+    ArrowDown: from - 1,
+    PageUp: from + PAGE,
+    PageDown: from - PAGE,
+    Home: 0,
+    End: last,
+  }[event.key]
+  if (to === undefined) return
+  event.preventDefault()
+  active.value = times.value[Math.max(0, Math.min(last, to))]
+}
+// The latest is what anyone wants first.
+function focus() {
+  if (at.value < 0) active.value = times.value.at(-1)
 }
 
 const hover = computed(() => {
-  if (active.value === null || active.value >= times.value.length) return null
-  const t = times.value[active.value]
+  if (at.value < 0) return null
+  const t = active.value
   const px = x(t)
   return {
     t,
@@ -225,8 +209,10 @@ const hover = computed(() => {
   }
 })
 
+/** One moment in words: `14:20: Requests 320, Avg 189 ms`. */
+const spoken = computed(() => (hover.value ? `${stamp(hover.value.t)}: ${hover.value.rows.map((r) => `${r.label} ${r.text}`).join(', ')}` : ''))
+
 const summary = computed(() => {
-  if (empty.value) return 'Chart: no data.'
   const [from, to] = domain.value
   const parts = parsed.value
     .filter((s) => s.points.length)
@@ -236,7 +222,7 @@ const summary = computed(() => {
       const last = s.points[s.points.length - 1].v
       return `${s.label}: peak ${f(peak)}, latest ${f(last)}`
     })
-  return `Line chart from ${new Date(from).toLocaleString()} to ${new Date(to).toLocaleString()}. ${parts.join('; ')}.`
+  return `${props.label}, a line chart from ${stamp(from)} to ${stamp(to)}. ${parts.join('; ')}.`
 })
 </script>
 
@@ -260,15 +246,12 @@ const summary = computed(() => {
         :width="width"
         :height="height"
         :viewBox="`0 0 ${width} ${height}`"
-        class="block overflow-visible outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40"
+        class="block overflow-visible"
         role="img"
         :aria-label="summary"
-        tabindex="0"
-        @keydown="key"
-        @blur="active = null"
       >
-        <!-- Grid and left axis -->
-        <g class="text-[10px] tabular-nums">
+        <!-- Grid and axes -->
+        <g class="text-xs tabular-nums">
           <g v-for="v in leftTicks" :key="`l${v}`">
             <line
               :x1="margin.left"
@@ -330,25 +313,34 @@ const summary = computed(() => {
             />
           </template>
         </g>
-
-        <rect
-          :x="margin.left"
-          :y="0"
-          :width="plotW"
-          :height="height"
-          fill="transparent"
-          @pointermove="move"
-          @pointerdown="move"
-          @pointerleave="active = null"
-        />
       </svg>
+
+      <!-- Over the plot: the pointer reads a value, and so do the arrow keys.
+           A slider, because that is what a screen reader announces as it moves. -->
+      <div
+        v-if="!empty && width > 0"
+        role="slider"
+        tabindex="0"
+        :aria-label="`${label}: read the values`"
+        aria-valuemin="0"
+        :aria-valuemax="times.length - 1"
+        :aria-valuenow="Math.max(0, at)"
+        :aria-valuetext="spoken"
+        class="absolute inset-y-0 touch-pan-y rounded outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+        :style="{ left: `${margin.left}px`, width: `${plotW}px` }"
+        @pointermove="move"
+        @pointerdown="move"
+        @pointerleave="active = null"
+        @keydown="key"
+        @focus="focus"
+        @blur="active = null"
+      />
 
       <div
         v-if="hover"
         class="pointer-events-none absolute top-1 z-10 min-w-36 rounded-lg border border-zinc-200 bg-white/95 px-3 py-2 text-xs shadow-lg backdrop-blur dark:border-zinc-700 dark:bg-zinc-900/95"
         :style="hover.flip ? { right: `${width - hover.x + 10}px` } : { left: `${hover.x + 10}px` }"
-        role="status"
-        aria-live="polite"
+        aria-hidden="true"
       >
         <div class="mb-1 text-zinc-500 dark:text-zinc-400">{{ stamp(hover.t) }}</div>
         <div v-for="(r, i) in hover.rows" :key="i" class="flex items-center gap-2 whitespace-nowrap">
