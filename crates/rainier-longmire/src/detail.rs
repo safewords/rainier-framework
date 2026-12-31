@@ -221,22 +221,35 @@ fn services(parts: &[Part]) -> Vec<Value> {
 /// Every source's newest-first page merged into one, newest first, at most
 /// `limit`; `next` is the cursor for the page after, when there is one: any
 /// source had more, or the merge left some out.
+///
+/// A source with more has said nothing of what is before its own cursor, so
+/// the page ends at the newest of those cursors: rows further back come with
+/// the next page, in their place among that source's. Its page may be short,
+/// or empty, and still have more. Nor does a page end between two rows of one
+/// instant, which the next page would start before.
 fn merged_pages(parts: &[Part], at: &str, limit: usize) -> Value {
+    let known_to = parts
+        .iter()
+        .filter_map(|(_, outcome)| outcome.as_ref().ok()?.get("next"))
+        .filter_map(|next| Some((time(next, "before")?, next)))
+        .max_by_key(|(before, _)| *before);
     let mut rows = tagged(parts);
+    if let Some((known_to, _)) = &known_to {
+        rows.retain(|row| time(row, at).is_some_and(|at| at >= *known_to));
+    }
     rows.sort_by(|a, b| match (time(a, at), time(b, at)) {
         (Some(a), Some(b)) => b.cmp(&a),
         (Some(_), None) => Ordering::Less,
         (None, Some(_)) => Ordering::Greater,
         (None, None) => Ordering::Equal,
     });
-    let more_somewhere = parts.iter().any(|(_, outcome)| {
-        outcome.as_ref().ok().and_then(|b| b.get("next")).is_some_and(|n| !n.is_null())
-    });
-    let cut = rows.len() > limit;
-    rows.truncate(limit);
-    let next = match rows.last().and_then(|last| last.get(at)).and_then(Value::as_str) {
-        Some(before) if more_somewhere || cut => json!({ "before": before }),
-        _ => Value::Null,
+    let next = if let Some(beyond) = rows.get(limit).map(|row| time(row, at)) {
+        let whole = rows.iter().take(limit).position(|row| time(row, at) == beyond);
+        rows.truncate(whole.filter(|kept| *kept > 0).unwrap_or(limit));
+        let last = rows.last().and_then(|last| last.get(at)).and_then(Value::as_str);
+        last.map_or(Value::Null, |before| json!({ "before": before }))
+    } else {
+        known_to.map_or(Value::Null, |(_, next)| next.clone())
     };
     json!({ "services": services(parts), "data": rows, "next": next })
 }
@@ -683,5 +696,44 @@ mod tests {
         assert!(case_action(&json!({ "note": "x" })).is_err());
         assert!(case_action(&json!({ "action": 1 })).is_err());
         assert!(case_action(&json!("resolve")).is_err());
+    }
+
+    /// A source's page: `minutes` of its rows, and the minute it has more before.
+    fn part(name: &str, minutes: &[u32], more_before: Option<u32>) -> Part {
+        let clock = |minute: &u32| format!("2026-01-01T10:{minute:02}:00+00:00");
+        let rows: Vec<Value> =
+            minutes.iter().map(|m| json!({ "id": format!("{name}{m}"), "at": clock(m) })).collect();
+        let next = more_before.map(|minute| json!({ "before": clock(&minute) }));
+        (crate::Source::new(name, "http://lookout.test"), Ok(json!({ "data": rows, "next": next })))
+    }
+
+    fn ids_and_next(parts: &[Part], limit: usize) -> (Vec<String>, Option<String>) {
+        let page = merged_pages(parts, "at", limit);
+        let ids = page["data"].as_array().unwrap().iter();
+        let ids = ids.map(|row| row["id"].as_str().unwrap().to_string()).collect();
+        (ids, page["next"]["before"].as_str().map(|at| at[11..16].to_string()))
+    }
+
+    #[test]
+    fn a_page_goes_no_further_back_than_every_source_has_told() {
+        // `a` stopped at 10:40 and has more; `b` already went back to 10:05.
+        let parts = [part("a", &[50, 40], Some(40)), part("b", &[45, 20, 5], None)];
+        assert_eq!(
+            ids_and_next(&parts, 10),
+            (vec!["a50".into(), "b45".into(), "a40".into()], Some("10:40".into()))
+        );
+        // A search that found nothing yet, and is not at the end.
+        assert_eq!(ids_and_next(&[part("a", &[], Some(30))], 10), (vec![], Some("10:30".into())));
+        assert_eq!(ids_and_next(&[part("a", &[9], None)], 10), (vec!["a9".into()], None));
+    }
+
+    #[test]
+    fn a_page_does_not_end_between_two_rows_of_one_instant() {
+        let parts = [part("a", &[50, 40], None), part("b", &[40, 30], None)];
+        assert_eq!(ids_and_next(&parts, 2), (vec!["a50".into()], Some("10:50".into())));
+        assert_eq!(
+            ids_and_next(&parts, 3),
+            (vec!["a50".into(), "a40".into(), "b40".into()], Some("10:40".into()))
+        );
     }
 }
