@@ -1,58 +1,37 @@
 <script setup>
-import { computed, ref } from 'vue'
-
+import CodeBlock from '../components/CodeBlock.vue'
+import CopyButton from '../components/CopyButton.vue'
 import Pill from '../components/Pill.vue'
 import { config } from '../config.js'
 
-const mcp = config.mcp
+const { mcp } = config
 
 // Where a client connects: this page's own origin, which is the
 // application's, and the server's path.
-const url = computed(() => (mcp ? `${window.location.origin}${mcp.path}` : ''))
+const url = `${window.location.origin}${mcp?.path}`
 
 // A name a client accepts: lower case, letters, digits and dashes.
-const name = computed(() => {
-  const raw = (mcp && mcp.name) || 'app'
-  const slug = raw.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
-  return slug || 'app'
-})
+const slug = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+const name = slug(mcp?.name ?? '') || 'app'
 
-const needsToken = computed(() => !!mcp && !mcp.open)
+const needsToken = !mcp?.open
 const tokenVar = 'MCP_TOKEN'
-const lookoutTools = computed(() => (mcp ? mcp.tools.filter((t) => t.startsWith('lookout_')) : []))
-const otherTools = computed(() => (mcp ? mcp.tools.filter((t) => !t.startsWith('lookout_')) : []))
+const lookoutTools = mcp?.tools.filter((t) => t.startsWith('lookout_'))
+const otherTools = mcp?.tools.filter((t) => !t.startsWith('lookout_'))
 
-const claudeCode = computed(() => {
-  const header = needsToken.value ? ` \\\n  --header "Authorization: Bearer $${tokenVar}"` : ''
-  return `claude mcp add --transport http ${name.value} ${url.value}${header}`
-})
+// Shell commands, one part to a line.
+const lines = (...parts) => parts.filter(Boolean).join(' \\\n  ')
+const bearer = `"Authorization: Bearer $${tokenVar}"`
+const claudeCode = lines(`claude mcp add --transport http ${name} ${url}`, needsToken && `--header ${bearer}`)
+const curl = lines(
+  `curl -sS -X POST ${url}`,
+  "-H 'Content-Type: application/json'",
+  needsToken && `-H ${bearer}`,
+  `-d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'`,
+)
 
-const projectFile = computed(() => {
-  const server = { type: 'http', url: url.value }
-  if (needsToken.value) server.headers = { Authorization: `Bearer \${${tokenVar}}` }
-  return JSON.stringify({ mcpServers: { [name.value]: server } }, null, 2)
-})
-
-const curl = computed(() => {
-  const auth = needsToken.value ? ` \\\n  -H "Authorization: Bearer $${tokenVar}"` : ''
-  return (
-    `curl -sS -X POST ${url.value} \\\n  -H 'Content-Type: application/json'${auth} \\\n` +
-    `  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'`
-  )
-})
-
-const copied = ref('')
-async function copy(key, text) {
-  try {
-    await navigator.clipboard.writeText(text)
-    copied.value = key
-    setTimeout(() => {
-      if (copied.value === key) copied.value = ''
-    }, 1500)
-  } catch {
-    copied.value = ''
-  }
-}
+const headers = needsToken ? { headers: { Authorization: `Bearer \${${tokenVar}}` } } : {}
+const projectFile = JSON.stringify({ mcpServers: { [name]: { type: 'http', url, ...headers } } }, null, 2)
 
 const enableEnv = `MCP_ENABLED=true
 MCP_TOKENS=<a random string of at least 32 characters>`
@@ -65,7 +44,7 @@ const enableToml = `rainier-framework = { version = "2", features = ["lookout", 
       <h1 class="text-xl font-semibold tracking-tight">MCP</h1>
       <p class="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
         Connect an AI assistant to this application's Model Context Protocol server, so it can read what Lookout
-        records — the slowest routes, a request's waterfall, the open cases — and explain it.
+        records (the slowest routes, a request's waterfall, the open cases) and explain it.
       </p>
     </div>
 
@@ -76,9 +55,9 @@ const enableToml = `rainier-framework = { version = "2", features = ["lookout", 
       </header>
       <div class="space-y-3 px-4 py-3 text-sm">
         <p>This application is not serving one. To turn it on, build with the framework's <code class="font-mono">mcp</code> feature:</p>
-        <pre class="overflow-x-auto rounded-md bg-zinc-100 p-3 font-mono text-xs dark:bg-zinc-950">{{ enableToml }}</pre>
+        <CodeBlock :code="enableToml" label="Cargo.toml" />
         <p>and set, in <code class="font-mono">.env</code> or the process environment:</p>
-        <pre class="overflow-x-auto rounded-md bg-zinc-100 p-3 font-mono text-xs dark:bg-zinc-950">{{ enableEnv }}</pre>
+        <CodeBlock :code="enableEnv" label="Settings" />
         <p class="text-zinc-500 dark:text-zinc-400">
           Restart, and this page shows the address and the command to connect. With Lookout on, its tools join the
           server unless <code class="font-mono">MCP_LOOKOUT=false</code>.
@@ -96,10 +75,8 @@ const enableToml = `rainier-framework = { version = "2", features = ["lookout", 
           <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm">
             <dt class="text-zinc-500 dark:text-zinc-400">Address</dt>
             <dd class="flex min-w-0 items-center gap-2">
-              <code class="truncate font-mono text-xs">{{ url }}</code>
-              <button type="button" class="lk-btn h-7 px-2 text-xs" @click="copy('url', url)">
-                {{ copied === 'url' ? 'Copied' : 'Copy' }}
-              </button>
+              <code class="font-mono text-xs break-all">{{ url }}</code>
+              <CopyButton :text="url" what="the address" />
             </dd>
           </div>
           <div class="flex flex-wrap justify-between gap-2 px-4 py-2.5 text-sm">
@@ -113,7 +90,7 @@ const enableToml = `rainier-framework = { version = "2", features = ["lookout", 
           <div class="flex flex-wrap justify-between gap-2 px-4 py-2.5 text-sm">
             <dt class="text-zinc-500 dark:text-zinc-400">Access here</dt>
             <dd class="font-medium">
-              <Pill v-if="mcp.open" tone="warn">open — local environment</Pill>
+              <Pill v-if="mcp.open" tone="warn">open: local environment</Pill>
               <Pill v-else-if="mcp.tokens" tone="ok">bearer token</Pill>
               <Pill v-else tone="bad">no token configured</Pill>
             </dd>
@@ -127,7 +104,7 @@ const enableToml = `rainier-framework = { version = "2", features = ["lookout", 
           <p v-else-if="mcp.tokens">
             A client sends <code class="font-mono">Authorization: Bearer &lt;token&gt;</code> with one of the deployment's
             <code class="font-mono">MCP_TOKENS</code>. The token is never shown here: ask whoever runs this deployment, and keep it
-            in an environment variable — the commands below read <code class="font-mono">{{ tokenVar }}</code>. Anything else
+            in an environment variable. The commands below read <code class="font-mono">{{ tokenVar }}</code>. Anything else
             is answered 404.
           </p>
           <p v-else>
@@ -141,16 +118,14 @@ const enableToml = `rainier-framework = { version = "2", features = ["lookout", 
       <section class="lk-card">
         <header class="lk-card-header">
           <h2 class="text-sm font-semibold">Claude Code</h2>
-          <button type="button" class="lk-btn ml-auto h-7 px-2 text-xs" @click="copy('cc', claudeCode)">
-            {{ copied === 'cc' ? 'Copied' : 'Copy' }}
-          </button>
+          <CopyButton :text="claudeCode" what="the command" class="ml-auto" />
         </header>
         <div class="space-y-2 px-4 py-3 text-sm">
           <p v-if="needsToken">
             With the token in <code class="font-mono">{{ tokenVar }}</code>, run:
           </p>
           <p v-else>Run:</p>
-          <pre class="overflow-x-auto rounded-md bg-zinc-100 p-3 font-mono text-xs dark:bg-zinc-950">{{ claudeCode }}</pre>
+          <CodeBlock :code="claudeCode" label="The command" />
           <p class="text-zinc-500 dark:text-zinc-400">
             Then <code class="font-mono">/mcp</code> in Claude Code lists it, and the prompts below appear as commands.
           </p>
@@ -160,25 +135,21 @@ const enableToml = `rainier-framework = { version = "2", features = ["lookout", 
       <section class="lk-card">
         <header class="lk-card-header">
           <h2 class="text-sm font-semibold">A project's <code class="font-mono">.mcp.json</code></h2>
-          <button type="button" class="lk-btn ml-auto h-7 px-2 text-xs" @click="copy('json', projectFile)">
-            {{ copied === 'json' ? 'Copied' : 'Copy' }}
-          </button>
+          <CopyButton :text="projectFile" what="the file" class="ml-auto" />
         </header>
         <div class="space-y-2 px-4 py-3 text-sm">
           <p>
             To share the server with everyone working in a repository, check this in at its root.
             <template v-if="needsToken">The token stays out of it: <code class="font-mono">${{ '{' }}{{ tokenVar }}{{ '}' }}</code> is read from each person's environment.</template>
           </p>
-          <pre class="overflow-x-auto rounded-md bg-zinc-100 p-3 font-mono text-xs dark:bg-zinc-950">{{ projectFile }}</pre>
+          <CodeBlock :code="projectFile" label=".mcp.json" />
         </div>
       </section>
 
       <section class="lk-card">
         <header class="lk-card-header">
           <h2 class="text-sm font-semibold">Any other client, or a quick check</h2>
-          <button type="button" class="lk-btn ml-auto h-7 px-2 text-xs" @click="copy('curl', curl)">
-            {{ copied === 'curl' ? 'Copied' : 'Copy' }}
-          </button>
+          <CopyButton :text="curl" what="the curl command" class="ml-auto" />
         </header>
         <div class="space-y-2 px-4 py-3 text-sm">
           <p>
@@ -186,7 +157,7 @@ const enableToml = `rainier-framework = { version = "2", features = ["lookout", 
             <code class="font-mono">Authorization</code> header</template>. This lists the tools, to check the address and the token
             work:
           </p>
-          <pre class="overflow-x-auto rounded-md bg-zinc-100 p-3 font-mono text-xs dark:bg-zinc-950">{{ curl }}</pre>
+          <CodeBlock :code="curl" label="The curl command" />
         </div>
       </section>
 
@@ -196,7 +167,7 @@ const enableToml = `rainier-framework = { version = "2", features = ["lookout", 
           <div>
             <h3 class="lk-th mb-2">Lookout tools</h3>
             <p v-if="!lookoutTools.length" class="text-zinc-500 dark:text-zinc-400">
-              None — <code class="font-mono">MCP_LOOKOUT=false</code> leaves them out.
+              None. <code class="font-mono">MCP_LOOKOUT=false</code> leaves them out.
             </p>
             <ul v-else class="flex flex-wrap gap-1.5">
               <li v-for="tool in lookoutTools" :key="tool"><Pill tone="accent">{{ tool }}</Pill></li>
@@ -223,7 +194,7 @@ const enableToml = `rainier-framework = { version = "2", features = ["lookout", 
 
       <p class="text-xs text-zinc-500 dark:text-zinc-400">
         A token reads everything Lookout records, and lets a client resolve or ignore cases: treat it like a database
-        password. Recorded entries hold what users sent — URLs, query text, exception messages — so a client that lets
+        password. Recorded entries hold what users sent (URLs, query text, exception messages), so a client that lets
         the model act on what it reads should still ask first.
       </p>
     </template>
