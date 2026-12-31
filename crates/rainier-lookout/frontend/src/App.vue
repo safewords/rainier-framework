@@ -14,7 +14,10 @@ const live = createLive()
 const stream = createStream(live)
 const now = ref(Date.now())
 const ticker = setInterval(() => (now.value = Date.now()), 1000)
-onBeforeUnmount(() => clearInterval(ticker))
+onBeforeUnmount(() => {
+  clearInterval(ticker)
+  stream.dispose()
+})
 provide('live', live)
 provide('stream', stream)
 provide('now', now)
@@ -24,6 +27,10 @@ const generation = ref(0)
 
 const route = useRoute()
 const { range } = useRange()
+// A page is its path. What it reads from the query it watches: made anew on
+// every query, it would lose the filter being typed in and flash "Loading…".
+// One family's page is the exception, as an earlier link names it in `?key=`.
+const pageKey = computed(() => [generation.value, route.path, route.name === 'issue' ? route.query.key : ''].join(':'))
 function setRange(key) {
   const query = { ...route.query }
   delete query.from
@@ -141,7 +148,7 @@ const environment = computed(() => config.environment)
 
 // --- Global search: `/` focuses it; on a phone it hides behind an icon.
 const router = useRouter()
-const search = ref(typeof route.query.q === 'string' && route.name === 'search' ? route.query.q : '')
+const search = ref('')
 const searchOpen = ref(false)
 const searchInput = ref(null)
 const mobileSearchInput = ref(null)
@@ -149,8 +156,9 @@ const searchButton = ref(null)
 watch(
   () => [route.name, route.query.q],
   ([name, q]) => {
-    if (name === 'search') search.value = typeof q === 'string' ? q : ''
+    if (name === 'search') search.value = String(q ?? '')
   },
+  { immediate: true },
 )
 function submitSearch() {
   const q = search.value.trim()
@@ -174,7 +182,7 @@ function closeSearch() {
 }
 function onKey(event) {
   if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return
-  if (asking.value || event.target.closest?.('input, textarea, select, [contenteditable]')) return
+  if (asking.value || event.target.closest('input, textarea, select, [contenteditable]')) return
   event.preventDefault()
   focusSearch()
 }
@@ -185,7 +193,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 <template>
   <div class="min-h-dvh">
     <header
-      class="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-zinc-200 bg-white/90 px-4 backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/90"
+      class="sticky top-0 z-30 flex h-14 items-center gap-1.5 border-b border-zinc-200 bg-white/90 px-3 sm:gap-3 sm:px-4 backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/90"
     >
       <button
         ref="menuButton"
@@ -245,17 +253,17 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       </button>
       <button
         type="button"
-        class="lk-btn"
+        class="lk-btn px-2 sm:px-3"
         :aria-pressed="live"
-        :title="live ? (stream.connected.value ? 'Live: new requests and jobs stream in as they are stored' : 'Live: refreshing every few seconds') : 'Show new requests and jobs as they arrive'"
+        :title="live ? (stream.connected.value ? 'Live: new requests and jobs appear as they are stored' : 'Live: refreshing every few seconds') : 'Show new requests and jobs as they arrive'"
         @click="live = !live"
       >
-        <span class="size-2 rounded-full" :class="live ? 'animate-pulse bg-emerald-500' : 'bg-zinc-400 dark:bg-zinc-600'" />
+        <span class="size-2 rounded-full" :class="live ? 'bg-emerald-500 motion-safe:animate-pulse' : 'bg-zinc-400 dark:bg-zinc-600'" />
         Live
       </button>
       <button
         type="button"
-        class="lk-btn text-rose-700 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/10"
+        class="lk-btn px-2 text-rose-700 sm:px-3 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/10"
         title="Delete everything Lookout has recorded"
         @click="askToClear"
       >Clear</button>
@@ -279,8 +287,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       </div>
       <RangePicker
         :active="range.key === 'custom'"
-        :from="typeof route.query.from === 'string' ? route.query.from : ''"
-        :to="typeof route.query.to === 'string' ? route.query.to : ''"
+        :from="String(route.query.from ?? '')"
+        :to="String(route.query.to ?? '')"
         @apply="applyCustom"
         @clear="setRange('24h')"
       />
@@ -337,7 +345,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           class="text-sm"
           :class="[notice ? 'mb-4' : '', notice && notice.tone === 'bad' ? 'text-rose-700 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400']"
         >{{ notice ? notice.text : '' }}</p>
-        <RouterView :key="`${generation}:${route.fullPath}`" />
+        <RouterView :key="pageKey" />
         <p class="mt-8 text-xs text-zinc-500 dark:text-zinc-400">
           Lookout<template v-if="config.store"> · store: {{ config.store }}</template>
         </p>

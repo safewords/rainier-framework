@@ -172,7 +172,7 @@ const summary = computed(() => {
         <span class="text-sm font-semibold" aria-live="polite">{{ monthLabel }}</span>
         <button
           type="button"
-          class="lk-btn px-2 aria-disabled:opacity-50"
+          class="lk-btn px-2"
           aria-label="Next month"
           :aria-disabled="lastMonth"
           @click="lastMonth || turn(1)"
