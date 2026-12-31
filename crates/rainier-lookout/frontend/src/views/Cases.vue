@@ -1,5 +1,6 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 
 import DataTable from '../components/DataTable.vue'
 import ErrorBox from '../components/ErrorBox.vue'
@@ -7,8 +8,9 @@ import Pill from '../components/Pill.vue'
 import SeverityPill from '../components/SeverityPill.vue'
 import TimeAgo from '../components/TimeAgo.vue'
 import { api } from '../api.js'
-import { count } from '../format.js'
+import { count, plural, SEVERITIES } from '../format.js'
 import { usePolling } from '../live.js'
+import { useLoad } from '../load.js'
 
 const LIMIT = 200
 const STATUSES = [
@@ -17,106 +19,104 @@ const STATUSES = [
   { key: 'ignored', label: 'Ignored' },
   { key: 'all', label: 'All' },
 ]
-const SEVERITIES = ['low', 'medium', 'high', 'critical']
-const RANK = { low: 0, medium: 1, high: 2, critical: 3 }
 
-const status = ref('open')
-const severity = ref('')
-const q = ref('')
-const search = ref('')
+// The filters are in the address, so Back and a shared link find them again.
+const route = useRoute()
+const router = useRouter()
+const status = computed(() => String(route.query.status ?? 'open'))
+const severity = computed(() => String(route.query.severity ?? ''))
+const search = computed(() => String(route.query.q ?? ''))
+const setQuery = (patch) => router.replace({ query: { ...route.query, ...patch } })
 
-// Every case matching the severity and search, whatever its status: the tab
-// counts come from it, and the tab filters it.
-const all = ref([])
-const loading = ref(true)
-const error = ref(null)
-const capped = computed(() => all.value.length >= LIMIT)
-
-let generation = 0
-async function load() {
-  const mine = ++generation
-  loading.value = true
-  try {
-    const page = await api.cases({ status: 'all', severity: severity.value, q: search.value, limit: LIMIT })
-    if (mine !== generation) return
-    all.value = page.data
-    error.value = null
-  } catch (e) {
-    if (mine === generation) error.value = e
-  } finally {
-    if (mine === generation) loading.value = false
-  }
-}
-
+const q = ref(search.value)
 let typing = null
 watch(q, (value) => {
   clearTimeout(typing)
-  typing = setTimeout(() => (search.value = value.trim()), 300)
+  typing = setTimeout(() => setQuery({ q: value.trim() || undefined }), 300)
+})
+watch(search, (value) => {
+  if (value !== q.value.trim()) q.value = value
 })
 onBeforeUnmount(() => clearTimeout(typing))
-watch([severity, search], load)
-onMounted(load)
-usePolling(load, 15000)
+
+// Every case matching the severity and search, whatever its status: the
+// counts on the status buttons come from it, and the status filters it.
+const all = ref([])
+const { loading, error, load: loadPage } = useLoad()
+const load = (how) =>
+  loadPage(
+    () => api.cases({ status: 'all', severity: severity.value, q: search.value, limit: LIMIT }),
+    (page) => (all.value = page.data),
+    how,
+  )
+watch(
+  [severity, search],
+  () => {
+    loading.value = true
+    all.value = []
+    load()
+  },
+  { immediate: true },
+)
+usePolling(() => (acting.value ? undefined : load()), 15_000)
+const capped = computed(() => all.value.length >= LIMIT)
 
 const counts = computed(() => {
   const out = { open: 0, resolved: 0, ignored: 0, all: all.value.length }
-  for (const c of all.value) if (out[c.status] !== undefined) out[c.status] += 1
+  for (const c of all.value) out[c.status] += 1
   return out
 })
 const rows = computed(() => (status.value === 'all' ? all.value : all.value.filter((c) => c.status === status.value)))
 
 // Bulk selection, kept to the rows still on screen.
-const selected = ref(new Set())
-watch(rows, (list) => {
-  const visible = new Set(list.map((c) => c.id))
-  const kept = new Set([...selected.value].filter((id) => visible.has(id)))
-  if (kept.size !== selected.value.size) selected.value = kept
-})
+const picked = ref(new Set())
+const selected = computed(() => rows.value.map((c) => c.id).filter((id) => picked.value.has(id)))
 function toggle(id) {
-  const next = new Set(selected.value)
-  if (next.has(id)) next.delete(id)
-  else next.add(id)
-  selected.value = next
+  if (!picked.value.delete(id)) picked.value.add(id)
 }
-const allSelected = computed(() => rows.value.length > 0 && rows.value.every((c) => selected.value.has(c.id)))
+const allSelected = computed(() => rows.value.length > 0 && selected.value.length === rows.value.length)
 function toggleAll() {
-  selected.value = allSelected.value ? new Set() : new Set(rows.value.map((c) => c.id))
+  picked.value = new Set(allSelected.value ? [] : rows.value.map((c) => c.id))
 }
 
 const acting = ref(false)
-const actionError = ref(null)
+const failed = ref(null)
 const notice = ref('')
+const DONE = { resolve: 'Resolved', ignore: 'Ignored' }
 async function act(action) {
-  const ids = [...selected.value]
-  if (!ids.length) return
+  const ids = selected.value
+  if (!ids.length || acting.value) return
   acting.value = true
-  actionError.value = null
+  failed.value = null
   notice.value = ''
   let done = 0
   for (const id of ids) {
     try {
-      const answer = await api.actOnCase(id, { action })
-      const updated = answer && answer.data
-      if (updated) all.value = all.value.map((c) => (c.id === updated.id ? updated : c))
+      const { data } = await api.actOnCase(id, { action })
+      all.value = all.value.map((c) => (c.id === id ? data : c))
+      picked.value.delete(id)
       done += 1
     } catch (e) {
-      actionError.value = e
+      failed.value = e
     }
   }
   acting.value = false
-  selected.value = new Set()
-  notice.value = `${action === 'resolve' ? 'Resolved' : 'Ignored'} ${done} of ${ids.length}.`
+  if (done) notice.value = `${DONE[action]} ${plural(done, 'case')}.`
+  // A refresh that was already on its way holds them as they were before.
+  load({ quiet: true })
 }
+// The ones that failed stay selected, so trying again is one press.
+const left = computed(() => `${plural(selected.value.length, 'case')} could not be changed, and ${selected.value.length === 1 ? 'is' : 'are'} still selected.`)
 
 const columns = [
-  { key: 'select', label: '' },
-  { key: 'severity', label: 'Severity', sortable: true, value: (c) => RANK[c.severity] ?? 0, text: (c) => c.severity },
+  { key: 'select', label: 'Select', hiddenLabel: true, text: () => '' },
+  { key: 'severity', label: 'Severity', sortable: true, value: (c) => SEVERITIES.indexOf(c.severity), text: (c) => c.severity },
   { key: 'title', label: 'Case', sortable: true, primary: true, text: (c) => `${c.title} ${c.failure_kind || ''} ${c.key}` },
   { key: 'occurrences', label: 'Seen', sortable: true, align: 'right', title: 'Occurrences' },
-  { key: 'users', label: 'Users', sortable: true, align: 'right', value: (c) => (c.users || []).length, title: 'Affected users' },
+  { key: 'users', label: 'Users', sortable: true, align: 'right', value: (c) => c.users.length, title: 'Affected users' },
   { key: 'first_seen', label: 'First seen', sortable: true },
   { key: 'last_seen', label: 'Last seen', sortable: true },
-  { key: 'sources', label: 'Where', value: (c) => (c.sources || []).join(' ') },
+  { key: 'sources', label: 'Where', value: (c) => c.sources.join(' ') },
 ]
 </script>
 
@@ -124,45 +124,44 @@ const columns = [
   <div class="space-y-5">
     <div>
       <h1 class="text-xl font-semibold tracking-tight">Cases</h1>
-      <p class="mt-1 text-sm text-zinc-500 dark:text-zinc-400">Every distinct failure, grouped by fingerprint: resolve one and it comes back as a regression if it happens again.</p>
+      <p class="mt-1 text-sm text-zinc-500 dark:text-zinc-400">Every distinct failure, grouped by fingerprint. Resolve one, and it comes back as a regression if it happens again.</p>
     </div>
 
     <div class="flex flex-wrap items-center gap-2">
-      <div class="flex flex-wrap gap-1" role="tablist" aria-label="Status">
+      <div class="flex flex-wrap gap-1" role="group" aria-label="Status">
         <button
           v-for="s in STATUSES"
           :key="s.key"
           type="button"
-          role="tab"
           class="lk-btn"
           :class="status === s.key ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-400 dark:bg-indigo-500/10 dark:text-indigo-300' : ''"
-          :aria-selected="status === s.key"
-          @click="status = s.key"
+          :aria-pressed="status === s.key"
+          @click="setQuery({ status: s.key === 'open' ? undefined : s.key })"
         >
           {{ s.label }}
           <span class="text-xs text-zinc-500 tabular-nums dark:text-zinc-400">{{ counts[s.key] }}{{ capped ? '+' : '' }}</span>
         </button>
       </div>
-      <select v-model="severity" class="lk-input w-auto" aria-label="Minimum severity">
+      <select :value="severity" class="lk-input w-auto" aria-label="Minimum severity" @change="setQuery({ severity: $event.target.value || undefined })">
         <option value="">Any severity</option>
         <option v-for="s in SEVERITIES" :key="s" :value="s">{{ s }} and up</option>
       </select>
       <input v-model="q" type="search" class="lk-input min-w-0 flex-1 sm:max-w-xs" placeholder="Search cases…" aria-label="Search cases" />
     </div>
 
-    <ErrorBox :error="error" />
-    <ErrorBox :error="actionError" />
+    <ErrorBox :error="error" what="Could not load the cases." :retry="load" />
+    <ErrorBox :error="failed" :what="left" />
 
-    <section class="lk-card">
+    <section v-if="!error || all.length" class="lk-card">
       <header class="lk-card-header">
         <label class="inline-flex items-center gap-2 text-sm">
           <input type="checkbox" class="size-4 accent-indigo-600" :checked="allSelected" :disabled="!rows.length" @change="toggleAll" />
-          <span>{{ selected.size ? `${selected.size} selected` : 'Select all' }}</span>
+          <span>{{ selected.length ? `${selected.length} selected` : 'Select all' }}</span>
         </label>
-        <button type="button" class="lk-btn" :disabled="!selected.size || acting" @click="act('resolve')">Resolve selected</button>
-        <button type="button" class="lk-btn" :disabled="!selected.size || acting" @click="act('ignore')">Ignore selected</button>
-        <span v-if="notice" class="text-xs text-zinc-500 dark:text-zinc-400" role="status">{{ notice }}</span>
-        <span v-if="capped" class="ml-auto text-xs text-zinc-500 dark:text-zinc-400">showing the first {{ LIMIT }} — narrow with a search</span>
+        <button type="button" class="lk-btn" :aria-disabled="!selected.length || acting" @click="act('resolve')">Resolve selected</button>
+        <button type="button" class="lk-btn" :aria-disabled="!selected.length || acting" @click="act('ignore')">Ignore selected</button>
+        <span class="text-xs text-zinc-500 dark:text-zinc-400" role="status">{{ notice }}</span>
+        <span v-if="capped" class="ml-auto text-xs text-zinc-500 dark:text-zinc-400">the first {{ LIMIT }} only: search to narrow it</span>
       </header>
       <DataTable
         :columns="columns"
@@ -179,7 +178,7 @@ const columns = [
             <input
               type="checkbox"
               class="size-4 accent-indigo-600"
-              :checked="selected.has(row.id)"
+              :checked="picked.has(row.id)"
               :aria-label="`Select ${row.title}`"
               @click.stop
               @change="toggle(row.id)"
@@ -197,12 +196,12 @@ const columns = [
           </span>
         </template>
         <template #cell-occurrences="{ row }">{{ count(row.occurrences) }}</template>
-        <template #cell-users="{ row }">{{ (row.users || []).length }}</template>
-        <template #cell-first_seen="{ row }"><TimeAgo v-if="row.first_seen" :at="row.first_seen" /></template>
-        <template #cell-last_seen="{ row }"><TimeAgo v-if="row.last_seen" :at="row.last_seen" /></template>
+        <template #cell-users="{ row }">{{ row.users.length }}</template>
+        <template #cell-first_seen="{ row }"><TimeAgo :at="row.first_seen" /></template>
+        <template #cell-last_seen="{ row }"><TimeAgo :at="row.last_seen" /></template>
         <template #cell-sources="{ row }">
-          <span class="block max-w-40 truncate font-mono text-xs text-zinc-600 dark:text-zinc-400" :title="(row.sources || []).join('\n')">
-            {{ (row.sources || [])[0] || '—' }}<template v-if="(row.sources || []).length > 1"> +{{ row.sources.length - 1 }}</template>
+          <span class="block max-w-40 truncate font-mono text-xs text-zinc-600 dark:text-zinc-400" :title="row.sources.join('\n')">
+            {{ row.sources[0] || '—' }}<template v-if="row.sources.length > 1"> +{{ row.sources.length - 1 }}</template>
           </span>
         </template>
       </DataTable>
