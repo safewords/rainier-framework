@@ -132,7 +132,7 @@ const failed = (b) => (b.status && b.status >= 400) || b.has_exception
           <template v-else-if="row.kind === 'error'">
             <Pill tone="bad">error</Pill>
             <span class="min-w-0 flex-1 text-sm text-rose-700 dark:text-rose-300">{{ row.text }}</span>
-            <span class="truncate font-mono text-[11px] text-zinc-500 dark:text-zinc-400">{{ row.where }}</span>
+            <span class="truncate font-mono text-xs text-zinc-500 dark:text-zinc-400">{{ row.where }}</span>
           </template>
           <template v-else-if="row.kind === 'call'">
             <Pill :tone="failed(row.batch) ? 'bad' : row.batch.has_slow ? 'warn' : 'neutral'">api</Pill>

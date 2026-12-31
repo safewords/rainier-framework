@@ -228,7 +228,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           aria-keyshortcuts="/"
           @keydown.esc="$event.target.blur()"
         />
-        <kbd class="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded border border-zinc-300 px-1 text-[10px] text-zinc-500 dark:text-zinc-400 dark:border-zinc-700">/</kbd>
+        <kbd class="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded border border-zinc-300 px-1 text-xs text-zinc-500 dark:text-zinc-400 dark:border-zinc-700">/</kbd>
       </form>
       <button
         type="button"
@@ -315,7 +315,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         @keydown.esc="closeMenu"
       >
         <div v-for="(section, s) in sections" :key="s" class="mb-4">
-          <h2 v-if="section.title" class="mb-1 px-2 text-[11px] font-semibold tracking-wider text-zinc-500 uppercase dark:text-zinc-400">
+          <h2 v-if="section.title" class="mb-1 px-2 text-xs font-semibold tracking-wider text-zinc-500 uppercase dark:text-zinc-400">
             {{ section.title }}
           </h2>
           <RouterLink
