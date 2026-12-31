@@ -36,7 +36,6 @@ export default {
     backgrounds: { disable: true },
     a11y: ACCESSIBILITY,
     api: handlers,
-    options: { storySort: { order: ['Guide', 'App', 'Pages', 'Charts', 'Tables', 'Work', 'Parts'] } },
   },
   decorators: [
     // A page is drawn inside the shell's own `<main>`.
