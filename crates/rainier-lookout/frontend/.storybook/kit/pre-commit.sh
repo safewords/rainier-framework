@@ -19,6 +19,12 @@ set -euo pipefail
 
 root="$(git rev-parse --show-toplevel)"
 app="${1:-.}"
+# Git tells a hook where the repository is, and from a folder inside a linked
+# worktree that is wrong. The index it names is the one being committed: keep it.
+if [[ -n "${GIT_INDEX_FILE:-}" && "$GIT_INDEX_FILE" != /* ]]; then
+	export GIT_INDEX_FILE="$PWD/$GIT_INDEX_FILE"
+fi
+unset GIT_DIR GIT_WORK_TREE
 cd "$root/$app"
 
 staged() { git diff --cached --name-only --relative --diff-filter=ACDMRT -- "$@"; }
@@ -68,7 +74,7 @@ step "${BUILD_CMD:-npm run build}"
 quietly bash -c "${BUILD_CMD:-npm run --silent build}" || { cat "$log"; die "the site does not build: the commit is refused"; }
 ok "the site builds"
 
-if [[ -n "$(staged .storybook package.json package-lock.json 'vite.config.*')" ]]; then
+if [[ -n "$(staged .storybook package.json package-lock.json 'vite.config.*' 'vitest.config.*')" ]]; then
 	step "npm run build-storybook"
 	quietly npm run --silent build-storybook || { cat "$log"; die "Storybook does not build: the commit is refused"; }
 	ok "Storybook builds"

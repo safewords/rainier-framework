@@ -3,7 +3,7 @@ import path from 'node:path';
 import { storybookTest } from '@storybook/addon-vitest/vitest-plugin';
 import { playwright } from '@vitest/browser-playwright';
 
-/** The Chrome already installed, or else Playwright's own (`npx playwright install chromium`). */
+/** The Chrome already installed. Elsewhere, name a channel in STORYBOOK_BROWSER. */
 const CHROMES = ['/Applications/Google Chrome.app', '/opt/google/chrome/chrome'];
 const chrome = process.env.STORYBOOK_BROWSER || (CHROMES.some((file) => existsSync(file)) ? 'chrome' : '');
 
