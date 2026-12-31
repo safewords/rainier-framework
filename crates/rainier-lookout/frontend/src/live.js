@@ -1,27 +1,14 @@
 import { inject, onBeforeUnmount, ref, watch } from 'vue'
 
 import { config } from './config.js'
+import { recall, remember } from './stored.js'
 
 const KEY = 'lookout.live'
 
-function stored() {
-  try {
-    return window.localStorage.getItem(KEY) === '1'
-  } catch {
-    return false
-  }
-}
-
 /** The "Live" switch: one per app, remembered per browser. */
 export function createLive() {
-  const live = ref(stored())
-  watch(live, (on) => {
-    try {
-      window.localStorage.setItem(KEY, on ? '1' : '0')
-    } catch {
-      // Storage refused (a private window): the switch still works.
-    }
-  })
+  const live = ref(recall(KEY) === 1)
+  watch(live, (on) => remember(KEY, on ? 1 : 0))
   return live
 }
 
@@ -54,7 +41,7 @@ export function createStream(live) {
     connected.value = false
   }
   const open = () => {
-    if (source || typeof window.EventSource !== 'function') return
+    if (source) return
     source = new window.EventSource(`${config.api}/stream`)
     source.addEventListener('open', () => {
       connected.value = true
@@ -90,11 +77,17 @@ export function createStream(live) {
     else close()
   }
 
-  watch(live, sync, { immediate: true })
+  const unwatch = watch(live, sync, { immediate: true })
   document.addEventListener('visibilitychange', sync)
 
   return {
     connected,
+    /** Hang up for good, when the app goes. */
+    dispose() {
+      unwatch()
+      document.removeEventListener('visibilitychange', sync)
+      close()
+    },
     /** Call `listen(summary)` for each new batch (`null`: reload). Returns the unsubscribe. */
     subscribe(listen) {
       batches.add(listen)
@@ -122,17 +115,34 @@ const FLOOR = 60_000
  * that can update its numbers in place rather than reload them.
  *
  * Without the stream, `refresh` runs every `every` milliseconds while the tab
- * is visible.
+ * is visible. Either way one `refresh` finishes before the next starts: a slow
+ * server is not asked again while it is still answering. The page's own first
+ * load is not repeated.
  */
 export function usePolling(refresh, every = 5000, { on = 'batches', onPulse = null } = {}) {
   const live = inject('live')
-  const stream = inject('stream', null)
+  const stream = inject('stream')
   const gap = Math.max(1000, Math.floor(every / 2))
   let timer = null
   let pending = null
   let unsubscribe = []
   let last = 0
+  let busy = false
+  let again = false
 
+  async function run() {
+    if (busy) return
+    busy = true
+    last = Date.now()
+    try {
+      await refresh()
+    } finally {
+      busy = false
+    }
+    if (!again) return
+    again = false
+    soon()
+  }
   const stop = () => {
     if (timer) clearInterval(timer)
     if (pending) clearTimeout(pending)
@@ -141,21 +151,24 @@ export function usePolling(refresh, every = 5000, { on = 'batches', onPulse = nu
     pending = null
     unsubscribe = []
   }
-  const soon = () => {
-    if (pending) return
-    pending = setTimeout(() => {
-      pending = null
-      last = Date.now()
-      refresh()
-    }, Math.max(0, gap - (Date.now() - last)))
+  function soon() {
+    if (pending || unsubscribe.length === 0) return
+    // News that comes while a refresh runs may have missed it.
+    if (busy) again = true
+    else {
+      pending = setTimeout(() => {
+        pending = null
+        run()
+      }, Math.max(0, gap - (Date.now() - last)))
+    }
   }
   const visible = () => document.visibilityState === 'visible'
   const start = () => {
     stop()
-    if (!live || !live.value) return
-    if (stream && stream.connected.value) {
-      if (on === 'batches' || on === 'both') unsubscribe.push(stream.subscribe(soon))
-      if (on === 'counts' || on === 'both') {
+    if (!live.value) return
+    if (stream.connected.value) {
+      if (on !== 'counts') unsubscribe.push(stream.subscribe(soon))
+      if (on !== 'batches') {
         unsubscribe.push(
           stream.subscribePulse((pulse) => {
             if (pulse && onPulse) onPulse(pulse)
@@ -164,14 +177,17 @@ export function usePolling(refresh, every = 5000, { on = 'batches', onPulse = nu
         )
       }
       timer = setInterval(() => visible() && soon(), FLOOR)
-      // Catch up on whatever arrived while polling stopped.
-      soon()
     } else {
-      timer = setInterval(() => visible() && refresh(), every)
+      timer = setInterval(() => visible() && run(), every)
     }
   }
 
-  if (live) watch(stream ? [live, stream.connected] : [live], start, { immediate: true })
+  start()
+  watch([live, stream.connected], () => {
+    start()
+    // Catch up on whatever arrived while nothing was listening.
+    soon()
+  })
   onBeforeUnmount(stop)
 }
 
@@ -183,15 +199,15 @@ export function usePolling(refresh, every = 5000, { on = 'batches', onPulse = nu
  * anything changed.
  */
 export function mergePulse(series, pulse, type, period) {
-  const points = pulse && pulse[type] && pulse[type][String(period)]
-  if (!series || !Array.isArray(series.data) || !Array.isArray(points)) return false
+  const points = pulse[type]?.[String(period)]
+  if (!series || !points) return false
   let changed = false
   for (const point of points) {
     const at = series.data.findIndex((p) => p.bucket_start === point.bucket_start)
     if (at >= 0) {
       series.data.splice(at, 1, point)
       changed = true
-    } else if (!series.data.length || point.bucket_start > series.data[series.data.length - 1].bucket_start) {
+    } else if (!series.data.length || point.bucket_start > series.data.at(-1).bucket_start) {
       series.data.push(point)
       series.data.shift()
       changed = true
