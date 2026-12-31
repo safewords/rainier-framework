@@ -254,9 +254,9 @@ by definition. `is_isolated()` answers which mode an `Env` is in.
 
 [`TestApp`]: https://docs.rs/rainier-framework/latest/rainier_framework/testing/struct.TestApp.html
 [`TestApp::new`]: https://docs.rs/rainier-framework/latest/rainier_framework/testing/struct.TestApp.html#method.new
-[`FacadeScope`]: https://docs.rs/rainier-container/latest/rainier_container/struct.FacadeScope.html
-[`AppEnv`]: https://docs.rs/rainier-config/latest/rainier_config/enum.AppEnv.html
-[`from_map`]: https://docs.rs/rainier-config/latest/rainier_config/struct.Env.html#method.from_map
+[`FacadeScope`]: https://docs.rs/rainier-container/latest/rainier_container/facade/struct.FacadeScope.html
+[`AppEnv`]: https://docs.rs/rainier-config/latest/rainier_config/app_env/enum.AppEnv.html
+[`from_map`]: https://docs.rs/rainier-config/latest/rainier_config/env/struct.Env.html#method.from_map
 
 ## Unit tests
 

@@ -225,5 +225,5 @@ module for a reason. Reaching for a password hasher to "encrypt" something is
 a mistake the type signature makes hard: `hash` returns a `String` you cannot
 get the input back out of, which is the point.
 
-[`Hasher`]: https://docs.rs/rainier-crypt/latest/rainier_crypt/hash/trait.Hasher.html
-[`LegacyVerifier`]: https://docs.rs/rainier-crypt/latest/rainier_crypt/hash/trait.LegacyVerifier.html
+[`Hasher`]: https://github.com/safewords/rainier-framework/blob/main/crates/rainier-crypt/src/hash/hasher.rs
+[`LegacyVerifier`]: https://github.com/safewords/rainier-framework/blob/main/crates/rainier-crypt/src/hash/legacy.rs

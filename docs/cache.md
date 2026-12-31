@@ -257,7 +257,7 @@ this workspace that has not overridden it can be taken at its word with
 `LockManager::declared_shared()`; nothing verifies the claim, so declaring it
 about a per-process store disables the one check that would have caught it.
 
-[`Cache`]: https://docs.rs/rainier-cache/latest/rainier_cache/trait.Cache.html
+[`Cache`]: https://docs.rs/rainier-cache/latest/rainier_cache/cache/trait.Cache.html
 
 ### What uses them
 

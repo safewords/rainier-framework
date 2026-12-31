@@ -1295,7 +1295,7 @@ them, so nothing here adds caches together. Each is one of:
   capacity, and what it is.
 
 Both are written as the `cache_facet` and `cache_gauge` rollups (keys in the
-[`caches`](https://docs.rs/rainier-lookout/latest/rainier_lookout/caches/)
+[`caches`](https://github.com/safewords/rainier-framework/blob/main/crates/rainier-lookout/src/caches.rs)
 module), so every store keeps them and prunes them with the rest.
 
 Query: `since`, `until`, `period` as everywhere; `cache` for one cache;
