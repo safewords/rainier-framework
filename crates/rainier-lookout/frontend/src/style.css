@@ -1,4 +1,9 @@
-@import "tailwindcss";
+/* Only what ships is searched for class names. Left to itself Tailwind reads
+   every file here, and a story's classes would end up in the crate. */
+@import "tailwindcss" source(none);
+@source "./**/*.{vue,js}";
+@source not "./**/*.{stories,test}.js";
+@source not "./test/**";
 
 @theme {
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -8,6 +13,8 @@
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;
+    /* The two sticky bars, so what is scrolled or tabbed to is not under them. */
+    scroll-padding-top: 7rem;
   }
   body {
     @apply bg-zinc-50 text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100;
@@ -21,11 +28,15 @@
   .lk-card-header {
     @apply flex flex-wrap items-center gap-2 border-b border-zinc-200 px-4 py-3 dark:border-zinc-800;
   }
+  /* Moved to by script when the page changes, never by the Tab key. */
+  h1[tabindex="-1"] {
+    @apply outline-none;
+  }
   .lk-btn {
     @apply inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-300 bg-white px-3 text-sm font-medium text-zinc-700 transition hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800;
   }
   .lk-input {
-    @apply h-8 w-full rounded-md border border-zinc-300 bg-white px-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100;
+    @apply h-8 w-full rounded-md border border-zinc-300 bg-white px-2.5 text-sm text-zinc-900 placeholder:text-zinc-500 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-400;
   }
   .lk-th {
     @apply text-[11px] font-semibold tracking-wide text-zinc-500 uppercase dark:text-zinc-400;
