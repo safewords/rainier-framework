@@ -9,6 +9,7 @@ import '@rrweb/replay/dist/style.css'
 
 import { api } from '../api.js'
 import { duration } from '../format.js'
+import { stitch, unpack } from '../replay.js'
 
 const props = defineProps({
   // The replay's batch: its id, or the batch itself when already loaded.
@@ -21,7 +22,13 @@ const props = defineProps({
 
 const stage = ref(null)
 const frame = ref(null)
-const state = ref('loading') // loading | ready | failed | empty
+const state = ref('loading') // loading | ready | unreachable | unplayable | empty
+const MESSAGE = {
+  loading: 'Loading…',
+  empty: 'Nothing was recorded.',
+  unreachable: 'Could not load this replay.',
+  unplayable: 'This replay could not be played.',
+}
 const playing = ref(false)
 const at = ref(0)
 const total = ref(0)
@@ -38,148 +45,139 @@ const TRIGGER = {
   recording: 'the visitor is recorded throughout',
 }
 const trigger = computed(() => TRIGGER[content.value.trigger] || 'something went wrong')
-const page = computed(() => (content.value.page && content.value.page.url) || null)
-
-async function unpack(base64) {
-  const binary = atob(base64)
-  const bytes = new Uint8Array(binary.length)
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
-  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
-  return JSON.parse(await new Response(stream).text())
-}
-
-// The longest pause kept between two pieces. A session's pieces are minutes
-// or hours apart — the tab hidden, the visitor away — and nothing happened
-// in between, so the timeline closes the gap rather than play it.
-const GAP_MS = 1000
-
-// Several pieces as one recording, in order, the time between them taken
-// out. Each piece starts from a full snapshot, so it plays after any other;
-// one recorded before the recorder kept the page's size with every piece
-// borrows the last size seen.
-function stitch(pieces) {
-  const ordered = pieces
-    .map((piece) => (Array.isArray(piece) ? piece.filter((e) => e && typeof e.timestamp === 'number') : []))
-    .filter((piece) => piece.length)
-    .map((piece) => piece.sort((a, b) => a.timestamp - b.timestamp))
-    .sort((a, b) => a[0].timestamp - b[0].timestamp)
-  const out = []
-  let meta = null
-  let shift = 0
-  let end = null // the latest moment played so far; pieces can overlap
-  for (const piece of ordered) {
-    const start = piece[0].timestamp - shift
-    if (end !== null && start - end > GAP_MS) shift += start - end - GAP_MS
-    if (piece[0].type !== 4 && meta) out.push({ ...meta, timestamp: piece[0].timestamp - shift })
-    for (const event of piece) {
-      if (event.type === 4) meta = event
-      out.push({ ...event, timestamp: event.timestamp - shift })
-    }
-    end = Math.max(end ?? -Infinity, piece[piece.length - 1].timestamp - shift)
-  }
-  return out.sort((a, b) => a.timestamp - b.timestamp)
-}
+const page = computed(() => content.value.page?.url)
 
 function fit() {
-  if (!frame.value || !size.value.width) return
+  if (state.value !== 'ready') return
   scale.value = Math.min(1, frame.value.clientWidth / size.value.width)
 }
 
+// Which load is the latest: one that finishes after the page moved on must not
+// put its player on it.
+let latest = 0
+
+/** What came through of several. One piece pruned or damaged leaves the rest. */
+async function some(promises) {
+  const settled = await Promise.allSettled(promises)
+  const good = settled.filter((r) => r.status === 'fulfilled').map((r) => r.value)
+  if (settled.length && !good.length) throw settled[0].reason
+  return good
+}
+const fetchBatches = () => (props.batch ? [props.batch] : some((props.ids || [props.id]).map(async (id) => (await api.batch(id)).data)))
+
 async function load() {
+  stop()
+  const mine = ++latest
+  state.value = 'loading'
+  let next = 'unreachable'
   try {
-    const batches = props.batch
-      ? [props.batch]
-      : props.ids
-        ? await Promise.all(props.ids.map(async (id) => (await api.batch(id)).data))
-        : [(await api.batch(props.id)).data]
-    const pieces = batches
-      .map((b) => b.entries.find((e) => e.content && e.content.kind === 'replay'))
-      .filter(Boolean)
-    if (!pieces.length) {
-      state.value = 'empty'
-      return
+    const batches = await fetchBatches()
+    next = 'unplayable'
+    const pieces = batches.map((b) => b.entries.find((e) => e.content?.kind === 'replay')).filter(Boolean)
+    const events = stitch(await some(pieces.map((p) => unpack(p.content.replay))))
+    if (mine !== latest) return
+    if (events.length < 2) next = 'empty'
+    else {
+      content.value = pieces.at(-1).content
+      start(events)
+      next = 'ready'
     }
-    content.value = pieces[pieces.length - 1].content
-    const events = stitch(await Promise.all(pieces.map((p) => unpack(p.content.replay))))
-    if (!Array.isArray(events) || events.length < 2) {
-      state.value = 'empty'
-      return
-    }
-    const meta = events.find((e) => e.type === 4 && e.data)
-    size.value = { width: (meta && meta.data.width) || 1280, height: (meta && meta.data.height) || 800 }
-    replayer = new Replayer(events, {
-      root: stage.value,
-      skipInactive: true,
-      mouseTail: false,
-      showWarning: false,
-      // Nothing recorded runs: rrweb never replays scripts, and the frame
-      // it draws into is sandboxed.
-      UNSAFE_replayCanvas: false,
-    })
-    total.value = replayer.getMetaData().totalTime
-    replayer.on('finish', () => {
-      playing.value = false
-      at.value = total.value
-    })
-    state.value = 'ready'
-    fit()
   } catch {
-    state.value = 'failed'
+    // `next` says how far it got.
   }
+  if (mine !== latest) return
+  state.value = next
+  fit()
+}
+
+function start(events) {
+  const meta = events.find((e) => e.type === 4)
+  size.value = { width: meta?.data.width || 1280, height: meta?.data.height || 800 }
+  replayer = new Replayer(events, {
+    root: stage.value,
+    skipInactive: true,
+    mouseTail: false,
+    showWarning: false,
+    // Nothing recorded runs: rrweb never replays scripts, and the frame
+    // it draws into is sandboxed.
+    UNSAFE_replayCanvas: false,
+  })
+  replayer.iframe.title = 'The recorded page'
+  // The recording is to be watched: nothing in it answers a key or a click.
+  replayer.iframe.tabIndex = -1
+  total.value = replayer.getMetaData().totalTime
+  replayer.on('finish', () => {
+    playing.value = false
+    at.value = total.value
+  })
+}
+
+function stop() {
+  replayer?.destroy()
+  replayer = null
+  playing.value = false
+  at.value = 0
 }
 
 function toggle() {
-  if (!replayer) return
-  if (playing.value) {
-    replayer.pause()
-    playing.value = false
-  } else {
-    replayer.play(at.value >= total.value ? 0 : at.value)
-    playing.value = true
-  }
+  if (playing.value) replayer.pause()
+  else replayer.play(at.value >= total.value ? 0 : at.value)
+  playing.value = !playing.value
 }
 
-function seek(event) {
-  if (!replayer) return
-  const box = event.currentTarget.getBoundingClientRect()
-  const to = Math.max(0, Math.min(1, (event.clientX - box.left) / box.width)) * total.value
-  at.value = to
-  if (playing.value) replayer.play(to)
-  else replayer.pause(to)
+function seek(to) {
+  at.value = Math.max(0, Math.min(total.value, to))
+  if (playing.value) replayer.play(at.value)
+  else replayer.pause(at.value)
 }
+function click(event) {
+  const box = event.currentTarget.getBoundingClientRect()
+  seek(((event.clientX - box.left) / box.width) * total.value)
+}
+const STEP = 1000
+function key(event) {
+  const to = {
+    ArrowRight: at.value + STEP,
+    ArrowUp: at.value + STEP,
+    ArrowLeft: at.value - STEP,
+    ArrowDown: at.value - STEP,
+    PageUp: at.value + 10 * STEP,
+    PageDown: at.value - 10 * STEP,
+    Home: 0,
+    End: total.value,
+  }[event.key]
+  if (to === undefined) return
+  event.preventDefault()
+  seek(to)
+}
+const position = computed(() => `${duration(Math.round(at.value * 1000))} / ${duration(Math.round(total.value * 1000))}`)
 
 onMounted(() => {
   load()
   window.addEventListener('resize', fit)
   ticker = setInterval(() => {
-    if (replayer && playing.value) at.value = Math.min(total.value, replayer.getCurrentTime())
+    if (playing.value) at.value = Math.min(total.value, replayer.getCurrentTime())
   }, 100)
 })
 onBeforeUnmount(() => {
+  latest += 1
   window.removeEventListener('resize', fit)
   clearInterval(ticker)
-  if (replayer) replayer.destroy()
+  stop()
 })
-watch(() => [props.id, props.batch, props.ids && props.ids.join()], () => {
-  if (replayer) replayer.destroy()
-  replayer = null
-  playing.value = false
-  at.value = 0
-  state.value = 'loading'
-  load()
-})
+watch(() => [props.id, props.batch, props.ids?.join()], load)
 </script>
 
 <template>
   <section class="lk-card">
     <header class="lk-card-header">
       <h2 class="text-sm font-semibold">{{ title }}</h2>
-      <span class="ml-auto text-xs text-zinc-500 dark:text-zinc-400">
-        recorded because {{ trigger }} — masked: text, inputs and media are not shown; time between recordings is skipped
+      <span v-if="state === 'ready'" class="ml-auto text-xs text-zinc-500 dark:text-zinc-400">
+        recorded because {{ trigger }}. Text, inputs and media are masked, and the time between recordings is skipped.
       </span>
     </header>
     <div class="space-y-3 p-4">
-      <p v-if="page" class="truncate font-mono text-[12px] text-zinc-500 dark:text-zinc-400">{{ page }}</p>
+      <p v-if="page" class="font-mono text-xs break-all text-zinc-500 dark:text-zinc-400">{{ page }}</p>
       <div
         ref="frame"
         class="relative w-full overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-zinc-800"
@@ -190,16 +188,30 @@ watch(() => [props.id, props.batch, props.ids && props.ids.join()], () => {
           class="lk-replay origin-top-left"
           :style="{ width: `${size.width}px`, height: `${size.height}px`, transform: `scale(${scale})` }"
         />
-        <p v-if="state !== 'ready'" class="absolute inset-0 grid place-items-center text-sm text-zinc-500">
-          {{ state === 'loading' ? 'Loading…' : state === 'empty' ? 'Nothing was recorded.' : 'This replay could not be played.' }}
-        </p>
+        <div v-if="state !== 'ready'" class="absolute inset-0 flex flex-col items-center justify-center gap-3 text-sm text-zinc-600" role="status">
+          <p>{{ MESSAGE[state] }}</p>
+          <button v-if="state === 'unreachable'" type="button" class="lk-btn" @click="load">Try again</button>
+        </div>
       </div>
       <div v-if="state === 'ready'" class="flex items-center gap-3">
         <button type="button" class="lk-btn" @click="toggle">{{ playing ? 'Pause' : 'Play' }}</button>
-        <div class="relative h-2 flex-1 cursor-pointer rounded-full bg-zinc-200 dark:bg-zinc-800" role="slider" aria-label="Position" :aria-valuenow="Math.round(at)" :aria-valuemax="Math.round(total)" @click="seek">
-          <div class="absolute inset-y-0 left-0 rounded-full bg-indigo-500" :style="{ width: `${total ? (at / total) * 100 : 0}%` }" />
+        <div
+          role="slider"
+          tabindex="0"
+          aria-label="Position in the replay"
+          aria-valuemin="0"
+          :aria-valuemax="Math.round(total)"
+          :aria-valuenow="Math.round(at)"
+          :aria-valuetext="position"
+          class="flex h-6 flex-1 cursor-pointer items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+          @click="click"
+          @keydown="key"
+        >
+          <div class="h-2 flex-1 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+            <div class="h-full rounded-full bg-indigo-500" :style="{ width: `${total ? (at / total) * 100 : 0}%` }" />
+          </div>
         </div>
-        <span class="text-xs text-zinc-500 tabular-nums dark:text-zinc-400">{{ duration(Math.round(at * 1000)) }} / {{ duration(Math.round(total * 1000)) }}</span>
+        <span class="text-xs text-zinc-500 tabular-nums dark:text-zinc-400">{{ position }}</span>
       </div>
     </div>
   </section>
