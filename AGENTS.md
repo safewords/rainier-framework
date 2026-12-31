@@ -55,4 +55,11 @@ Lookout dashboard's built assets (`crates/rainier-lookout/assets/dist`)
 rebuilt (`npm run build` in `crates/rainier-lookout/frontend`) whenever its
 `frontend/src` changes — they are committed.
 
+When anything under `crates/rainier-lookout/frontend` is staged, the same hook
+also runs that frontend's lint, unit tests and stories, wants every line of it
+covered, and checks that `assets/dist` is what the source builds to. It needs
+`npm ci` there and an installed Chrome.
+[`frontend/docs/features/storybook.md`](crates/rainier-lookout/frontend/docs/features/storybook.md)
+says how to write a story and what fails one.
+
 `main` is what applications pin by revision and what the website shows.

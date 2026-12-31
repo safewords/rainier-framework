@@ -1,0 +1,118 @@
+import { Meta, Canvas, Controls } from '@storybook/addon-docs/blocks'
+import * as BoxStories from './components/ErrorBox.stories.js'
+
+<Meta title="Guide" />
+
+# The Lookout dashboard
+
+Lookout records what a Rainier application does: requests, queries, jobs, exceptions and more. This is the dashboard that shows it. The application serves it itself, at `/_lookout`.
+
+Every page and component is here in every state it can be in: empty, loading, failed, with very long words, and on a phone. Nothing here reaches a real server. The people and the numbers are invented.
+
+## Run it
+
+```bash
+cd crates/rainier-lookout/frontend
+PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci
+npm run storybook       # this, at http://localhost:6006
+npm run test:stories    # every story, in Chrome
+npm run coverage        # every test and story, with the coverage figure
+```
+
+The stories run in the Google Chrome you have installed. Do not run `playwright install`.
+
+To run one file while you work:
+
+```bash
+npx vitest run --project stories src/components/ErrorBox.stories.js
+```
+
+## What is where
+
+- **App** is the whole dashboard: the header with its time range, Live and Clear, and the menu.
+- **Pages** has one for each address.
+- **Charts** and **Tables** are drawn from what the API answers. Every value on a chart can be read with the keyboard and by a screen reader.
+- **Work** has the parts that show one request, job or page view: its waterfall, its replay, who made it.
+- **Parts** are used everywhere.
+
+## Write a story
+
+A stories file sits beside its component and has the same name. This is one of ours, live. Change its controls to see it change.
+
+<Canvas of={BoxStories.Default} sourceState="shown" />
+<Controls of={BoxStories.Default} />
+
+And this is a story that does something. `play` uses the page the way a person would, and says what must be true afterwards.
+
+```js
+import { expect } from 'storybook/test'
+import Status from './Status.vue'
+import { mend, outage } from '../test/outage.js'
+
+export default { title: 'Pages/Status', component: Status, parameters: { page: true } }
+
+export const Failed = {
+  ...outage('GET /_lookout/api/status'),
+  async play({ canvas, userEvent }) {
+    await expect(await canvas.findByText('Could not load the status.')).toBeVisible()
+    mend()
+    await userEvent.click(canvas.getByRole('button', { name: 'Try again' }))
+    await expect(await canvas.findByRole('heading', { name: 'Watchers' })).toBeVisible()
+  },
+}
+```
+
+Find things by their role and name. If a story cannot find a button that way, neither can a screen reader.
+
+A story can set these:
+
+| | |
+|---|---|
+| `parameters.api` | what the API answers |
+| `parameters.route` | the address the story is at. Default `/` |
+| `parameters.page` | `true` draws it inside the page's `<main>`, as a page is |
+| `parameters.live` | `true` turns Live on |
+| `parameters.config` | what the server wrote into the page: `environment`, `store`, `stream`, `mcp` |
+| `parameters.insights` | the insight thresholds the server wrote |
+| `globals: { viewport: { value: 'mobile1' } }` | a phone |
+
+## The mock API
+
+`fetch` never leaves the page. Every story has the whole API, answering from `src/test/fixtures/`. A story names only the requests it wants answered another way:
+
+```js
+parameters: {
+  api: {
+    'GET /_lookout/api/cases': () => ok({ data: [], next: null }),
+    'GET /_lookout/api/cases/:id': ({ params }) => ok({ data: kase({ id: params.id }) }),
+    'POST /_lookout/api/cases/:id': () => fail(422, 'The note is too long.', { note: ['Too long.'] }),
+    'GET /_lookout/api/insights': never,
+  },
+}
+```
+
+`ok` answers, `fail` refuses, `never` keeps a page loading and `offline` is a lost connection. They are in `.storybook/kit/mockApi.js`, with `requests`, which lists what the page asked. A request that nothing answers fails the story and names it.
+
+`sockets.at(-1).receive(data, 'batch')`, from `mockSocket.js`, is the server saying something on the live stream.
+
+The fixtures have the shapes the crate's Rust code sends, in `src/entry.rs`, `src/cases.rs` and `src/http/`. When a payload changes there, change it here.
+
+## What fails a story
+
+- A `play` function that does not find what it expects.
+- An accessibility finding, in the light or the dark theme: WCAG 2.2 AA and best practices.
+- Scrolling sideways at 320 pixels wide.
+- A request that nothing answers, a picture that does not load, or anything from another host.
+- A warning from Vue about a component used wrongly, such as a missing prop.
+
+The component is usually what is wrong. Fix it there. An exception needs a comment that says why the rule does not apply.
+
+## Add a component
+
+1. Write `src/components/Thing.vue`.
+2. Write `src/components/Thing.stories.js` beside it: every state it can be in, and what it does. A test fails for a component without one.
+3. Run `npm run coverage`. Every line and branch must be used by a test or a story.
+4. Run `npm run build` and add `assets/dist`. The crate compiles in the built files, not these.
+5. Commit. The hook runs all of this again, and refuses the commit when something is not right.
+
+The rest is in `docs/features/storybook.md`, beside this folder.

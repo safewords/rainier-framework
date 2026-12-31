@@ -784,9 +784,9 @@ on a refused request, which is the next point.
   the earlier form, `/issues/{type}?key=…`, still opens; its follow-up
   requests hash the key in the browser and send the id.
 - **The spread of durations** on an issue page is a smooth curve over a log
-  time axis, with p50, p90, p95 and p99 marked and, under the pointer, how
-  many occurrences took that long or less. It is drawn from the family's
-  histogram over the range — every occurrence, which `/api/series` returns as
+  time axis, with p50, p90, p95 and p99 marked and, under the pointer
+  or with the arrow keys, how many occurrences took that long or less. It is
+  drawn from the family's histogram over the range — every occurrence, which `/api/series` returns as
   `histogram` — and only for a range older than histograms from the
   occurrences stored, which are mostly the slow ones and would overstate the
   slow end. It is a kernel density estimate, a small Gaussian at each
@@ -799,11 +799,12 @@ on a refused request, which is the next point.
   second row for the derived slow entry.
 - **Requests** and **Jobs** — one page each, grouped by route and by job
   class. Totals at the top (count, throughput, average, maximum, time spent
-  and p50/p90/p95/p99 over everything), then a row per route or job class
-  with the same figures — count, per minute, average, p50, p90, p95, p99,
-  maximum, total time, share and trend — and the latest batches below. The
-  percentiles cover every request or run in the chosen range, not a sample:
-  each aggregate bucket keeps a duration histogram (four slots per doubling,
+  and p50/p90/p95/p99 over everything), counted over every one of them, then a
+  row for each of the hundred busiest routes or job classes with what tells
+  them apart — count, average, p95, p99, share of the time and trend — and the
+  latest requests or runs beside them. The rest of its figures are on each
+  one's own page. The percentiles cover every request or run in the chosen
+  range, not a sample: each aggregate bucket keeps a duration histogram (four slots per doubling,
   so a percentile is within about 9% of the true one, and never above the
   exact maximum), and histograms add across buckets and replicas. Rows written
   before an upgrade have no histogram and show no percentiles until they age
@@ -860,9 +861,9 @@ page listens to `{path}/api/stream`, server-sent events of two kinds:
   reload on it at most every few seconds.
 
 Every page also reloads once a minute while connected, for anything no event
-announced. A page you have paged further down with **Load more** keeps its
-list and moves only its numbers, and a case with a note being written is left
-alone until it is sent. The switch is remembered per browser, so a viewer who
+announced. What is new joins the top of a list, and the older pages you have
+read with **Load older** stay. A case with a note being written is left alone
+until it is sent. The switch is remembered per browser, so a viewer who
 left it on is subscribed again the next time they open Lookout, and it pauses
 while the tab is hidden.
 

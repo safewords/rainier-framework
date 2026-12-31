@@ -13,7 +13,7 @@ After changing anything under `src/`:
 
 ```sh
 cd crates/rainier-lookout/frontend
-npm ci          # exact versions from package-lock.json
+PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci   # exact versions from package-lock.json
 npm run build   # writes ../assets/dist/lookout.js, lookout.css and rum-replay.js
 ```
 
@@ -22,6 +22,16 @@ rainier-lookout` fails (`the_built_frontend_is_committed`) if the build is
 missing or empty.
 
 `npm run dev` rebuilds on every save; reload the dashboard to pick it up.
+
+## Seeing and testing it
+
+`npm run storybook` shows every page and component in every state, with no
+application behind it. The same stories are the tests: `npm run coverage` runs
+them in your installed Chrome with the unit tests, and every line has to be used
+by one. The commit hook (`git config core.hooksPath .githooks`) runs that,
+`npm run lint` and `npm run check-dist` when anything here is staged.
+[docs/features/storybook.md](docs/features/storybook.md) says how it works and
+what fails a story.
 
 ## How it is served
 
@@ -43,11 +53,15 @@ stay same-origin:
 
 ## Layout
 
-- `src/main.js` — router (history mode under the configured base)
+- `src/main.js` — mounts the app (history mode under the configured base)
+- `src/router.js` — the pages, their titles, and focus on a new page's heading
+- `src/load.js` — how a page asks the API: only the last answer counts
 - `src/App.vue` — header, collapsible sidebar, Live toggle, Clear
 - `src/views/` — Dashboard (aggregate cards), Batches, BatchDetail
   (waterfall, entry content, related batches in the same trace), Entries
   (per type), Status, MCP, Models, Issue, Timing, Cases, CaseDetail, Search,
   Sessions, Session, NotFound
 - `src/components/` — shared pieces
+- `src/**/*.stories.js`, `src/**/*.test.js`, `src/test/` — stories, tests and
+  the invented answers they use; never in the build or the published crate
 - `src/api.js` — the JSON API client; `DELETE` sends `X-Lookout: 1`
