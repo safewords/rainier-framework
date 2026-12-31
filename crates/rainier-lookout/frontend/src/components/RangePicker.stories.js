@@ -64,9 +64,25 @@ export const Keyboard = {
     await userEvent.keyboard('{Escape}')
   },
 }
+/** Mid-month: on its last day a month has no day to come. The clock runs on from there. */
+function onTheDay(date) {
+  const Real = Date
+  const ahead = date - Real.now()
+  globalThis.Date = class extends Real {
+    constructor(...given) {
+      super(...(given.length ? given : [Real.now() + ahead]))
+    }
+    static now() {
+      return Real.now() + ahead
+    }
+  }
+  return () => (globalThis.Date = Real)
+}
+
 /** Nothing past today can be chosen, and the next month cannot be opened. */
 export const NoRangeYet = {
   args: { from: '', to: '', active: false },
+  beforeEach: () => onTheDay(new Date(2026, 2, 16, 12)),
   async play(context) {
     const { canvas, userEvent, args } = context
     await open(context)

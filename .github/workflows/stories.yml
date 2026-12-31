@@ -1,0 +1,49 @@
+# The unit tests and every story, in Chrome: what the pre-commit hook runs, for a
+# branch made on another machine or without the hook. `main` is left out: what
+# gets there has passed the hook, and nothing should wait for a second run.
+#
+# The built Storybook is kept with the run for a week, to look through before a
+# branch is merged. It goes nowhere else.
+name: Stories
+
+on:
+  push:
+    branches-ignore: [main, gh-pages]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stories-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stories:
+    name: Tests and stories
+    runs-on: safewords-runners
+    timeout-minutes: 45
+    container: node:24-trixie
+    defaults:
+      run:
+        working-directory: crates/rainier-lookout/frontend
+    env:
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+      STORYBOOK_DISABLE_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - name: Google Chrome
+        run: |
+          curl -fsSLo /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends /tmp/chrome.deb fonts-noto-color-emoji >/dev/null
+          google-chrome --version
+      - run: npm ci --no-audit --no-fund
+      - run: npx vitest run
+      - run: npm run build-storybook
+      - uses: actions/upload-artifact@v4
+        with:
+          name: storybook
+          path: crates/rainier-lookout/frontend/storybook-static
+          retention-days: 7
+          if-no-files-found: error

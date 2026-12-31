@@ -9,8 +9,8 @@
 #   - lines, branches, functions and statements are covered 100 %
 #   - the site builds, and Storybook builds when its setup changed
 #
-# It checks; it does not rewrite the tree. No pipeline renders the stories, so
-# never skip it with --no-verify.
+# It checks; it does not rewrite the tree. What reaches the main branch is not
+# checked again by any pipeline, so never skip it with --no-verify.
 #
 #     .storybook/kit/pre-commit.sh [directory of the frontend, from the repository's root]
 #
