@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, reactive, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import BatchList from '../components/BatchList.vue'
@@ -8,98 +8,52 @@ import LoadMore from '../components/LoadMore.vue'
 import { api } from '../api.js'
 import { KINDS, TYPES } from '../format.js'
 import { usePolling } from '../live.js'
+import { usePages } from '../load.js'
 
 const PAGE = 50
+const TEXT = ['q', 'route', 'user', 'tag', 'type']
 const route = useRoute()
 const router = useRouter()
 
-const kind = computed(() => (typeof route.query.kind === 'string' ? route.query.kind : 'request'))
-const label = computed(() => (KINDS.find((k) => k.key === kind.value) || { label: 'Recorded work' }).label)
-
-const text = (key) => (typeof route.query[key] === 'string' ? route.query[key] : '')
-const form = reactive({
-  q: text('q'),
-  route: text('route'),
-  user: text('user'),
-  tag: text('tag'),
-  type: text('type'),
-  exception: text('exception') === '1',
-  slow: text('slow') === '1',
-})
+// The address says what is listed. The form is a draft of it, which Apply
+// turns into the next address.
+const text = (key) => String(route.query[key] ?? '')
 const filters = computed(() => ({
-  kind: kind.value,
-  q: text('q'),
-  route: text('route'),
-  user: text('user'),
-  tag: text('tag'),
-  type: text('type'),
+  kind: text('kind') || 'request',
+  ...Object.fromEntries(TEXT.map((key) => [key, text(key)])),
   exception: text('exception') === '1',
   slow: text('slow') === '1',
   trace: text('trace'),
 }))
-const filtered = computed(() =>
-  ['q', 'route', 'user', 'tag', 'type', 'exception', 'slow', 'trace'].some((k) => filters.value[k]),
-)
-
-const batches = ref([])
-const next = ref(null)
-const loading = ref(true)
-const more = ref(false)
-const error = ref(null)
+const label = computed(() => (KINDS.find((k) => k.key === filters.value.kind) || { label: 'Recorded work' }).label)
+const filtered = computed(() => Object.entries(filters.value).some(([key, value]) => key !== 'kind' && value))
+const form = reactive({ ...filters.value })
 
 function apply() {
-  const query = { kind: kind.value }
-  for (const key of ['q', 'route', 'user', 'tag', 'type']) if (form[key].trim()) query[key] = form[key].trim()
-  if (form.exception) query.exception = '1'
-  if (form.slow) query.slow = '1'
+  const query = { kind: filters.value.kind }
+  for (const key of TEXT) if (form[key].trim()) query[key] = form[key].trim()
+  for (const key of ['exception', 'slow']) if (form[key]) query[key] = '1'
+  if (filters.value.trace) query.trace = filters.value.trace
   router.replace({ query })
 }
-function reset() {
-  router.replace({ query: { kind: kind.value } })
+const reset = () => router.replace({ query: { kind: filters.value.kind } })
+function anyTrace() {
+  const { trace: _trace, ...query } = route.query
+  router.replace({ query })
 }
 
-async function load() {
-  try {
-    const page = await api.batches({ ...filters.value, limit: PAGE })
-    batches.value = page.data
-    next.value = page.next
-    error.value = null
-  } catch (e) {
-    error.value = e
-  } finally {
-    loading.value = false
-  }
-}
-
-async function loadMore() {
-  if (!next.value) return
-  more.value = true
-  try {
-    const page = await api.batches({ ...filters.value, limit: PAGE, before: next.value.before })
-    const seen = new Set(batches.value.map((b) => b.id))
-    batches.value = batches.value.concat(page.data.filter((b) => !seen.has(b.id)))
-    next.value = page.next
-  } catch (e) {
-    error.value = e
-  } finally {
-    more.value = false
-  }
-}
-
-// Live: fetch the newest page and put anything new on top, keeping what
-// "Load older" already brought in.
-async function refresh() {
-  try {
-    const page = await api.batches({ ...filters.value, limit: PAGE })
-    const seen = new Set(batches.value.map((b) => b.id))
-    const fresh = page.data.filter((b) => !seen.has(b.id))
-    if (fresh.length) batches.value = fresh.concat(batches.value)
-  } catch {
-    // The next tick tries again.
-  }
-}
-
-onMounted(load)
+const { rows, next, more, loading, error, start, refresh, loadMore, retry } = usePages(
+  (before) => api.batches({ ...filters.value, limit: PAGE, before }),
+  (batch) => batch.id,
+)
+watch(
+  () => JSON.stringify(filters.value),
+  () => {
+    Object.assign(form, filters.value)
+    start()
+  },
+  { immediate: true },
+)
 usePolling(refresh)
 </script>
 
@@ -107,7 +61,7 @@ usePolling(refresh)
   <div class="space-y-4">
     <div>
       <h1 class="text-xl font-semibold tracking-tight">{{ label }}</h1>
-      <p class="mt-1 text-sm text-zinc-500 dark:text-zinc-400">Newest first. Each row is one unit of work and everything it did.</p>
+      <p class="mt-1 text-sm text-zinc-500 dark:text-zinc-400">Newest first. Open one to see everything it did.</p>
     </div>
 
     <nav class="-mx-4 flex gap-1 overflow-x-auto border-b border-zinc-200 px-4 sm:mx-0 sm:px-0 dark:border-zinc-800" aria-label="Kind">
@@ -116,9 +70,10 @@ usePolling(refresh)
         :key="k.key"
         :to="{ name: 'batches', query: { kind: k.key } }"
         class="-mb-px border-b-2 px-3 py-2 text-sm whitespace-nowrap transition"
-        :class="k.key === kind
+        :class="k.key === filters.kind
           ? 'border-indigo-600 font-semibold text-indigo-700 dark:border-indigo-400 dark:text-indigo-300'
           : 'border-transparent text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'"
+        :aria-current="k.key === filters.kind ? 'page' : undefined"
       >{{ k.label }}</RouterLink>
     </nav>
 
@@ -149,11 +104,16 @@ usePolling(refresh)
       </div>
     </form>
 
-    <ErrorBox :error="error" />
+    <p v-if="filters.trace" class="flex flex-wrap items-center gap-2 text-sm text-zinc-600 dark:text-zinc-300">
+      <span class="min-w-0">Only those in trace <span class="font-mono text-xs break-all">{{ filters.trace }}</span></span>
+      <button type="button" class="lk-btn" @click="anyTrace">Any trace</button>
+    </p>
 
-    <section class="lk-card">
+    <ErrorBox :error="error" :what="`Could not load the ${label.toLowerCase()}.`" :retry="retry" />
+
+    <section v-if="!error || rows.length" class="lk-card">
       <BatchList
-        :batches="batches"
+        :batches="rows"
         :loading="loading"
         :label="label"
         :empty="filtered ? 'Nothing matches those filters.' : 'Nothing recorded yet.'"
