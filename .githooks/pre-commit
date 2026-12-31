@@ -21,12 +21,22 @@ ok()   { echo "${GREEN}✓${RESET} $*"; }
 die()  { echo "${RED}✗${RESET} $*" >&2; exit 1; }
 
 # The Lookout dashboard: lint, tests, stories, coverage, and the build that is
-# committed. It leaves at once when nothing there is staged, and does not depend
-# on any Rust being staged.
+# committed. It does not depend on any Rust being staged.
+root="$(git rev-parse --show-toplevel)"
 frontend="crates/rainier-lookout/frontend"
-if ! git diff --cached --quiet -- "$frontend" crates/rainier-lookout/assets/dist; then
+if ! git diff --cached --quiet -- "$frontend"; then
 	step "$frontend"
-	BUILD_CMD="npm run --silent check-dist" "$(git rev-parse --show-toplevel)/$frontend/.storybook/kit/pre-commit.sh" "$frontend"
+	BUILD_CMD="npm run --silent check-dist" "$root/$frontend/.storybook/kit/pre-commit.sh" "$frontend"
+fi
+# The build on its own, or beside documentation: it still has to be what the source makes.
+if ! git diff --cached --quiet -- crates/rainier-lookout/assets/dist; then
+	step "crates/rainier-lookout/assets/dist"
+	(
+		# The index being committed, by a name that holds in another folder.
+		if [[ -n "${GIT_INDEX_FILE:-}" && "$GIT_INDEX_FILE" != /* ]]; then export GIT_INDEX_FILE="$PWD/$GIT_INDEX_FILE"; fi
+		unset GIT_DIR GIT_WORK_TREE
+		cd "$root/$frontend" && npm run --silent check-dist
+	) || die "assets/dist is not what $frontend builds to: run npm run build there, then git add it"
 fi
 
 files=()
