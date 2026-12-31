@@ -45,6 +45,11 @@ export const Filtering = {
     // Back to the page before: the box says what is listed.
     await current.router.replace('/cases')
     await waitFor(() => expect(box).toHaveValue(''))
+    // An emptied box leaves nothing in the address.
+    await userEvent.type(box, 'x')
+    await waitFor(() => expect(where().query).toEqual({ q: 'x' }))
+    await userEvent.clear(box)
+    await waitFor(() => expect(where().query).toEqual({}))
   },
 }
 export const ResolveSeveral = {

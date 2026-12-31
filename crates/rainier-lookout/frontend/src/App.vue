@@ -193,7 +193,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 <template>
   <div class="min-h-dvh">
     <header
-      class="sticky top-0 z-30 flex h-14 items-center gap-1.5 border-b border-zinc-200 bg-white/90 px-3 sm:gap-3 sm:px-4 backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/90"
+      class="sticky top-0 z-30 flex h-14 items-center gap-1 border-b border-zinc-200 bg-white/90 px-3 sm:gap-3 sm:px-4 backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/90"
     >
       <button
         ref="menuButton"

@@ -31,6 +31,7 @@ the release as a whole and names the crate it landed in.
 
 ### Fixed
 
+- Lookout's dashboard no longer scrolls sideways on a 320 px phone with a wide font.
 - **Longmire's lists skip nothing when one service's page is short** (`rainier-longmire`): the merged page ended at its oldest row, so what a service with more to give had in between was on no page, and a search in which every service had yet to find something ended with "no more". A page now goes back only as far as every service has told, and never ends between two rows of one instant.
 - **A Lookout list no longer skips an entry between two pages** (`rainier-lookout`): the next page is everything before a time, so of two entries recorded at the same instant on both sides of a page's end, the second was on neither page. A page now ends before both, so it can hold fewer than `limit`, and `next` is `null` on the last page even when it is full.
 - **Lookout's models page counts only the range picked** (`rainier-lookout`): `GET /api/models` and the `lookout_models` tool take `until`; a range that ended last week was counted up to now.
