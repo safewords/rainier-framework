@@ -78,7 +78,6 @@ export function createLookoutRouter(history) {
       path: to.path,
       hash: to.hash,
       query: { ...to.query, ...rangeQuery(from.query) },
-      replace: true,
     }
   })
 

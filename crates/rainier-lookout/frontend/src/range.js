@@ -21,13 +21,6 @@ export function formatDay(date) {
   return `${y}-${m}-${d}`
 }
 
-function periodFor(ms) {
-  const minutes = ms / 60_000
-  if (minutes <= 120) return 60
-  if (minutes <= 5 * 24 * 60) return 600
-  return 3600
-}
-
 function dayLabel(date) {
   return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }
@@ -38,36 +31,36 @@ function dayLabel(date) {
  * dates, inclusive. Missing or unusable values are the last 24 hours.
  */
 export function parseRange(query, now = Date.now()) {
-  const from = parseDay(query && query.from)
-  const to = parseDay(query && query.to)
-  if (query && query.range === 'custom' && from && to && to >= from) {
+  const from = parseDay(query.from)
+  const to = parseDay(query.to)
+  if (query.range === 'custom' && from && to && to >= from) {
     const end = new Date(to.getFullYear(), to.getMonth(), to.getDate(), 23, 59, 59, 999)
-    const ms = Math.max(60_000, end.getTime() - from.getTime())
     return {
       key: 'custom',
       label: from.getTime() === to.getTime() ? dayLabel(from) : `${dayLabel(from)} – ${dayLabel(to)}`,
       since: from.toISOString(),
       until: end.toISOString(),
-      period: periodFor(ms),
-      ms,
+      period: end - from <= 5 * 86_400_000 ? 600 : 3600,
+      // Up to now: the rest of today has not happened, and would halve a rate.
+      minutes: Math.max(1, (Math.min(now, end) - from) / 60_000),
       preset: false,
     }
   }
-  const preset = RANGES.find((r) => query && r.key === query.range) || RANGES[2]
+  const preset = RANGES.find((r) => r.key === query.range) || RANGES[2]
   return {
     key: preset.key,
     label: preset.key,
     since: new Date(now - preset.hours * 3600 * 1000).toISOString(),
     until: null,
     period: preset.period,
-    ms: preset.hours * 3600 * 1000,
+    minutes: preset.hours * 60,
     preset: true,
   }
 }
 
 /** A preset, or a custom range that still includes today: charts may follow now. */
 export function followsNow(range, now = Date.now()) {
-  if (!range || !range.until) return true
+  if (!range.until) return true
   const start = new Date(now)
   start.setHours(0, 0, 0, 0)
   return Date.parse(range.until) >= start.getTime()
@@ -76,7 +69,7 @@ export function followsNow(range, now = Date.now()) {
 /** The query keys that name the window, copied onto the next page. */
 export function rangeQuery(query) {
   const out = {}
-  if (!query || typeof query.range !== 'string' || !query.range) return out
+  if (typeof query.range !== 'string') return out
   out.range = query.range
   if (query.range === 'custom') {
     if (typeof query.from === 'string') out.from = query.from
@@ -89,6 +82,8 @@ export function rangeQuery(query) {
  * The header's window, for a page.
  *
  * - `range`: what the header shows, and what labels are written from.
+ * - `inWindow`, `overWindow`: "in the last 24h", "the last 24h"; a custom
+ *   range by its dates.
  * - `rangeId`: changes only when the viewer picks another window, for a watch.
  * - `currentRange()`: the window as of now. A preset ends now, so a page left
  *   open must ask again before each load; `range` was worked out when the
@@ -99,6 +94,8 @@ export function useRange() {
   const range = computed(() => parseRange(route.query))
   return {
     range,
+    inWindow: computed(() => (range.value.preset ? `in the last ${range.value.label}` : range.value.label)),
+    overWindow: computed(() => (range.value.preset ? `the last ${range.value.label}` : range.value.label)),
     rangeId: computed(() => [range.value.key, route.query.from, route.query.to].join('|')),
     currentRange: () => parseRange(route.query),
   }

@@ -145,9 +145,9 @@ export function slowRequest() {
       }),
       ...comments,
       entry('n_plus_one', `12× ${N1}`, 700, 108, { family_hash: N1, tags: ['n_plus_one'], content: { sql: N1, count: 12, total_ms: 108, entry_ids: comments.map((c) => c.id) } }),
-      under(entry('cache', 'cache get', 670, 1.2, { tags: ['hit'], content: { 'cache.operation': 'get', 'cache.store': 'default', 'cache.key': 'posts:1' } })),
+      under(entry('cache', 'cache get posts:1 hit', 670, 1.2, { family_hash: 'get (default)', tags: ['hit'], content: { 'cache.operation': 'get', 'cache.store': 'default', 'cache.key': 'posts:1' } })),
       under(entry('http_client', 'GET https://api.example.com/rates', 860, 310, { content: { 'http.request.method': 'GET', 'url.full': 'https://api.example.com/rates', 'http.response.status_code': 200 } })),
-      entry('job', 'dispatch:SendDigest', 1180, 2, { family_hash: 'dispatch:SendDigest' }),
+      entry('job', 'dispatched SendDigest to mail', 1180, 2, { family_hash: 'dispatch:SendDigest', content: { 'rainier.job.name': 'SendDigest', 'messaging.destination.name': 'mail' } }),
       entry('log', 'digest queued', 1185, null, { content: { level: 'info', message: 'digest queued' } }),
     ],
   )
