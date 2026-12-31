@@ -2,8 +2,9 @@
 // A request as the browser that made it saw it — a real user monitoring
 // report (LOOKOUT_RUM): where the time went before, around and after the
 // server's part, and the device, connection and page it happened on.
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 
+import ErrorBox from './ErrorBox.vue'
 import { api } from '../api.js'
 import { duration } from '../format.js'
 
@@ -16,32 +17,28 @@ const props = defineProps({
 })
 
 const loaded = ref(props.batch)
-const failed = ref(false)
+const error = ref(null)
 
 async function load() {
-  if (props.batch) {
-    loaded.value = props.batch
-    return
-  }
-  if (!props.id) return
+  loaded.value = props.batch
+  error.value = null
+  if (props.batch) return
+  const id = props.id
   try {
-    loaded.value = (await api.batch(props.id)).data
-  } catch {
-    failed.value = true
+    const { data } = await api.batch(id)
+    if (id === props.id) loaded.value = data
+  } catch (e) {
+    if (id === props.id) error.value = e
   }
 }
-onMounted(load)
-watch(() => [props.id, props.batch], load)
+watch(() => [props.id, props.batch], load, { immediate: true })
 
-const content = computed(() => {
-  const e = loaded.value && loaded.value.entries && loaded.value.entries[0]
-  return e && e.content && typeof e.content === 'object' ? e.content : {}
-})
+const content = computed(() => loaded.value?.entries[0]?.content ?? {})
 const timing = computed(() => content.value.timing || {})
 const page = computed(() => content.value.page || {})
 const device = computed(() => content.value.device || {})
 
-const ms = (v) => (typeof v === 'number' && isFinite(v) ? v : 0)
+const ms = (v) => (typeof v === 'number' ? v : 0)
 const us = (v) => Math.round(ms(v) * 1000)
 
 // The phases, in the order they happen. A phase the browser withheld (no
@@ -59,20 +56,20 @@ const total = computed(() => ms(timing.value.duration))
 const phases = computed(() => {
   const t = timing.value
   const all = PHASES.map((p) => ({ ...p, ms: ms(t[p.key]) })).filter((p) => p.ms > 0)
-  const sum = all.reduce((a, p) => a + p.ms, 0) || 1
-  return all.map((p) => ({ ...p, share: (p.ms / Math.max(sum, total.value || sum)) * 100 }))
+  const sum = all.reduce((a, p) => a + p.ms, 0)
+  return all.map((p) => ({ ...p, share: (p.ms / Math.max(sum, total.value)) * 100 }))
 })
 const detailed = computed(() => phases.value.some((p) => p.key !== 'queued'))
 
-// The browser's total less the server's own time: the network both ways,
-// the queueing, the handshake — everything the server never sees.
 // The server's own time: from its kept batch when there is one, else as the
 // response told the browser in Server-Timing.
 const serverUs = computed(() => {
   if (props.serverUs !== null) return props.serverUs
   const told = timing.value.server
-  return typeof told === 'number' && isFinite(told) ? us(told) : null
+  return typeof told === 'number' ? us(told) : null
 })
+// The browser's total less the server's own time: the network both ways, the
+// queueing, the handshake, everything the server never sees.
 const outside = computed(() => {
   if (serverUs.value === null || !total.value) return null
   return Math.max(0, us(total.value) - serverUs.value)
@@ -138,9 +135,9 @@ const pageFacts = computed(() => {
   <section class="lk-card">
     <header class="lk-card-header">
       <h2 class="text-sm font-semibold">In the browser</h2>
-      <span class="ml-auto text-xs text-zinc-500 dark:text-zinc-400">reported by the visitor's browser — shown, not verified</span>
+      <span class="ml-auto text-xs text-zinc-500 dark:text-zinc-400">reported by the visitor's browser, not verified</span>
     </header>
-    <p v-if="failed" class="p-4 text-sm text-zinc-500 dark:text-zinc-400">This report could not be loaded.</p>
+    <div v-if="error" class="p-4"><ErrorBox :error="error" what="Could not load this report." :retry="load" /></div>
     <div v-else-if="loaded" class="space-y-5 p-4">
       <div v-if="phases.length">
         <div class="flex h-3 w-full overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800" role="img" :aria-label="phases.map((p) => `${p.label} ${Math.round(p.ms)} ms`).join(', ')">
