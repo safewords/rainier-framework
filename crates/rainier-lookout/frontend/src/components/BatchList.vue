@@ -20,12 +20,6 @@ function breakdown(counts) {
     .map(([type, n]) => `${n} ${type}`)
     .join(' · ')
 }
-function flags(batch) {
-  const out = []
-  if (batch.has_exception) out.push('exception')
-  if (batch.has_slow) out.push('slow')
-  return out.concat(batch.tags).join(' ')
-}
 
 const columns = [
   {
@@ -40,13 +34,12 @@ const columns = [
     label: 'Status',
     sortable: true,
     value: (b) => b.status || (b.has_exception ? 600 : 0),
-    text: (b) => (b.status ? String(b.status) : b.has_exception ? 'failed' : 'done'),
   },
-  { key: 'duration', label: 'Duration', title: 'How long this whole unit of work took, start to finish', align: 'right', sortable: true, value: (b) => b.duration_us, text: (b) => time(b.duration_us) },
-  { key: 'entries', label: 'Entries', title: 'How many entries (queries, cache calls, logs, …) it recorded', align: 'right', sortable: true, value: (b) => total(b.counts), text: (b) => breakdown(b.counts) },
-  { key: 'user', label: 'User', sortable: true, value: (b) => b.user_id || '', text: (b) => (b.user_id ? `user ${b.user_id}` : 'guest') },
-  { key: 'flags', label: 'Flags', text: flags },
-  { key: 'when', label: 'When', title: 'When it started', align: 'right', sortable: true, value: (b) => b.started_at, text: (b) => b.started_at },
+  { key: 'duration', label: 'Duration', title: 'How long this whole unit of work took, start to finish', align: 'right', sortable: true, value: (b) => b.duration_us },
+  { key: 'entries', label: 'Entries', title: 'How many entries (queries, cache calls, logs, …) it recorded', align: 'right', sortable: true, value: (b) => total(b.counts) },
+  { key: 'user', label: 'User', sortable: true, value: (b) => b.user_id || '' },
+  { key: 'flags', label: 'Flags' },
+  { key: 'when', label: 'When', title: 'When it started', align: 'right', sortable: true, value: (b) => b.started_at },
 ]
 </script>
 

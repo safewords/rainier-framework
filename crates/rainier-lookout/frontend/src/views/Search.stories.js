@@ -1,6 +1,7 @@
-import { expect, waitFor } from 'storybook/test'
+import { expect, waitFor, within } from 'storybook/test'
 import { never, ok } from '../../.storybook/kit/mockApi.js'
 import Search from './Search.vue'
+import { cases } from '../test/fixtures/cases.js'
 import { mend, outage } from '../test/outage.js'
 import { current, where } from '../test/router.js'
 
@@ -23,6 +24,21 @@ export const Default = {
     await expect(where().query.q).toBe('SendDigest')
     await waitFor(() => expect(status(canvas)).toHaveTextContent('for “SendDigest”.'))
     await expect(await canvas.findByRole('link', { name: 'Search every request →' })).toHaveAttribute('href', expect.stringContaining('q=SendDigest'))
+  },
+}
+const found = cases()
+export const SortingCases = {
+  parameters: { api: { [`${API}/cases`]: () => ok({ data: found, next: null }) } },
+  async play({ canvas, userEvent }) {
+    const table = within(await canvas.findByRole('table', { name: 'Matching cases' }))
+    const by = (pick) => [...found].sort((a, b) => (pick(a) < pick(b) ? -1 : 1))
+    const RANK = ['low', 'medium', 'high', 'critical']
+    for (const [name, pick] of [['Case', (c) => c.title], ['Severity', (c) => RANK.indexOf(c.severity)], ['Status', (c) => c.status], ['Count', (c) => c.occurrences], ['Last occurrence', (c) => c.last_seen]]) {
+      await userEvent.click(table.getByRole('button', { name }))
+      const row = table.getAllByRole('row')[1]
+      const up = table.getByRole('columnheader', { name }).getAttribute('aria-sort') === 'ascending'
+      await expect(pick(found.find((c) => row.textContent.includes(c.title)))).toBe(pick(by(pick).at(up ? 0 : -1)))
+    }
   },
 }
 export const NothingAsked = {

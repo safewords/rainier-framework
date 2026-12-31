@@ -1,5 +1,6 @@
-import { expect, waitFor } from 'storybook/test'
+import { expect, waitFor, within } from 'storybook/test'
 import { fail, never, ok, requests } from '../../.storybook/kit/mockApi.js'
+import { sockets } from '../../.storybook/kit/mockSocket.js'
 import Issue from './Issue.vue'
 import { familyId } from '../format.js'
 import { entries } from '../test/fixtures/api.js'
@@ -77,10 +78,10 @@ export const NoneChosen = {
   },
 }
 export const Gone = {
-  args: { type: 'http_client', id: '0000000000000000' },
-  parameters: { route: '/issues/http_client/0000000000000000' },
+  args: { type: 'weather', id: '0000000000000000' },
+  parameters: { route: '/issues/weather/0000000000000000' },
   async play({ canvas }) {
-    await waitFor(() => expect(heading(canvas)).toHaveTextContent('No such http client'))
+    await waitFor(() => expect(heading(canvas)).toHaveTextContent('No such weather'))
     await expect(canvas.getByText(/may have been pruned/)).toBeVisible()
   },
 }
@@ -141,6 +142,27 @@ export const AnotherWindow = {
     current.router.replace({ query: { range: '7d' } })
     await expect(await canvas.findByText('in the last 7d')).toBeVisible()
     await expect(await canvas.findByText(/^1 h buckets/)).toBeVisible()
+    // One that is over has nothing ahead of it to forecast.
+    current.router.replace({ query: { range: 'custom', from: '2026-03-02', to: '2026-03-04' } })
+    await waitFor(() => expect(requests.findLast((r) => r.path.includes('/series/')).query.forecast).toBe('0'))
+  },
+}
+let state = 'open'
+export const Live = {
+  ...of('exception', FINGERPRINT),
+  beforeEach: () => void (state = 'open'),
+  parameters: { ...of('exception', FINGERPRINT).parameters, live: true, api: { [`${API}/cases/:id`]: () => ok({ data: { id: 'x', status: state } }) } },
+  async play({ canvas }) {
+    await expect(await canvas.findByText('case open')).toBeVisible()
+    state = 'resolved'
+    sockets.at(-1).receive({ id: 'new' }, 'batch')
+    await expect(await canvas.findByText('case resolved')).toBeVisible()
+  },
+}
+export const FilteringByTag = {
+  async play({ canvas, userEvent }) {
+    await userEvent.type(await canvas.findByRole('searchbox'), 'slow')
+    await expect(within(canvas.getByRole('table')).getAllByRole('row')).toHaveLength(1 + entries('query').filter((e) => e.tags.includes('slow')).length)
   },
 }
 export const Loading = {

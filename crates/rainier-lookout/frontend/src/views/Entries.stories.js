@@ -22,11 +22,18 @@ const tile = (canvas, label) => canvas.getByText(label, { selector: '.lk-th' }).
 const table = async (canvas, name) => within(await canvas.findByRole('table', { name }))
 
 export const Default = {
-  async play({ canvas }) {
+  async play({ canvas, userEvent }) {
     await canvas.findByRole('table', { name: 'Queries' })
     await expect(heads(canvas)).toEqual(['SQL', 'Flags', 'Duration', 'Ran in', 'When'])
     await expect(tile(canvas, 'Slow')).toHaveTextContent('1')
     await expect(tile(canvas, 'In an N+1')).toHaveTextContent('3')
+    // The filter reads what is behind a badge or a shortened id too.
+    const filter = canvas.getByRole('searchbox')
+    await userEvent.type(filter, 'slow')
+    await expect(canvas.getAllByRole('row')).toHaveLength(2)
+    await userEvent.clear(filter)
+    await userEvent.type(filter, entries('query')[0].batch_id)
+    await expect(canvas.getAllByRole('row').length).toBeGreaterThan(1)
   },
 }
 export const Cache = {
@@ -95,15 +102,16 @@ export const Slow = {
       [GET]: () => {
         const slow = slowRequest().entries.find((e) => e.type === 'slow')
         const other = { ...slow, id: 'slow-job', content: { ...slow.content, entry_type: 'job', family: 'SendDigest', threshold_ms: 1000 } }
-        return ok({ data: [slow, other, { ...other, id: 'slow-job-2' }], next: null })
+        return ok({ data: [slow, other, { ...other, id: 'slow-job-2' }, { ...slow, id: 'slow-weather', content: { ...slow.content, entry_type: 'weather' } }], next: null })
       },
     },
   },
   async play({ canvas, userEvent }) {
     const rows = await table(canvas, 'Slow')
-    await expect(rows.getByText('100 ms')).toBeVisible()
+    await expect(rows.getAllByText('100 ms')).toHaveLength(2)
     await userEvent.selectOptions(canvas.getByRole('combobox', { name: 'Filter by type' }), 'Queued jobs')
     await expect(rows.queryByText('100 ms')).toBeNull()
+    await expect(canvas.getByRole('option', { name: 'weather' })).toBeInTheDocument()
     await expect(rows.getAllByText('SendDigest')).toHaveLength(2)
   },
 }

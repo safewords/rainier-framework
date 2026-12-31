@@ -1,4 +1,5 @@
 import { expect, waitFor } from 'storybook/test'
+import { ref } from 'vue'
 import { fail, never, ok } from '../../.storybook/kit/mockApi.js'
 import ReplayPlayer from './ReplayPlayer.vue'
 import { batch, entry } from '../test/fixtures/batches.js'
@@ -68,6 +69,67 @@ export const Session = {
     await ready(canvas)
     await expect(canvas.getByText(/the visitor is recorded throughout/)).toBeVisible()
     await expect(Number(position(canvas).getAttribute('aria-valuemax'))).toBeLessThan(10_000)
+  },
+}
+let slow = null
+const growing = {
+  beforeEach: () => void (slow = null),
+  args: { batch: null },
+  parameters: {
+    api: {
+      'GET /_lookout/api/batches/:id': async ({ params }) => {
+        if (params.id === 'slow') return new Promise((resolve) => (slow = resolve))
+        return ok({ data: params.id === 'r1' ? recording : piece('r2', await pack(later), { trigger: 'recording' }) })
+      },
+    },
+  },
+}
+const grow = (from, to) => () => ({ components: { ReplayPlayer }, setup: () => ({ ids: ref(from), to }), template: '<button type="button" @click="ids = to">More came</button><ReplayPlayer :ids="ids" />' })
+/** The visitor is still there: the next piece joins the end, and what was playing plays on from where it was. */
+export const StillGoingOn = {
+  ...growing,
+  render: grow(['r1'], ['r1', 'r2']),
+  async play({ canvas, userEvent }) {
+    await userEvent.click(await ready(canvas))
+    position(canvas).focus()
+    await userEvent.keyboard('{ArrowRight}{ArrowRight}')
+    await userEvent.click(canvas.getByRole('button', { name: 'More came' }))
+    await waitFor(() => expect(Number(position(canvas).getAttribute('aria-valuemax'))).toBeGreaterThan(4000))
+    await expect(canvas.getByRole('button', { name: 'Pause' })).toBeVisible()
+    await expect(at(canvas)).toBeGreaterThan(1500)
+  },
+}
+/** An answer that comes after the next question is dropped, whether it is a recording or a failure. */
+export const LateAnswer = {
+  ...growing,
+  render: () => ({ components: { ReplayPlayer }, setup: () => ({ id: ref('slow') }), template: '<button type="button" @click="id = \'r1\'">Another</button><ReplayPlayer :id="id" />' }),
+  async play({ canvas, userEvent }) {
+    await waitFor(() => expect(slow).not.toBeNull())
+    await userEvent.click(canvas.getByRole('button', { name: 'Another' }))
+    await ready(canvas)
+    slow(ok({ data: piece('slow', await pack(EVENTS.slice(0, 3))) }))
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    await expect(position(canvas)).toHaveAttribute('aria-valuemax', '4000')
+  },
+}
+export const LateFailure = {
+  ...LateAnswer,
+  async play({ canvas, userEvent }) {
+    await waitFor(() => expect(slow).not.toBeNull())
+    await userEvent.click(canvas.getByRole('button', { name: 'Another' }))
+    await ready(canvas)
+    slow(fail(500))
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    await expect(canvas.getByRole('button', { name: 'Play' })).toBeVisible()
+  },
+}
+/** Everything in one instant: there is no time to move through. */
+export const AnInstant = {
+  args: { batch: null, id: 'r6' },
+  parameters: { api: { 'GET /_lookout/api/batches/:id': async () => ok({ data: piece('r6', await pack(EVENTS.slice(0, 2).map((e) => ({ ...e, timestamp: EVENTS[0].timestamp })))) }) } },
+  async play({ canvas }) {
+    await ready(canvas)
+    await expect(position(canvas)).toHaveAttribute('aria-valuemax', '0')
   },
 }
 /** From a recorder that says neither why nor how large the page was. */

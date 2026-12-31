@@ -69,8 +69,9 @@ function dayClass(day) {
   return 'text-zinc-800 hover:bg-zinc-100 dark:text-zinc-100 dark:hover:bg-zinc-800'
 }
 
+const moveTo = (day) => (cursor.value = future(day) ? today() : day)
 async function goTo(day) {
-  cursor.value = future(day) ? today() : day
+  moveTo(day)
   await nextTick()
   root.value.querySelector('[data-day][tabindex="0"]').focus()
 }
@@ -90,10 +91,7 @@ function onDayKey(event) {
   event.preventDefault()
   goTo(to())
 }
-function turn(months) {
-  const day = inMonths(cursor.value, months)
-  cursor.value = future(day) ? today() : day
-}
+const turn = (months) => moveTo(inMonths(cursor.value, months))
 
 function show() {
   const from = parseDay(props.from)

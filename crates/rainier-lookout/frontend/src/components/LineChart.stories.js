@@ -52,7 +52,19 @@ export const Hovering = {
 }
 /** One line needs no key: the heading beside it says what it is. */
 export const OneLine = { args: { series: lines.slice(0, 1), height: 110, formatRight: undefined } }
-export const OnePoint = { args: { series: [{ label: 'Requests', color: 'rose', points: [{ t: before(60), v: 3 }] }], format: undefined } }
+export const OnePoint = { args: { series: [{ label: 'Requests', color: 'rose', points: [{ t: before(60), v: 4 }] }], format: undefined },
+  async play({ canvas }) {
+    await slider(canvas)
+    for (const tick of ['0', '1', '2', '3', '4']) await expect(canvas.getByText(tick)).toBeInTheDocument()
+  },
+}
+/** The right-hand axis counts in the same unit as the left when it is given none of its own. */
+export const OneUnit = {
+  args: { format: count, formatRight: undefined },
+  async play({ canvas }) {
+    await expect(await canvas.findByRole('img', { name: /Average: peak [\d,]+(?! ?ms)/ })).toBeVisible()
+  },
+}
 export const AllZero = { args: { series: [{ label: 'Requests', color: 'zinc', points: requests.data.map((p) => at(p, 0)) }] } }
 export const Empty = {
   args: { series: [{ label: 'Requests', color: 'indigo', points: [] }] },

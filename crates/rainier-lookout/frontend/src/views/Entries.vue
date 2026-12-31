@@ -37,7 +37,7 @@ const typeName = (type) => TYPES[type] || type
 // Slow entries are one list of several kinds of work. This narrows it to the
 // one kind that was slow, and nothing else.
 const slowType = ref('')
-const slowTypes = computed(() => (props.type === 'slow' ? [...new Set(entries.value.map((e) => slowOf(e).type))].sort((a, b) => typeName(a).localeCompare(typeName(b))) : []))
+const slowTypes = computed(() => [...new Set(entries.value.map((e) => slowOf(e).type))].sort((a, b) => typeName(a).localeCompare(typeName(b))))
 const visible = computed(() => (slowType.value ? entries.value.filter((e) => slowOf(e).type === slowType.value) : entries.value))
 const emptyText = computed(() =>
   slowType.value ? `No slow ${typeName(slowType.value).toLowerCase()} in the entries loaded.` : `No ${title.value.toLowerCase()} recorded.`,

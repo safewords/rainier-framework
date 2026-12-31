@@ -1,4 +1,4 @@
-import { expect, waitFor } from 'storybook/test'
+import { expect, waitFor, within } from 'storybook/test'
 import { fail, never, ok, raw, requests } from '../../.storybook/kit/mockApi.js'
 import { sockets } from '../../.storybook/kit/mockSocket.js'
 import CaseDetail from './CaseDetail.vue'
@@ -38,13 +38,20 @@ const acting = (refuse = () => false) => ({
 })
 
 export const Default = {
-  async play({ canvas }) {
+  async play({ canvas, userEvent }) {
     await loaded(canvas)
     await expect(document.title).toBe('Internal: order N is missing · Cases · Lookout')
     await expect(await canvas.findByRole('slider', { name: 'Occurrences: read the values' })).toBeVisible()
     await expect(canvas.getByText('user 77')).toBeVisible()
     await expect(canvas.getByRole('link', { name: 'first occurrence →' })).toBeVisible()
-    await expect(await canvas.findByRole('table', { name: 'occurrences' })).toBeVisible()
+    const rows = within(await canvas.findByRole('table', { name: 'occurrences' }))
+    const { length } = rows.getAllByRole('row')
+    // By where it happened, though only its start is on the page.
+    await userEvent.type(canvas.getByRole('searchbox', { name: 'Filter occurrences' }), entries('exception')[0].batch_id)
+    await expect(rows.getAllByRole('row').length).toBeLessThanOrEqual(length)
+    await expect(rows.getAllByText(entries('exception')[0].batch_id.slice(0, 8))[0]).toBeVisible()
+    await userEvent.type(canvas.getByRole('searchbox', { name: 'Filter occurrences' }), ' nothing')
+    await expect(canvas.getByText('Nothing matches that filter.')).toBeVisible()
   },
 }
 export const Resolving = {
@@ -130,7 +137,7 @@ export const Saving = {
     canvas.getByRole('button', { name: 'Ignore' }).focus()
     await userEvent.keyboard('{Enter}')
     await expect(canvas.getByRole('button', { name: 'Resolve case' })).toBeVisible()
-    await expect(posted()).toHaveLength(1)
+    await waitFor(() => expect(posted()).toHaveLength(1))
   },
 }
 export const WithAPast = {
@@ -204,8 +211,14 @@ export const Gone = {
 }
 export const Failed = {
   ...outage(ONE, `${API}/series/:type`, `${API}/entries/:type`),
+  parameters: { live: true, ...outage(ONE, `${API}/series/:type`, `${API}/entries/:type`).parameters },
   async play({ canvas, userEvent }) {
     await waitFor(() => expect(heading(canvas)).toHaveTextContent('Could not load this case'))
+    // A refresh that fails too asks for nothing about a case it does not have.
+    const asked = requests.length
+    sockets.at(-1).receive({ id: 'new' }, 'batch')
+    await waitFor(() => expect(requests).toHaveLength(asked + 1))
+    await expect(heading(canvas)).toHaveTextContent('Could not load this case')
     mend()
     await userEvent.click(canvas.getByRole('button', { name: 'Try again' }))
     await loaded(canvas)

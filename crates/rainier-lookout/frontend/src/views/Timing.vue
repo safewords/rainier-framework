@@ -107,7 +107,7 @@ const overall = computed(() => {
 })
 
 const trend = (key) => series.value?.keys[key]?.map((p) => p.count)
-const share = (r) => (overall.value.sum_us ? (r.sum_us * 100) / overall.value.sum_us : 0)
+const share = (r) => (r.sum_us * 100) / Math.max(1, overall.value.sum_us)
 const pct = (name, hint) => ({
   key: name,
   label: name,
@@ -127,7 +127,7 @@ const columns = computed(() => [
   pct('p95', '1 in 20 took longer'),
   pct('p99', '1 in 100 took longer'),
   { key: 'share', label: 'Share', title: 'Its part of all the time spent in what is shown', sortable: true, value: share, text: (r) => percent(share(r)) },
-  { key: 'trend', label: 'Trend', title: `Count per bucket over ${overWindow.value} (the 50 busiest)`, text: () => '' },
+  { key: 'trend', label: 'Trend', title: `Count per bucket over ${overWindow.value} (the 50 busiest)` },
 ])
 const countChart = computed(() => countLines(series.value, { label: kind.value.unit, color: 'amber' }))
 const timeChart = computed(() => timeLines(series.value, { label: 'Avg' }))

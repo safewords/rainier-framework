@@ -286,7 +286,7 @@ const SEVERITY = { bad: 'bad', notice: 'warn', good: 'ok' }
           >
             <Pill :tone="SEVERITY[i.severity]" class="mt-0.5">{{ i.severity }}</Pill>
             <span class="min-w-0 flex-1 break-words">{{ sentence(i, settings.window) }}</span>
-            <span class="hidden shrink-0 text-xs text-zinc-500 sm:inline dark:text-zinc-400">{{ TYPES[i.type] || i.type }}</span>
+            <span class="hidden shrink-0 text-xs text-zinc-500 sm:inline dark:text-zinc-400">{{ TYPES[i.type] }}</span>
           </RouterLink>
         </li>
       </ul>

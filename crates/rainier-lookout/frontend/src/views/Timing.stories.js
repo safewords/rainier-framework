@@ -17,12 +17,17 @@ const loaded = (canvas, name = 'Requests') => canvas.findByRole('slider', { name
 const names = (rows) => rows.getAllByRole('row').slice(1).map((row) => within(row).getByRole('link').textContent.trim())
 
 export const Default = {
-  async play({ canvas }) {
+  async play({ canvas, userEvent }) {
     await loaded(canvas)
     // By its part of the time spent, not by how often it ran.
     await expect(names(await table(canvas, 'Requests'))).toEqual(['posts.index', 'orders.store', 'health'])
     await expect(canvas.getByText('Every route')).toBeVisible()
     await expect(tile(canvas, 'p99')).toHaveTextContent(/ms|s$/)
+    const part = canvas.getAllByRole('row')[1].textContent.match(/\d+(\.\d)?%/)[0]
+    await userEvent.type(canvas.getByRole('searchbox', { name: 'Filter Requests' }), part)
+    await expect(names(await table(canvas, 'Requests'))).toContain('posts.index')
+    await userEvent.type(canvas.getByRole('searchbox', { name: 'Filter Requests' }), ' health')
+    await expect(canvas.getByText('Nothing matches that filter.')).toBeVisible()
   },
 }
 export const Jobs = {

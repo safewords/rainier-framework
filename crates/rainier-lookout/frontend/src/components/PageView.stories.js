@@ -1,5 +1,5 @@
-import { expect } from 'storybook/test'
-import { fail, never, ok } from '../../.storybook/kit/mockApi.js'
+import { expect, waitFor } from 'storybook/test'
+import { fail, never, ok, requests } from '../../.storybook/kit/mockApi.js'
 import PageView from './PageView.vue'
 import { batch, browserCall, entry, pageView, summary } from '../test/fixtures/batches.js'
 
@@ -34,6 +34,19 @@ export const LittleKnown = {
 }
 export const NothingRecorded = { args: { batch: batch({ id: 'p3', kind: 'page', summary: 'page /feed', host: 'https://app.example.com/feed' }) } }
 export const LoadingCalls = { parameters: { api: { 'GET /_lookout/api/batches': never } } }
+/** Recorded in several pieces, which play in the order they were made. */
+export const SeveralReplays = {
+  parameters: {
+    api: {
+      'GET /_lookout/api/batches': () => ok({ data: ['2', '1'].map((n) => ({ ...summary(browserCall()), id: `piece-${n}`, tags: ['replay'], started_at: `2026-01-01T00:00:0${n}Z` })), next: null }),
+      'GET /_lookout/api/batches/:id': never,
+    },
+  },
+  async play({ canvas }) {
+    await canvas.findByRole('heading', { name: 'Replay of this page view' })
+    await waitFor(() => expect(requests.filter((r) => r.path.includes('/batches/piece-')).map((r) => r.path.at(-1))).toEqual(['1', '2']))
+  },
+}
 let broken = true
 export const CallsFailed = {
   parameters: { api: { 'GET /_lookout/api/batches': () => (broken ? fail(500) : ok({ data: [summary(browserCall())], next: null })) } },

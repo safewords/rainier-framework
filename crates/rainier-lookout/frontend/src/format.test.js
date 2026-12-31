@@ -35,6 +35,7 @@ test('how long ago', () => {
   const at = (seconds) => f.ago(new Date(now - seconds * 1000).toISOString(), now)
   expect([-5, 0.5, 59, 61, 7200, 180_000].map(at)).toEqual(['just now', 'just now', '59s ago', '1m ago', '2h ago', '2d ago'])
   expect(f.ago('not a date', now)).toBe('')
+  expect(f.ago(new Date().toISOString())).toBe('just now')
   expect(f.absolute('not a date')).toBe('not a date')
   expect(f.absolute('2026-01-10T12:00:00Z')).toContain('2026')
 })

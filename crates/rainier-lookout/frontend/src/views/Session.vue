@@ -42,7 +42,7 @@ const incomplete = computed(() => summaries.value.some((b) => b.kind === 'page' 
 
 const users = computed(() => [...new Set(summaries.value.map((b) => b.user_id).filter(Boolean))])
 const replays = computed(() =>
-  summaries.value.filter((b) => b.tags.includes('replay')).sort((a, b) => (a.started_at < b.started_at ? -1 : 1)),
+  summaries.value.filter((b) => b.tags.includes('replay')).sort((a, b) => a.started_at.localeCompare(b.started_at)),
 )
 // The server's side of a call, by trace: a kept or paired request.
 const servers = computed(() => {

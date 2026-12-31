@@ -1,5 +1,6 @@
 import { expect, waitFor } from 'storybook/test'
 import { never, ok, raw, requests } from '../../.storybook/kit/mockApi.js'
+import { sockets } from '../../.storybook/kit/mockSocket.js'
 import Cases from './Cases.vue'
 import { cases, kase } from '../test/fixtures/cases.js'
 import { mend, outage } from '../test/outage.js'
@@ -96,6 +97,33 @@ export const AllRefused = {
     canvas.getByRole('button', { name: 'Resolve selected' }).focus()
     await userEvent.keyboard('{Enter}')
     await expect(requests).toHaveLength(before)
+  },
+}
+let listed = null
+let answer = null
+export const Live = {
+  beforeEach: () => void ((listed = many.slice(1)), (answer = null)),
+  parameters: { live: true, api: { [LIST]: () => ok({ data: listed, next: null }), [ONE]: ({ params, body }) => new Promise((resolve) => (answer = () => resolve(after(params.id, body)))) } },
+  async play({ canvas }) {
+    await canvas.findByRole('link', { name: /failure 1/ })
+    listed = many
+    sockets.at(-1).receive({ id: 'new' }, 'batch')
+    await expect(await canvas.findByRole('link', { name: /failure 0/ })).toBeVisible()
+  },
+}
+/** What happens elsewhere waits while a change is being made here. */
+export const LiveWhileChanging = {
+  ...Live,
+  async play({ canvas, userEvent }) {
+    await userEvent.click(await canvas.findByRole('checkbox', { name: 'Select Internal: failure 1' }))
+    await userEvent.click(canvas.getByRole('button', { name: 'Resolve selected' }))
+    await waitFor(() => expect(answer).not.toBeNull())
+    const asked = requests.length
+    sockets.at(-1).receive({ id: 'new' }, 'batch')
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    await expect(requests).toHaveLength(asked)
+    answer()
+    await waitFor(() => expect(canvas.getByRole('status')).toHaveTextContent('Resolved 1 case.'))
   },
 }
 export const VeryMany = {

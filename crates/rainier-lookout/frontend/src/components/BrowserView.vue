@@ -7,6 +7,7 @@ import { computed, ref, watch } from 'vue'
 import ErrorBox from './ErrorBox.vue'
 import { api } from '../api.js'
 import { duration } from '../format.js'
+import { useLoad } from '../load.js'
 
 const props = defineProps({
   // The browser batch: its id, or the batch itself when already loaded.
@@ -17,19 +18,15 @@ const props = defineProps({
 })
 
 const loaded = ref(props.batch)
-const error = ref(null)
+const { error, load: ask } = useLoad()
 
-async function load() {
+function load() {
   loaded.value = props.batch
   error.value = null
-  if (props.batch) return
-  const id = props.id
-  try {
-    const { data } = await api.batch(id)
-    if (id === props.id) loaded.value = data
-  } catch (e) {
-    if (id === props.id) error.value = e
-  }
+  ask(
+    async () => props.batch ?? (await api.batch(props.id)).data,
+    (batch) => (loaded.value = batch),
+  )
 }
 watch(() => [props.id, props.batch], load, { immediate: true })
 

@@ -1,4 +1,5 @@
-import { expect } from 'storybook/test'
+import { expect, waitFor } from 'storybook/test'
+import { ref } from 'vue'
 import { fail, never, ok } from '../../.storybook/kit/mockApi.js'
 import BrowserView from './BrowserView.vue'
 import { batch, browserCall, entry } from '../test/fixtures/batches.js'
@@ -41,6 +42,23 @@ export const ById = {
   },
 }
 export const Loading = { args: { id: 'b1' }, parameters: { api: { 'GET /_lookout/api/batches/:id': never } } }
+let answers = null
+/** The answer for the report before is late, and is dropped. */
+export const LateAnswer = {
+  beforeEach: () => void (answers = {}),
+  parameters: { api: { 'GET /_lookout/api/batches/:id': ({ params }) => new Promise((resolve) => (answers[params.id] = resolve)) } },
+  render: () => ({ components: { BrowserView }, setup: () => ({ id: ref('first') }), template: '<button type="button" @click="id = \'second\'">Next</button><BrowserView :id="id" />' }),
+  async play({ canvas, userEvent }) {
+    await waitFor(() => expect(answers.first).toBeDefined())
+    await userEvent.click(canvas.getByRole('button', { name: 'Next' }))
+    await waitFor(() => expect(answers.second).toBeDefined())
+    answers.second(ok({ data: browserCall() }))
+    await expect(await canvas.findByText('Safari 18.1')).toBeVisible()
+    answers.first(ok({ data: report({ device: { platform: 'Linux' } }) }))
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    await expect(canvas.queryByText('Linux')).toBeNull()
+  },
+}
 let broken = true
 export const Failed = {
   args: { id: '0193a005-browser-call' },

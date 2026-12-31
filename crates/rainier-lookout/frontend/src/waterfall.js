@@ -25,7 +25,7 @@ export function tree(entries) {
   const visit = (i, depth) => {
     seen.add(i)
     order.push([i, depth])
-    for (const child of children.get(i) ?? []) if (!seen.has(child)) visit(child, depth + 1)
+    for (const child of children.get(i) ?? []) visit(child, depth + 1)
   }
   for (const i of roots) visit(i, 0)
   entries.forEach((_, i) => seen.has(i) || order.push([i, 0]))

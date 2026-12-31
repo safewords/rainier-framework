@@ -88,10 +88,10 @@ const madeBy = (e) => e.content.batch
 const keysOf = (e) => e.content.keys
 
 const changeColumns = [
-  { key: 'action', label: 'Action', text: (e) => e.content.action },
-  { key: 'keys', label: 'Rows', text: (e) => (keysOf(e) || ['all matching']).join(', ') },
+  { key: 'action', label: 'Action' },
+  { key: 'keys', label: 'Rows' },
   { key: 'by', label: 'Made by', primary: true, text: (e) => madeBy(e).summary },
-  { key: 'trace', label: 'Trace', text: (e) => madeBy(e).trace_id },
+  { key: 'trace', label: 'Trace' },
   { key: 'occurred_at', label: 'When' },
 ]
 </script>

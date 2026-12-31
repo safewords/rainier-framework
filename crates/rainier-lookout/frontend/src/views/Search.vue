@@ -68,17 +68,17 @@ const entryColumns = (type) => [
   ...(type === 'exception'
     ? []
     : [{ key: 'duration', label: 'Duration', title: 'How long this one took', align: 'right', sortable: true, value: (e) => e.duration_us, text: (e) => time(e.duration_us) }]),
-  { key: 'batch', label: 'Happened in', title: 'The request, job or command it happened in', text: (e) => e.batch_id },
-  { key: 'when', label: 'When', title: 'When it was recorded', align: 'right', sortable: true, value: (e) => e.occurred_at, text: (e) => e.occurred_at },
+  { key: 'batch', label: 'Happened in', title: 'The request, job or command it happened in' },
+  { key: 'when', label: 'When', title: 'When it was recorded', align: 'right', sortable: true, value: (e) => e.occurred_at },
 ]
 
 const STATUS_TONE = { open: 'bad', resolved: 'ok', ignored: 'neutral' }
 const caseColumns = [
   { key: 'title', label: 'Case', sortable: true, value: (c) => c.title, text: (c) => c.title, class: 'font-mono text-[12.5px]' },
-  { key: 'severity', label: 'Severity', sortable: true, value: (c) => SEVERITIES.indexOf(c.severity), text: (c) => c.severity },
-  { key: 'status', label: 'Status', sortable: true, value: (c) => c.status, text: (c) => c.status },
+  { key: 'severity', label: 'Severity', sortable: true, value: (c) => SEVERITIES.indexOf(c.severity) },
+  { key: 'status', label: 'Status', sortable: true, value: (c) => c.status },
   { key: 'occurrences', label: 'Count', title: 'How many times it happened', align: 'right', sortable: true, value: (c) => c.occurrences, text: (c) => count(c.occurrences) },
-  { key: 'last', label: 'Last occurrence', title: 'When it last happened', align: 'right', sortable: true, value: (c) => c.last_seen, text: (c) => c.last_seen },
+  { key: 'last', label: 'Last occurrence', title: 'When it last happened', align: 'right', sortable: true, value: (c) => c.last_seen },
 ]
 </script>
 

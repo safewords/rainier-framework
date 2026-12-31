@@ -190,6 +190,17 @@ test('news that comes during a refresh is not missed', async () => {
   expect(refresh).toHaveBeenCalledTimes(2)
 })
 
+test('news that waits its turn is dropped with the page', async () => {
+  const refresh = vi.fn()
+  const { page } = poll(refresh, 10_000)
+  sources[0].say('open')
+  await pass(0)
+  sources[0].say('batch', { id: 1 })
+  page.unmount()
+  await pass(20_000)
+  expect(refresh).toHaveBeenCalledTimes(1)
+})
+
 test('numbers move with every pulse, before the page is loaded again', async () => {
   const [refresh, onPulse] = [vi.fn(), vi.fn()]
   poll(refresh, 10_000, { on: 'counts', onPulse })

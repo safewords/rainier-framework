@@ -75,7 +75,7 @@ const sessions = computed(() => {
     if (b.started_at > s.last) s.last = b.started_at
     by.set(id, s)
   }
-  return [...by.values()].sort((a, b) => (a.last < b.last ? 1 : -1))
+  return [...by.values()].sort((a, b) => b.last.localeCompare(a.last))
 })
 const span = (s) => duration(Math.max(0, Date.parse(s.last) - Date.parse(s.first)) * 1000)
 </script>

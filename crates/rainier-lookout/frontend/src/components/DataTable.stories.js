@@ -36,6 +36,8 @@ export const Default = {
     await expect(names(canvas)).toEqual(['posts.index', 'orders.store', 'health', 'post10'])
     await userEvent.click(canvas.getByRole('button', { name: 'Hits' }))
     await expect(names(canvas)).toEqual(['orders.store', 'posts.index', 'health', 'post10'])
+    await userEvent.click(canvas.getByRole('button', { name: 'Hits' }))
+    await expect(canvas.getByRole('columnheader', { name: 'Hits' })).toHaveAttribute('aria-sort', 'descending')
     await userEvent.click(canvas.getByRole('button', { name: 'Cached' }))
     await expect(names(canvas).slice(0, 2)).toEqual(['orders.store', 'posts.index'])
   },
@@ -49,6 +51,12 @@ export const Filtering = {
     await expect(canvas.getByText('Nothing matches that filter.')).toBeVisible()
     await userEvent.clear(filter)
     await expect(canvas.getByRole('status')).toHaveTextContent(/^$/)
+  },
+}
+export const WithoutAName = {
+  args: { label: '' },
+  async play({ canvas }) {
+    await expect(canvas.getByRole('searchbox', { name: 'Filter' })).toBeVisible()
   },
 }
 export const OpeningARow = {

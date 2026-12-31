@@ -91,7 +91,7 @@ async function loadCalls() {
     const answer = await api.batches({ kind: 'browser', tag: `pageview:${view.value}`, limit: 200 })
     const isReplay = (b) => b.tags.includes('replay')
     calls.value = answer.data.filter((b) => !isReplay(b))
-    replays.value = answer.data.filter(isReplay).sort((a, b) => (a.started_at < b.started_at ? -1 : 1))
+    replays.value = answer.data.filter(isReplay).sort((a, b) => a.started_at.localeCompare(b.started_at))
     callsLoaded.value = true
   } catch (e) {
     callsError.value = e

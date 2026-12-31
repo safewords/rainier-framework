@@ -144,8 +144,8 @@ export function usePolling(refresh, every = 5000, { on = 'batches', onPulse = nu
     soon()
   }
   const stop = () => {
-    if (timer) clearInterval(timer)
-    if (pending) clearTimeout(pending)
+    clearInterval(timer)
+    clearTimeout(pending)
     for (const off of unsubscribe) off()
     timer = null
     pending = null

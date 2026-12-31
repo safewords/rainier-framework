@@ -26,6 +26,20 @@ export const Default = {
     await expect(menu.getByRole('link', { current: 'page' })).toHaveTextContent('Commands')
   },
 }
+/** Links shared before pages had an address of their own still open, and one family after another in the same page is a new page. */
+export const OldLinks = {
+  parameters: { route: '/batches' },
+  async play({ canvas }) {
+    const menu = within(canvas.getByRole('navigation', { name: 'Lookout' }))
+    await expect(menu.getAllByRole('link', { current: 'page' }).map((a) => a.textContent.trim())).toContain('Requests')
+    await current.router.push('/issues/request?key=posts.index')
+    await expect(await page(canvas, 'posts.index')).toBeVisible()
+    await current.router.push('/issues/request?key=orders.store')
+    await expect(await page(canvas, 'orders.store')).toBeVisible()
+    await current.router.push('/requests/0193a001-slow-request')
+    await expect(await page(canvas, /GET \/posts/)).toBeVisible()
+  },
+}
 /** The window in the header is every page's, and travels from one to the next. */
 export const AnotherWindow = {
   parameters: { route: '/batches?kind=request&q=posts' },
@@ -96,52 +110,50 @@ export const Live = {
 
 export const Clearing = {
   parameters: { api: { [CLEAR]: () => ({ status: 204, body: null }) } },
-  async play({ canvas, step }) {
+  async play({ canvas, userEvent }) {
+    await page(canvas, 'Status')
+    await userEvent.click(canvas.getByRole('button', { name: 'Clear' }))
+    const asked = requests.filter((r) => r.path.endsWith('/status')).length
+    await userEvent.click(canvas.getByRole('button', { name: 'Delete everything' }))
+    await expect(await canvas.findByText('Everything recorded was deleted.')).toBeVisible()
+    // The page is loaded again, and the next one does not repeat what was said.
+    await waitFor(() => expect(requests.filter((r) => r.path.endsWith('/status'))).toHaveLength(asked + 1))
+    await userEvent.click(canvas.getByRole('link', { name: 'MCP' }))
+    await waitFor(() => expect(canvas.queryByText('Everything recorded was deleted.')).toBeNull())
+  },
+}
+/** Escape changes nothing, and the search shortcut waits for the question. */
+export const NotClearing = {
+  async play({ canvas, userEvent }) {
     await page(canvas, 'Status')
     const user = await realUser()
     const clear = canvas.getByRole('button', { name: 'Clear' })
-    await step('Escape changes nothing', async () => {
-      await user.click(clear)
-      await expect(canvas.getByRole('button', { name: 'Cancel' })).toHaveFocus()
-      // The shortcut waits for the question.
-      await user.keyboard('/')
-      await expect(canvas.getByRole('button', { name: 'Cancel' })).toHaveFocus()
-      await user.keyboard('{Escape}')
-      await waitFor(() => expect(canvas.queryByRole('dialog')).toBeNull())
-      await expect(clear).toHaveFocus()
-      await expect(requests.filter((r) => r.method === 'DELETE')).toHaveLength(0)
-    })
-    await step('Confirmed, the page is loaded again', async () => {
-      await user.click(clear)
-      const asked = requests.filter((r) => r.path.endsWith('/status')).length
-      await user.click(canvas.getByRole('button', { name: 'Delete everything' }))
-      await expect(await canvas.findByText('Everything recorded was deleted.')).toBeVisible()
-      await waitFor(() => expect(requests.filter((r) => r.path.endsWith('/status'))).toHaveLength(asked + 1))
-    })
-    await step('The next page does not repeat it', async () => {
-      await user.click(canvas.getByRole('link', { name: 'MCP' }))
-      await waitFor(() => expect(canvas.queryByText('Everything recorded was deleted.')).toBeNull())
-    })
+    await userEvent.click(clear)
+    await expect(canvas.getByRole('button', { name: 'Cancel' })).toHaveFocus()
+    await user.keyboard('/')
+    await expect(canvas.getByRole('button', { name: 'Cancel' })).toHaveFocus()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(canvas.queryByRole('dialog')).toBeNull())
+    await expect(clear).toHaveFocus()
+    await expect(requests.filter((r) => r.method === 'DELETE')).toHaveLength(0)
   },
 }
 export const ClearingFailed = {
   parameters: { api: { [CLEAR]: () => raw(500, '') } },
-  async play({ canvas }) {
+  async play({ canvas, userEvent }) {
     await page(canvas, 'Status')
-    const user = await realUser()
-    await user.click(canvas.getByRole('button', { name: 'Clear' }))
-    await user.click(canvas.getByRole('button', { name: 'Delete everything' }))
+    await userEvent.click(canvas.getByRole('button', { name: 'Clear' }))
+    await userEvent.click(canvas.getByRole('button', { name: 'Delete everything' }))
     await expect(await canvas.findByText(/^Nothing was deleted\./)).toBeVisible()
     await expect(canvas.queryByRole('dialog')).toBeNull()
   },
 }
 export const ClearingNow = {
   parameters: { api: { [CLEAR]: never } },
-  async play({ canvas }) {
+  async play({ canvas, userEvent }) {
     await page(canvas, 'Status')
-    const user = await realUser()
-    await user.click(canvas.getByRole('button', { name: 'Clear' }))
-    await user.click(canvas.getByRole('button', { name: 'Delete everything' }))
+    await userEvent.click(canvas.getByRole('button', { name: 'Clear' }))
+    await userEvent.click(canvas.getByRole('button', { name: 'Delete everything' }))
     await expect(await canvas.findByRole('button', { name: 'Deleting…' })).toHaveAttribute('aria-disabled', 'true')
   },
 }

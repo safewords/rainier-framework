@@ -24,15 +24,15 @@ const barKey = computed(() => (props.order === 'count' ? 'count' : props.order =
 const columns = computed(() => {
   const cols = [
     { key: 'key', label: props.keyLabel, sortable: true, value: (r) => r.key, text: (r) => r.key, class: 'font-mono text-[12.5px]' },
-    { key: 'count', label: 'Count', title: 'How many were recorded in this window', align: 'right', sortable: true, value: (r) => r.count, text: (r) => r.count.toLocaleString() },
+    { key: 'count', label: 'Count', title: 'How many were recorded in this window', align: 'right', sortable: true, value: (r) => r.count },
   ]
   if (props.timed) {
     cols.push(
-      { key: 'average', label: 'Avg', title: 'Average duration in this window', align: 'right', sortable: true, value: average, text: (r) => time(average(r)) },
-      { key: 'max', label: 'Max', title: 'The single slowest in this window', align: 'right', sortable: true, value: (r) => r.max_us, text: (r) => time(r.max_us) },
+      { key: 'average', label: 'Avg', title: 'Average duration in this window', align: 'right', sortable: true, value: average },
+      { key: 'max', label: 'Max', title: 'The single slowest in this window', align: 'right', sortable: true, value: (r) => r.max_us },
     )
   }
-  if (props.secondary) cols.push({ key: 'more', label: 'More', text: () => '' })
+  if (props.secondary) cols.push({ key: 'more', label: 'More' })
   return cols
 })
 const sort = computed(() => ({ key: barKey.value, dir: 'desc' }))

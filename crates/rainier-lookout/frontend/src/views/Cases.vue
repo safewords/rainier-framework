@@ -109,14 +109,14 @@ async function act(action) {
 const left = computed(() => `${plural(selected.value.length, 'case')} could not be changed, and ${selected.value.length === 1 ? 'is' : 'are'} still selected.`)
 
 const columns = [
-  { key: 'select', label: 'Select', hiddenLabel: true, text: () => '' },
-  { key: 'severity', label: 'Severity', sortable: true, value: (c) => SEVERITIES.indexOf(c.severity), text: (c) => c.severity },
+  { key: 'select', label: 'Select', hiddenLabel: true },
+  { key: 'severity', label: 'Severity', sortable: true, value: (c) => SEVERITIES.indexOf(c.severity) },
   { key: 'title', label: 'Case', sortable: true, primary: true, text: (c) => `${c.title} ${c.failure_kind || ''} ${c.key}` },
   { key: 'occurrences', label: 'Seen', sortable: true, align: 'right', title: 'Occurrences' },
   { key: 'users', label: 'Users', sortable: true, align: 'right', value: (c) => c.users.length, title: 'Affected users' },
   { key: 'first_seen', label: 'First seen', sortable: true },
   { key: 'last_seen', label: 'Last seen', sortable: true },
-  { key: 'sources', label: 'Where', value: (c) => c.sources.join(' ') },
+  { key: 'sources', label: 'Where' },
 ]
 </script>
 

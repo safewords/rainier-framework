@@ -29,7 +29,10 @@ export const Filtering = {
     await waitFor(() => expect(canvas.queryByRole('link', { name: /GET \/posts/ })).toBeNull())
     await userEvent.click(canvas.getByRole('checkbox', { name: 'Exceptions' }))
     await userEvent.selectOptions(canvas.getByRole('combobox', { name: 'Has an entry of type' }), 'query')
-    await expect(where().query).toEqual({ kind: 'request', q: 'orders', exception: '1', type: 'query' })
+    await userEvent.type(canvas.getByRole('searchbox', { name: 'User id' }), '42')
+    await userEvent.type(canvas.getByRole('searchbox', { name: 'Tag' }), 'n+1')
+    await userEvent.click(canvas.getByRole('checkbox', { name: 'Slow' }))
+    await expect(where().query).toEqual({ kind: 'request', q: 'orders', exception: '1', type: 'query', user: '42', tag: 'n+1', slow: '1' })
     await userEvent.click(canvas.getByRole('button', { name: 'Reset' }))
     await expect(where().query).toEqual({ kind: 'request' })
     await expect(canvas.getByRole('searchbox', { name: 'Search' })).toHaveValue('')
@@ -38,7 +41,7 @@ export const Filtering = {
 }
 /** A link from elsewhere: the form says what it asked for. */
 export const FromALink = {
-  parameters: { route: '/batches?kind=request&user=42&slow=1' },
+  parameters: { route: '/batches?user=42&slow=1' },
   async play({ canvas }) {
     await expect(canvas.getByRole('searchbox', { name: 'User id' })).toHaveValue('42')
     await expect(canvas.getByRole('checkbox', { name: 'Slow' })).toBeChecked()

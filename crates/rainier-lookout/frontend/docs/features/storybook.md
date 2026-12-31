@@ -95,7 +95,8 @@ ships inside the crate, so its licence needs a notice in `scripts/notices.mjs`.
   `sockets.at(-1).receive({ id: 'new' }, 'batch')`. Waiting for the next poll
   takes longer than a story may.
 - A test that passes alone and times out in the full run met a busy machine. Run
-  the file again before changing anything.
+  the file again before changing anything. `VITEST_MAX_WORKERS=4` opens fewer
+  tabs at once, for `npm run coverage` and for the hook.
 
 ## History & references
 
