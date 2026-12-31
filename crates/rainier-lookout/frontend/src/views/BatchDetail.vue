@@ -1,5 +1,6 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
+import { useRoute } from 'vue-router'
 
 import BatchStatus from '../components/BatchStatus.vue'
 import BrowserView from '../components/BrowserView.vue'
@@ -16,52 +17,76 @@ import TimeAgo from '../components/TimeAgo.vue'
 import UserCard from '../components/UserCard.vue'
 import Waterfall from '../components/Waterfall.vue'
 import { api } from '../api.js'
-import { absolute, caseId, duration, hasTag, issueRoute, itemRoute } from '../format.js'
+import { exceptionOf } from '../entries.js'
+import { absolute, caseId, duration, familyKey, issueRoute, itemRoute, KIND_NAME, kindAt, KINDS } from '../format.js'
+import { useLoad } from '../load.js'
+import { usePageTitle } from '../title.js'
 
 const props = defineProps({ id: { type: String, required: true } })
+const route = useRoute()
 
 const batch = ref(null)
-const related = ref([])
-const error = ref(null)
-const loading = ref(true)
-const selected = ref(null)
+const { error, load: loadAnswer } = useLoad()
+const load = () =>
+  loadAnswer(
+    async () => (await api.batch(props.id)).data,
+    (found) => {
+      batch.value = found
+      if (found.trace_id) loadRelated()
+    },
+  )
+load()
 
-const KIND = {
-  request: 'Request',
-  job: 'Job',
-  command: 'Command',
-  scheduled_task: 'Scheduled task',
-  other: 'Other',
-  browser: 'API call (browser)',
-  page: 'Page view',
-}
+// What else is on its trace. Null until it has answered: only then can the
+// page say that something was not kept.
+const related = ref(null)
+const { error: relatedError, load: loadPage } = useLoad()
+const loadRelated = () =>
+  loadPage(
+    () => api.batches({ trace: batch.value.trace_id, limit: 50 }),
+    (page) => (related.value = page.data.filter((b) => b.id !== props.id)),
+  )
+const others = computed(() => related.value ?? [])
 
-// The page view an API call report came from, by its `pageview:` tag.
-const pageViewTag = computed(() => (batch.value ? (batch.value.tags || []).find((t) => t.startsWith('pageview:')) : null))
-
-// The request's own record: who made it and what with, when Lookout was
-// asked to keep them (LOOKOUT_CAPTURE_USER, LOOKOUT_CAPTURE_CLIENT).
-const rootContent = computed(() => {
-  const root = batch.value ? batch.value.entries.find((e) => e.type === 'request') : null
-  return root && root.content && typeof root.content === 'object' ? root.content : {}
+const kind = computed(() => batch.value?.kind ?? kindAt(route.params.kind) ?? 'request')
+const list = computed(() => KINDS.find((k) => k.key === kind.value).label)
+const heading = computed(() => {
+  if (batch.value) return batch.value.summary
+  if (!error.value) return 'Loading…'
+  return error.value.status === 404 ? 'Not found' : 'Could not load this'
 })
-const user = computed(() => (rootContent.value.user && typeof rootContent.value.user === 'object' ? rootContent.value.user : null))
-const client = computed(() => (rootContent.value.client && typeof rootContent.value.client === 'object' ? rootContent.value.client : null))
+usePageTitle(() => batch.value && [batch.value.summary, list.value])
 
 // How the browser saw it (LOOKOUT_RUM): reports on the same trace. On a
 // browser batch, the request it describes, for the server's side of it.
-const isReplay = (b) => (b.tags || []).includes('replay')
-const browserReports = computed(() => related.value.filter((b) => b.kind === 'browser' && !isReplay(b)))
+const isReplay = (b) => b.tags.includes('replay')
+const fromBrowser = computed(() => batch.value.kind === 'browser')
+const isCall = computed(() => fromBrowser.value && !isReplay(batch.value))
+const browserReports = computed(() => (fromBrowser.value ? [] : others.value.filter((b) => b.kind === 'browser' && !isReplay(b))))
 // Session replays on the same trace (LOOKOUT_RUM_REPLAY): what the page
 // looked like before this request failed or was slow.
-const replays = computed(() => related.value.filter((b) => b.kind === 'browser' && isReplay(b)))
-const serverSide = computed(() => related.value.find((b) => b.kind === 'request') || null)
+const replays = computed(() => (fromBrowser.value && !isCall.value ? [] : others.value.filter((b) => b.kind === 'browser' && isReplay(b))))
+const serverSide = computed(() => others.value.find((b) => b.kind === 'request'))
+// The page view an API call report came from, by its `pageview:` tag.
+const pageViewTag = computed(() => batch.value.tags.find((t) => t.startsWith('pageview:')))
+
+// The request's own record: who made it and what with, what it carried and
+// what it answered, when Lookout was asked to keep them (LOOKOUT_CAPTURE_USER,
+// _CLIENT, _REQUEST_HEADERS, _REQUEST_BODY, _RESPONSE_BODY). Redacted on the
+// server already.
+const root = computed(() => batch.value.entries.find((e) => e.type === 'request')?.content ?? {})
+const payload = computed(() =>
+  [
+    ['Request headers', root.value['request.headers']],
+    ['Request body', root.value['request.body']],
+    ['Response body', root.value['response.body']],
+  ].filter(([, value]) => value !== undefined && value !== null),
+)
 
 const facts = computed(() => {
   const b = batch.value
-  if (!b) return []
   return [
-    ['Kind', KIND[b.kind] || b.kind],
+    ['Kind', KIND_NAME[b.kind]],
     ['Method', b.method],
     ['Route', b.route_name],
     ['Pattern', b.route_pattern, true],
@@ -76,110 +101,54 @@ const facts = computed(() => {
   ]
 })
 
-const counts = computed(() => {
-  const out = {}
-  for (const e of batch.value ? batch.value.entries : []) out[e.type] = (out[e.type] || 0) + 1
-  return Object.entries(out)
-})
+const counts = computed(() => Object.entries(Object.groupBy(batch.value.entries, (e) => e.type)).map(([type, { length }]) => [type, length]))
 
-// What the request carried and what it answered, when Lookout was asked to
-// keep them (LOOKOUT_CAPTURE_REQUEST_HEADERS / _REQUEST_BODY / _RESPONSE_BODY),
-// already redacted on the server.
-const payload = computed(() => {
-  const root = batch.value ? batch.value.entries.find((e) => e.type === 'request') : null
-  const c = root && root.content && typeof root.content === 'object' ? root.content : {}
-  const parts = [
-    ['Request headers', c['request.headers']],
-    ['Request body', c['request.body']],
-    ['Response body', c['response.body']],
-  ].filter(([, value]) => value !== undefined && value !== null)
-  return parts
-})
-
-const entry = computed(() =>
-  batch.value && selected.value ? batch.value.entries.find((e) => e.id === selected.value) : null,
-)
-
-/** What an exception entry says about itself: message, cause chain, stack, and its case. */
+// --- One entry of the timeline, opened below it. The timeline can be longer
+// than the screen, so opening one goes to it, and closing it goes back.
+const selected = ref(null)
+const detail = ref(null)
+const entry = computed(() => batch.value.entries.find((e) => e.id === selected.value))
 const failure = computed(() => {
-  const e = entry.value
-  if (!e || e.type !== 'exception') return null
-  const c = e.content && typeof e.content === 'object' ? e.content : {}
-  const ex = c.exception && typeof c.exception === 'object' ? c.exception : {}
-  const key = e.family_hash || e.summary
-  return {
-    key,
-    caseId: caseId(key),
-    kind: typeof c.kind_label === 'string' ? c.kind_label : null,
-    message: typeof ex.message === 'string' ? ex.message : null,
-    sources: Array.isArray(ex.sources) ? ex.sources.map(String) : [],
-    frames: Array.isArray(c.frames) ? c.frames : [],
-    backtrace: typeof ex.backtrace === 'string' ? ex.backtrace : '',
-  }
+  if (entry.value.type !== 'exception') return null
+  const familyName = familyKey(entry.value)
+  return { ...exceptionOf(entry.value), key: familyName, caseId: caseId(familyName) }
 })
+const offset = (e) => Math.max(0, (Date.parse(e.occurred_at) - Date.parse(batch.value.started_at)) * 1000)
 
-/** Where a slow span was called from, when Lookout captured it. */
-const calledFrom = computed(() => {
-  const e = entry.value
-  const trace = e && e.content && typeof e.content === 'object' ? e.content['code.trace'] : null
-  return Array.isArray(trace) && trace.length ? trace : null
-})
-
-function offset(e) {
-  return Math.max(0, (Date.parse(e.occurred_at) - Date.parse(batch.value.started_at)) * 1000)
-}
-
-function select(id) {
+async function select(id) {
   selected.value = selected.value === id ? null : id
+  await nextTick()
+  detail.value?.focus()
 }
-
-onMounted(async () => {
-  try {
-    const answer = await api.batch(props.id)
-    batch.value = answer.data
-    if (batch.value.trace_id) {
-      try {
-        const page = await api.batches({ trace: batch.value.trace_id, limit: 50 })
-        related.value = page.data.filter((b) => b.id !== batch.value.id)
-      } catch {
-        related.value = []
-      }
-    }
-  } catch (e) {
-    error.value = e
-  } finally {
-    loading.value = false
-  }
-})
+function close() {
+  document.querySelector(`[data-entry="${selected.value}"]`).focus()
+  selected.value = null
+}
 </script>
 
 <template>
   <div class="space-y-5">
     <RouterLink
-      :to="{ name: 'batches', query: { kind: batch ? batch.kind : 'request' } }"
+      :to="{ name: 'batches', query: { kind } }"
       class="text-sm text-zinc-500 hover:text-indigo-600 dark:text-zinc-400 dark:hover:text-indigo-400"
-    >← Back</RouterLink>
+    >← {{ list }}</RouterLink>
 
-    <template v-if="error">
-      <h1 class="text-xl font-semibold">{{ error.status === 404 ? 'Not found' : 'Could not load this' }}</h1>
-      <p v-if="error.status === 404" class="text-sm text-zinc-500 dark:text-zinc-400">It may have been pruned, or never kept.</p>
-      <ErrorBox v-else :error="error" />
-    </template>
-
-    <Empty v-else-if="loading">Loading…</Empty>
-
-    <template v-else-if="batch">
-      <div>
-        <p class="lk-th">{{ KIND[batch.kind] || batch.kind }}</p>
-        <h1 class="mt-1 font-mono text-lg font-semibold break-all sm:text-xl">{{ batch.summary }}</h1>
-        <div class="mt-2 flex flex-wrap items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-          <BatchStatus :batch="batch" />
-          <span class="tabular-nums">{{ duration(batch.duration_us) }}</span>
-          <span>·</span>
-          <TimeAgo :at="batch.started_at" />
-          <Flags :exception="batch.has_exception" :slow="batch.has_slow" :tags="batch.tags" />
-        </div>
+    <div>
+      <p class="lk-th">{{ KIND_NAME[kind] }}</p>
+      <h1 class="mt-1 text-lg font-semibold break-all sm:text-xl" :class="batch ? 'font-mono' : ''">{{ heading }}</h1>
+      <div v-if="batch" class="mt-2 flex flex-wrap items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
+        <BatchStatus :batch="batch" />
+        <span class="tabular-nums">{{ duration(batch.duration_us) }}</span>
+        <span>·</span>
+        <TimeAgo :at="batch.started_at" />
+        <Flags :exception="batch.has_exception" :slow="batch.has_slow" :tags="batch.tags" />
       </div>
+    </div>
+
+    <p v-if="error?.status === 404" class="text-sm text-zinc-500 dark:text-zinc-400">It may have been pruned, or never kept.</p>
+    <ErrorBox v-else :error="error" :retry="load" />
+
+    <template v-if="batch">
 
       <section class="lk-card">
         <header class="lk-card-header"><h2 class="text-sm font-semibold">Details</h2></header>
@@ -187,7 +156,7 @@ onMounted(async () => {
           <div v-for="[name, value, mono] in facts" :key="name" class="min-w-0">
             <dt class="lk-th">{{ name }}</dt>
             <dd class="mt-0.5 text-sm break-words" :class="mono ? 'font-mono text-[12.5px]' : ''">
-              {{ value === null || value === undefined || value === '' ? '—' : value }}
+              {{ value ?? '—' }}
             </dd>
           </div>
           <div class="col-span-2 min-w-0 sm:col-span-3 lg:col-span-4">
@@ -201,17 +170,17 @@ onMounted(async () => {
       </section>
 
       <UserCard
-        v-if="batch.kind === 'request' && (user || batch.user_id)"
-        :user="user"
+        v-if="batch.kind === 'request' && (root.user || batch.user_id)"
+        :user="root.user"
         :user-id="batch.user_id"
         :guard="batch.guard"
       />
-      <ClientCard v-if="client" :client="client" />
+      <ClientCard v-if="root.client" :client="root.client" />
       <PageView v-if="batch.kind === 'page'" :batch="batch" />
       <!-- An API call from the browser, and the request it was on the
            server: kept because it was slow or failed, or paired when the
            browser reported it. Side by side, so the two times compare. -->
-      <section v-if="batch.kind === 'browser' && !isReplay(batch) && serverSide" class="lk-card">
+      <section v-if="isCall && serverSide" class="lk-card">
         <header class="lk-card-header">
           <h2 class="text-sm font-semibold">The request on the server</h2>
           <span class="ml-auto text-xs text-zinc-500 dark:text-zinc-400">the same trace</span>
@@ -227,30 +196,26 @@ onMounted(async () => {
           <span class="text-xs text-indigo-600 dark:text-indigo-400">queries and timeline →</span>
         </RouterLink>
       </section>
-      <p v-if="batch.kind === 'browser' && pageViewTag" class="text-sm text-zinc-500 dark:text-zinc-400">
+      <p v-if="isCall && pageViewTag" class="text-sm text-zinc-500 dark:text-zinc-400">
         Made by a page view:
         <RouterLink
           :to="{ name: 'batches', query: { kind: 'page', tag: pageViewTag } }"
-          class="text-indigo-600 hover:underline dark:text-indigo-400"
+          class="text-indigo-600 underline dark:text-indigo-400"
         >what that page did</RouterLink>.
       </p>
-      <template v-if="batch.kind === 'browser' && isReplay(batch)">
-        <ReplayPlayer :batch="batch" />
-      </template>
-      <template v-else-if="batch.kind === 'browser'">
-        <p v-if="!serverSide" class="text-sm text-zinc-500 dark:text-zinc-400">
-          The server's side of this request was not kept (only slow and failed requests are).
+      <template v-if="isCall">
+        <p v-if="related && !serverSide" class="text-sm text-zinc-500 dark:text-zinc-400">
+          The server's side of this request was not kept. Only slow and failed requests are.
           <template v-if="batch.route_name">
             Its route:
-            <RouterLink :to="issueRoute('request', batch.route_name)" class="text-indigo-600 hover:underline dark:text-indigo-400">{{ batch.route_name }}</RouterLink>.
+            <RouterLink :to="issueRoute('request', batch.route_name)" class="text-indigo-600 underline dark:text-indigo-400">{{ batch.route_name }}</RouterLink>.
           </template>
         </p>
-        <BrowserView :batch="batch" :server-us="serverSide ? serverSide.duration_us : null" />
+        <BrowserView :batch="batch" :server-us="serverSide?.duration_us" />
       </template>
-      <template v-else>
-        <BrowserView v-for="report in browserReports" :key="report.id" :id="report.id" :server-us="batch.duration_us" />
-      </template>
-      <ReplayPlayer v-for="r in (batch.kind === 'browser' && isReplay(batch) ? [] : replays)" :key="r.id" :id="r.id" />
+      <ReplayPlayer v-else-if="fromBrowser" :batch="batch" />
+      <BrowserView v-for="report in browserReports" :id="report.id" :key="report.id" :server-us="batch.duration_us" />
+      <ReplayPlayer v-for="r in replays" :id="r.id" :key="r.id" />
 
       <section v-if="payload.length" class="lk-card">
         <header class="lk-card-header">
@@ -260,23 +225,24 @@ onMounted(async () => {
         <div class="space-y-4 p-4">
           <div v-for="[label, value] in payload" :key="label">
             <h3 class="lk-th mb-1.5">{{ label }}</h3>
-            <Json :value="value" />
+            <Json :value="value" :label="label" />
           </div>
         </div>
       </section>
 
-      <section v-if="related.length" class="lk-card">
+      <ErrorBox :error="relatedError" what="Could not load what else is on its trace." :retry="loadRelated" />
+      <section v-if="others.length" class="lk-card">
         <header class="lk-card-header">
           <h2 class="text-sm font-semibold">Related</h2>
-          <span class="ml-auto text-xs text-zinc-500 dark:text-zinc-400">the same trace — what this queued, or what queued it</span>
+          <span class="ml-auto text-xs text-zinc-500 dark:text-zinc-400">the same trace: what this queued, or what queued it</span>
         </header>
         <ul class="divide-y divide-zinc-100 dark:divide-zinc-800">
-          <li v-for="other in related" :key="other.id">
+          <li v-for="other in others" :key="other.id">
             <RouterLink
               :to="itemRoute(other)"
               class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 hover:bg-zinc-50 dark:hover:bg-zinc-800/50"
             >
-              <Pill tone="accent">{{ KIND[other.kind] || other.kind }}</Pill>
+              <Pill tone="accent">{{ KIND_NAME[other.kind] }}</Pill>
               <span class="min-w-0 flex-1 truncate font-mono text-[13px]">{{ other.summary }}</span>
               <BatchStatus :batch="other" />
               <span class="text-xs text-zinc-500 tabular-nums dark:text-zinc-400">{{ duration(other.duration_us) }}</span>
@@ -292,19 +258,26 @@ onMounted(async () => {
           <span class="flex flex-wrap gap-1">
             <Pill v-for="[type, n] in counts" :key="type">{{ n }} {{ type }}</Pill>
           </span>
-          <span class="ml-auto hidden text-xs text-zinc-500 sm:inline dark:text-zinc-400">click an entry for its content</span>
+          <span class="ml-auto hidden text-xs text-zinc-500 sm:inline dark:text-zinc-400">open an entry for its content</span>
         </header>
         <Waterfall v-if="batch.entries.length" :batch="batch" :selected="selected" @select="select" />
-        <Empty v-else>This batch recorded no entries.</Empty>
+        <Empty v-else>Nothing was recorded inside it.</Empty>
 
-        <div v-if="entry" class="space-y-3 border-t border-zinc-200 p-4 dark:border-zinc-800">
+        <div
+          v-if="entry"
+          ref="detail"
+          tabindex="-1"
+          role="region"
+          aria-label="The opened entry"
+          class="scroll-mt-28 space-y-3 border-t border-zinc-200 p-4 outline-none dark:border-zinc-800"
+        >
           <div class="flex flex-wrap items-center gap-2">
             <Pill tone="accent">{{ entry.type }}</Pill>
-            <Flags :slow="hasTag(entry.tags, 'slow')" :tags="entry.tags" />
+            <Flags :slow="entry.tags.includes('slow')" :tags="entry.tags" />
             <span class="text-xs text-zinc-500 tabular-nums dark:text-zinc-400">
               +{{ duration(offset(entry)) }} · {{ duration(entry.duration_us) }}
             </span>
-            <button type="button" class="lk-btn ml-auto" @click="selected = null">Close</button>
+            <button type="button" class="lk-btn ml-auto" @click="close">Close</button>
           </div>
           <p class="font-mono text-[13px] break-all">{{ entry.summary }}</p>
           <dl class="grid grid-cols-1 gap-3 text-sm sm:grid-cols-3">
@@ -322,13 +295,13 @@ onMounted(async () => {
               <RouterLink
                 :to="issueRoute('exception', failure.key)"
                 class="text-sm text-indigo-600 hover:underline dark:text-indigo-400"
-              >Issue →</RouterLink>
+              >Every one like it →</RouterLink>
               <RouterLink
                 :to="{ name: 'case', params: { id: failure.caseId } }"
                 class="text-sm text-indigo-600 hover:underline dark:text-indigo-400"
               >Case →</RouterLink>
             </div>
-            <p v-if="failure.message" class="font-mono text-[13px] break-words whitespace-pre-wrap">{{ failure.message }}</p>
+            <p class="font-mono text-[13px] break-words whitespace-pre-wrap">{{ failure.message }}</p>
             <ol v-if="failure.sources.length" class="space-y-1">
               <li v-for="(s, i) in failure.sources" :key="i" class="font-mono text-xs break-words text-zinc-600 dark:text-zinc-400">↳ {{ s }}</li>
             </ol>
@@ -337,17 +310,17 @@ onMounted(async () => {
               <StackTrace :frames="failure.frames" :backtrace="failure.backtrace" />
             </div>
           </div>
-          <div v-if="calledFrom">
+          <div v-if="entry.content?.['code.trace']">
             <h3 class="lk-th mb-1.5">Called from</h3>
-            <StackTrace :frames="calledFrom" />
+            <StackTrace :frames="entry.content?.['code.trace']" />
           </div>
           <div v-if="entry.family_hash && entry.type !== 'exception'">
             <RouterLink
               :to="issueRoute(entry.type, entry.family_hash)"
               class="text-sm text-indigo-600 hover:underline dark:text-indigo-400"
-            >Every {{ entry.type }} like this →</RouterLink>
+            >Every {{ entry.type.replaceAll('_', ' ') }} like this →</RouterLink>
           </div>
-          <Json :value="entry.content" />
+          <Json :value="entry.content" label="Everything recorded about it" />
         </div>
       </section>
     </template>
