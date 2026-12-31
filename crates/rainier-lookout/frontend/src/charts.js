@@ -41,3 +41,29 @@ export function timeLines(series, { label, ahead = 'Forecast', color = 'indigo',
     forecast(series, busy(series).at(-1), pick, { label: ahead, color, axis }),
   ]
 }
+
+/** The room one label such as "p95" takes, with the space beside it, in pixels. */
+const LABEL = 27
+
+/**
+ * Labels for marks at `x` pixels along a chart, left to right: each under its own
+ * mark, and marks too close for that share one label, under the middle of them.
+ */
+export function placeLabels(marks, width) {
+  const placed = []
+  for (const mark of marks) {
+    let group = { marks: [mark], x: mark.x }
+    let before = placed.at(-1)
+    while (before && group.x - before.x < ((group.marks.length + before.marks.length) * LABEL) / 2) {
+      placed.pop()
+      const all = [...before.marks, ...group.marks]
+      group = { marks: all, x: (all[0].x + all.at(-1).x) / 2 }
+      before = placed.at(-1)
+    }
+    placed.push(group)
+  }
+  return placed.map(({ marks: under, x }) => {
+    const half = (under.length * LABEL) / 2
+    return { text: under.map((m) => m.name).join(' '), x: Math.max(half, Math.min(width - half, x)) }
+  })
+}

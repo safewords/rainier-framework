@@ -14,7 +14,8 @@
 // in the range, counted by the aggregates — and otherwise from the durations
 // of the occurrences loaded on the page, which in production are mostly the
 // slow ones Lookout kept, and would overstate the slow hump.
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { placeLabels } from '../charts.js'
 import { duration, histogramPercentile } from '../format.js'
 
 const props = defineProps({
@@ -138,20 +139,17 @@ const marks = computed(() =>
   }),
 )
 
-/**
- * Where each percentile's label sits, in percent of the width: at its line,
- * pushed right just enough not to overlap the one before — p95 and p99 are
- * often a hair apart.
- */
-const labels = computed(() => {
-  const GAP = 5
-  let last = -Infinity
-  return marks.value.map((m) => {
-    const left = Math.max((m.x / W) * 100, last + GAP)
-    last = left
-    return { ...m, left: Math.min(left, 100) }
-  })
+// The labels are text of a fixed size over a chart that stretches, so where
+// they fit depends on how wide it is drawn.
+const root = ref(null)
+const width = ref(W)
+let observer = null
+onMounted(() => {
+  observer = new ResizeObserver(([entry]) => (width.value = entry.contentRect.width))
+  observer.observe(root.value)
 })
+onBeforeUnmount(() => observer.disconnect())
+const labels = computed(() => placeLabels(marks.value.map((m) => ({ name: m.name, x: (m.x / W) * width.value })), width.value))
 
 /** Gridlines at each power of ten the range covers: 1ms, 10ms, 100ms, 1s… */
 const ticks = computed(() => {
@@ -219,8 +217,9 @@ const summary = computed(() => {
 </script>
 
 <template>
+  <div ref="root">
   <p v-if="!points.length" class="py-6 text-center text-sm text-zinc-500 dark:text-zinc-400">No durations to draw.</p>
-  <div v-else>
+  <template v-else>
     <div class="relative">
     <svg
       :viewBox="`0 0 ${W} ${H}`"
@@ -284,12 +283,12 @@ const summary = computed(() => {
     <!-- Labels outside the stretched SVG, so the text is never squashed. -->
     <div class="relative h-4 text-xs font-medium text-zinc-600 tabular-nums dark:text-zinc-300">
       <span
-        v-for="m in labels"
-        :key="m.name"
+        v-for="l in labels"
+        :key="l.text"
+        data-label
         class="absolute -translate-x-1/2 whitespace-nowrap"
-        :style="{ left: `${m.left}%` }"
-        :title="`${m.name}: ${duration(m.us)}`"
-      >{{ m.name }}</span>
+        :style="{ left: `${l.x}px` }"
+      >{{ l.text }}</span>
     </div>
     <div class="relative h-4 text-xs text-zinc-500 tabular-nums dark:text-zinc-400">
       <span
@@ -312,5 +311,6 @@ const summary = computed(() => {
         <span v-for="m in marks" :key="m.name">{{ m.name }} <b class="font-semibold text-zinc-800 dark:text-zinc-200">{{ duration(m.us) }}</b></span>
       </template>
     </div>
+  </template>
   </div>
 </template>

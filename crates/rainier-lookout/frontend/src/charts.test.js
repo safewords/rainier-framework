@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { countLines, timeLines } from './charts.js'
+import { countLines, timeLines, placeLabels } from './charts.js'
 
 const point = (t, count, average_us, p90_us = null) => ({ bucket_start: t, count, average_us, p90_us, p95_us: null, p99_us: null })
 const series = { data: [point('a', 2, 10, 15), point('b', 0, 0), point('c', 4, 30)], forecast: [{ bucket_start: 'd', count: 5, average_us: 40 }] }
@@ -23,4 +23,14 @@ test('nothing loaded, nothing counted, nothing forecast', () => {
   expect(timeLines(null, { label: 'x' }).map((l) => l.points)).toEqual([[], [], [], [], []])
   expect(timeLines({ data: [point('b', 0, 0)], forecast: series.forecast }, { label: 'x' }).at(-1).points).toEqual([])
   expect(countLines({ ...series, forecast: [] }, { label: 'x' })[1].points).toEqual([])
+})
+
+test('a label is under its own mark, and marks too close for that share one', () => {
+  const at = (...xs) => placeLabels(xs.map((x, i) => ({ name: ['p50', 'p90', 'p95', 'p99'][i], x })), 600)
+  expect(at(100, 200, 300, 400)).toEqual([{ text: 'p50', x: 100 }, { text: 'p90', x: 200 }, { text: 'p95', x: 300 }, { text: 'p99', x: 400 }])
+  expect(at(100, 300, 310, 400)).toEqual([{ text: 'p50', x: 100 }, { text: 'p90 p95', x: 305 }, { text: 'p99', x: 400 }])
+  // The one that joins reaches the one before it.
+  expect(at(100, 300, 330, 340)).toEqual([{ text: 'p50', x: 100 }, { text: 'p90 p95 p99', x: 320 }])
+  // Never off either end.
+  expect(at(2, 200, 300, 599).map((l) => l.x)).toEqual([13.5, 200, 300, 586.5])
 })

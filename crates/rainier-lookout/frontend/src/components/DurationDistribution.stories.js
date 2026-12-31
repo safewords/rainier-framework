@@ -1,4 +1,4 @@
-import { expect } from 'storybook/test'
+import { expect, waitFor } from 'storybook/test'
 import DurationDistribution from './DurationDistribution.vue'
 import { histogram } from '../test/fixtures/numbers.js'
 
@@ -46,4 +46,12 @@ export const Nothing = {
     await expect(canvas.getByText('No durations to draw.')).toBeVisible()
   },
 }
-export const Phone = { globals: { viewport: { value: 'mobile1' } } }
+/** Percentiles too close to name apart share one name, and no two names are drawn over each other. */
+export const Phone = {
+  globals: { viewport: { value: 'mobile1' } },
+  async play({ canvasElement }) {
+    const boxes = () => [...canvasElement.querySelectorAll('[data-label]')].map((el) => el.getBoundingClientRect())
+    await waitFor(() => expect(boxes().every((box, i, all) => i === 0 || box.left >= all[i - 1].right)).toBe(true))
+    await expect([...canvasElement.querySelectorAll('[data-label]')].map((el) => el.textContent).join(' ')).toBe('p50 p90 p95 p99')
+  },
+}
